@@ -716,9 +716,11 @@ render();
     const db = await claude.use('db'); dbOk = !!db;
     if (db) {
       col = db.collection('charging');
-      db.doc('master/config').onSnapshot(s => { cfg = {...DEF, ...(s.data() || {})}; if (!document.querySelector('.ov')) render(); });
+      let cfgSig = '', dataSig = '';
+      db.doc('master/config').onSnapshot(s => { const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig; cfg = {...DEF, ...d}; if (!document.querySelector('.ov')) render(); });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
+        const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;
         events = all.filter(r => r.kind === 'furnace_status');
         kuras = all.filter(r => r.kind === 'kuras');
         rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status' && r.kind !== 'kuras').map(dec);
