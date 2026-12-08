@@ -297,10 +297,10 @@ async function opAct(a,v){
     if(!x)note=['Tidak ada charging berjalan.','er'];
     else if(!inputOf(x))note=['Isi material masuk dulu.','er'];
     else{const last=rows.filter(r=>r.tungku===O.tungku&&r.js&&r.g1).sort((a,b)=>b.ts-a.ts)[0];
-      const r=await num('Selesai charging',[{l:'Output ingot (kg)'},{l:'Gas awal',v:last?last.g1:''},{l:'Gas akhir'},{l:'Suhu ruang dapur (°C)'},{l:'Suhu cairan dapur (°C)'}],v=>!v[0]?'Isi output ingot (kg) dulu.':(v[2]&&v[2]<=v[1])?'Gas akhir ('+v[2]+') harus lebih besar dari gas awal ('+v[1]+'). Periksa angka meter. Kalau gas tidak dicatat, kosongkan Gas akhir.':'');
+      const r=await num('Selesai charging',[{l:'Output ingot (kg)'},{l:'Gas awal',v:last?last.g1:''},{l:'Gas akhir'},{l:'Suhu ruang dapur (°C)'},{l:'Suhu cairan dapur (°C)'},{l:'Jumlah ingot (PCS)'}],v=>!Number.isSafeInteger(v[5])||v[5]<=0?'Isi jumlah ingot (PCS) dengan bilangan bulat positif.':!v[0]?'Isi output ingot (kg) dulu.':(v[2]&&v[2]<=v[1])?'Gas akhir ('+v[2]+') harus lebih besar dari gas awal ('+v[1]+'). Periksa angka meter. Kalau gas tidak dicatat, kosongkan Gas akhir.':'');
       if(r){if(!r[0])note=['Isi output (kg).','er'];
         else if(r[2]&&r[2]<=r[1])note=['Gas akhir harus lebih besar dari gas awal.','er'];
-        else await upd(x.id,{out:r[0],g0:r[1],g1:r[2],sr:r[3],sc:r[4],js:tnow(),ket:O.ket},'Charging selesai jam '+tnow()+'. Recovery '+pct(r[0]/inputOf(x))+'.')}
+        else await upd(x.id,{out:r[0],pcs:r[5],g0:r[1],g1:r[2],sr:r[3],sc:r[4],js:tnow(),ket:O.ket},'Charging selesai jam '+tnow()+'. Recovery '+pct(r[0]/inputOf(x))+'.')}
       if(r&&note&&note[1]==='ok')O.ket=''}}
   else if(a==='sisa'){const k=tday()+'|'+O.shift+'|'+O.tungku;const r=await num('Sisa cairan (kg)',[{l:'Kg',v:sisa[k]}]);if(r&&col){try{await col.doc('sisa-'+k.replace(/[^A-Za-z0-9]/g,'-')).set({kind:'sisa',key:k,v:r[0],ts:Date.now()});note=['Sisa cairan tersimpan.','ok']}catch(e){note=['Gagal: '+(e.message||e.code),'er']}}}
   render();
