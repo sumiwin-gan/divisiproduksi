@@ -197,6 +197,12 @@ const lostWarn=()=>{const a=getAct();return !!(a&&!rows.some(r=>r.id===a.id)&&Da
 let furnaceEvents=[];
  
 const dtStates=['RUNNING','STOP','TROUBLE','PLANNED'];
+
+const procLog=r=>Array.isArray(r.dr?.process)?r.dr.process:[];
+const procClock=t=>t?new Date(t).toLocaleString('id-ID',{timeZone:'Asia/Jakarta'}):'—';
+const procDuration=(a,b)=>dtFmt((b||Date.now())-a);
+function procTable(r){const p=procLog(r);return p.length?'<table><thead><tr><th>Proses</th><th>Mulai WIB</th><th>Selesai WIB</th><th>Durasi</th></tr></thead><tbody>'+p.map((x,i)=>'<tr><td>'+esc(x[0])+'</td><td>'+esc(procClock(x[1]))+'</td><td>'+esc(procClock(x[2]))+'</td><td>'+procDuration(x[1],x[2])+(x[0]==='CHARGING'?' (di luar cycle)':'')+'</td></tr>').join('')+'</tbody></table><p>Total cycle: '+dtFmt(p.filter(x=>x[0]!=='CHARGING').reduce((s,x)=>s+Math.max(0,(x[2]||Date.now())-x[1]),0))+'</p>':'<p>Riwayat proses belum tercatat.</p>'}
+
 function dtFmt(ms){let n=Math.max(0,Math.floor(ms/1000));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');}
 function dtClock(ts){return new Date(ts).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',hour12:false});}
 function dtIntervals(t,date,now=Date.now()){
@@ -236,16 +242,16 @@ function rOp(){
   if(!act){
     h+='<div class="card"><h2>Charging baru</h2><label>Alloy / nama product</label><div class="chips">'+cfg.alloy.map(a=>chip('alloy',a,O.alloy===a)).join('')+'</div><div style="height:10px"></div>'+
       '<button class="c big" data-a="lot"><span>No Lot</span><b>'+(O.lot?esc(O.lot):'ketuk untuk isi')+'</b></button>'+
-      '<button class="p" style="margin-top:12px" data-a="start">Mulai Charging (jam otomatis)</button></div>';
+      '<button class="p" style="margin-top:12px;min-height:82px;font-size:20px" data-a="start">START CHARGING</button></div>';
   }else{
     const drOk=act.dr&&Object.keys(act.dr).length;
-    h+='<div class="card"><h2>Charging berjalan <span class="pill">Aktif</span></h2><div class="it"><div class="t"><span>Lot '+esc(act.lot||'-')+' · '+esc(act.alloy)+'</span><span>mulai '+esc(act.jm)+'</span></div><div class="mut">'+dmy(act.tgl)+' · Shift '+esc(act.shift)+' · '+esc((act.crew||[]).join(', '))+'</div></div></div>'+
+    h+=procPanel(act)+'<div class="card"><h2>Charging berjalan <span class="pill">Aktif</span></h2><div class="it"><div class="t"><span>Lot '+esc(act.lot||'-')+' · '+esc(act.alloy)+'</span><span>mulai '+esc(act.jm)+'</span></div><div class="mut">'+dmy(act.tgl)+' · Shift '+esc(act.shift)+' · '+esc((act.crew||[]).join(', '))+'</div></div></div>'+
       '<div class="card"><h2>Material masuk (ketuk jenis, isi kg)</h2><div class="chips">'+cfg.material.map(m=>chip('mat',m,false)).join('')+'</div><div style="height:8px"></div>'+weighLines(act.mat,'m')+'</div>'+
       '<div class="card"><h2>Tambahan</h2><div class="chips">'+cfg.tambah.map(m=>chip('tmb',m,false)).join('')+'</div><div style="height:8px"></div>'+weighLines(act.add,'a')+'</div>'+
       '<div class="card"><h2>Selesai</h2><p style="margin:0 0 6px">Total input: <b>'+fmt(inputOf(act))+' kg</b></p><p class="mut" style="margin:0 0 10px">Flux tidak dihitung ke input.</p>'+
       '<div class="chips" style="margin-bottom:10px">'+cfg.ket.map(k=>chip('ket',k,O.ket===k)).join('')+'</div>'+
       '<button class="s" style="margin-bottom:10px" data-a="dr">Catatan dross / abu'+(drOk?' ✓':'')+'</button>'+
-      '<button class="p" data-a="fin">Selesai Charging</button></div>';
+      (procStage(act)==='CASTING'?'<button class="p" style="min-height:82px;font-size:20px" data-a="fin">FINISH PRODUCTION</button>':'')+'</div>';
   }
   const sk=tday()+'|'+O.shift+'|'+O.tungku;
   h+='<div class="card"><h2>'+esc(O.tungku)+' · Shift '+O.shift+' · hari ini</h2>'+
@@ -268,7 +274,16 @@ async function upd(id,d,ok){
     if(ok)note=[ok,'ok']}
   catch(e){note=['Gagal menyimpan: '+(e.message||e.code),'er']}
 }
+
+let procBusy=false;
+function procStage(r){const p=procLog(r);return p.length?p[p.length-1][0]:'CHARGING'}
+function procNext(r,v,finish=false){const now=Date.now(),p=procLog(r).map(x=>x.slice());if(p.length)p[p.length-1][2]=now;else p.push(['CHARGING',r.ts||now,now]);if(!finish)p.push([v,now,0]);return {...(r.dr||{}),process:p}}
+function procPanel(r){const st=procStage(r),p=procLog(r),last=p[p.length-1],opts={CHARGING:[['MELTING','END CHARGING / START MELTING','#2563eb']],MELTING:[['DROSSING','START DROSSING','#a16207'],['TEST SPEC','LANGSUNG TEST SPEC','#7c3aed']],DROSSING:[['TEST SPEC','END DROSSING / TEST SPEC','#7c3aed']], 'TEST SPEC':[['CASTING','SPEC OK / START CASTING','#15803d'],['MELTING','SPEC NG / KEMBALI MELTING','#2563eb']],CASTING:[]}[st]||[];return '<div class="card"><h2>PROSES AKTIF: '+esc(st)+'</h2><div style="font-size:32px;font-weight:bold;text-align:center" '+(st!=='CHARGING'&&last?'data-proctimer="'+last[1]+'"':'')+'>'+(st==='CHARGING'?'--:--:--':last?procDuration(last[1],0):'—')+'</div>'+opts.map(([v,t,c])=>'<button class="p" style="width:100%;min-height:82px;font-size:20px;margin:6px 0;background:'+c+'" data-a="proc" data-v="'+v+'" '+(procBusy?'disabled':'')+'>'+t+'</button>').join('')+'<div class="tw">'+procTable(r)+'</div></div>'}
+setInterval(()=>document.querySelectorAll('[data-proctimer]').forEach(e=>e.textContent=procDuration(+e.dataset.proctimer,0)),1000);
+
 async function opAct(a,v){
+  if(procBusy)return;
+  if(a==='proc'){const x=getAct();if(!x)return;const allowed={CHARGING:['MELTING'],MELTING:['DROSSING','TEST SPEC'],DROSSING:['TEST SPEC'],'TEST SPEC':['CASTING','MELTING']};if(!(allowed[procStage(x)]||[]).includes(v))return;if(!inputOf(x)){note=['Isi material dahulu.','er'];render();return}if(!confirm('Apakah yakin mengakhiri '+procStage(x)+' dan memulai '+v+'?'))return;procBusy=true;try{await upd(x.id,{dr:procNext(x,v)},'Proses '+v+' tersimpan.')}finally{procBusy=false;render()}return;}
   if(a==='fstatus'){await saveFurnaceStatus(v);return;}
   note=null;
   if(a==='shift')O.shift=v;
@@ -282,7 +297,8 @@ async function opAct(a,v){
     else if(!O.crew.length)note=['Pilih minimal satu karyawan yang bertugas.','er'];
     else if(!O.alloy)note=['Pilih alloy / nama product.','er'];
     else if(getAct())note=['Masih ada charging berjalan di tungku ini. Selesaikan dulu.','er'];
-    else{const ts=Date.now(),r={tgl:tday(),shift:O.shift,tungku:O.tungku,crew:O.crew,lot:O.lot?String(O.lot):'',alloy:O.alloy,mat:[],add:[],dr:{},jm:tnow(),js:'',out:0,g0:0,g1:0,sr:0,sc:0,ket:'',ts,v:2};
+    else if(!confirm('Apakah yakin START CHARGING?'))return;
+    else{const ts=Date.now(),r={tgl:tday(),shift:O.shift,tungku:O.tungku,crew:O.crew,lot:O.lot?String(O.lot):'',alloy:O.alloy,mat:[],add:[],dr:{process:[['CHARGING',ts,0]]},jm:tnow(),js:'',out:0,g0:0,g1:0,sr:0,sc:0,ket:'',ts,v:2};
       try{await put('c'+ts,r);rows=rows.filter(x=>x.id!=='c'+ts).concat({id:'c'+ts,...r});setLocal(r.tungku,{id:'c'+ts,...r});O.lot=0;O.alloy='';note=['Charging dimulai jam '+r.jm+'.','ok']}catch(e){note=['Gagal menyimpan: '+(e.message||e.code),'er']}}}
   else if(a==='mat'||a==='tmb'){
     if(!getAct())note=['Mulai charging dulu.','er'];
@@ -292,15 +308,17 @@ async function opAct(a,v){
     if(x)await upd(x.id,{[key]:(x[key]||[]).filter((_,j)=>j!==+i)})}
   else if(a==='dr'){const x=getAct();
     if(x){const d=x.dr||{};const r=await num('Catatan dross / abu (kg)',[{l:'Dross (berat sebelum MRM)',v:d.dross},{l:'Lelehan dross (MRM)',v:d.lel},{l:'Sludge layer',v:d.slud},{l:'Remahan',v:d.rem},{l:'Abu',v:d.abu},{l:'FE',v:d.fe}]);
-      if(r)await upd(x.id,{dr:{dross:r[0],lel:r[1],slud:r[2],rem:r[3],abu:r[4],fe:r[5]}},'Catatan dross tersimpan.')}}
+      if(r)await upd(x.id,{dr:{...d,dross:r[0],lel:r[1],slud:r[2],rem:r[3],abu:r[4],fe:r[5]}},'Catatan dross tersimpan.')}}
   else if(a==='fin'){const x=getAct();
     if(!x)note=['Tidak ada charging berjalan.','er'];
+    else if(procStage(x)!=='CASTING')return;
+    else if(!confirm('Apakah yakin mengakhiri CASTING dan menyelesaikan produksi?'))return;
     else if(!inputOf(x))note=['Isi material masuk dulu.','er'];
     else{const last=rows.filter(r=>r.tungku===O.tungku&&r.js&&r.g1).sort((a,b)=>b.ts-a.ts)[0];
       const r=await num('Selesai charging',[{l:'Output ingot (kg)'},{l:'Gas awal',v:last?last.g1:''},{l:'Gas akhir'},{l:'Suhu ruang dapur (°C)'},{l:'Suhu cairan dapur (°C)'},{l:'Jumlah ingot (PCS)'}],v=>!Number.isSafeInteger(v[5])||v[5]<=0?'Isi jumlah ingot (PCS) dengan bilangan bulat positif.':!v[0]?'Isi output ingot (kg) dulu.':(v[2]&&v[2]<=v[1])?'Gas akhir ('+v[2]+') harus lebih besar dari gas awal ('+v[1]+'). Periksa angka meter. Kalau gas tidak dicatat, kosongkan Gas akhir.':'');
       if(r){if(!r[0])note=['Isi output (kg).','er'];
         else if(r[2]&&r[2]<=r[1])note=['Gas akhir harus lebih besar dari gas awal.','er'];
-        else await upd(x.id,{out:r[0],pcs:r[5],g0:r[1],g1:r[2],sr:r[3],sc:r[4],js:tnow(),ket:O.ket},'Charging selesai jam '+tnow()+'. Recovery '+pct(r[0]/inputOf(x))+'.')}
+        else await upd(x.id,{dr:procNext(getAct()||x,'FINISH',true),out:r[0],pcs:r[5],g0:r[1],g1:r[2],sr:r[3],sc:r[4],js:tnow(),ket:O.ket},'Charging selesai jam '+tnow()+'. Recovery '+pct(r[0]/inputOf(x))+'.')}
       if(r&&note&&note[1]==='ok')O.ket=''}}
   else if(a==='sisa'){const k=tday()+'|'+O.shift+'|'+O.tungku;const r=await num('Sisa cairan (kg)',[{l:'Kg',v:sisa[k]}]);if(r&&col){try{await col.doc('sisa-'+k.replace(/[^A-Za-z0-9]/g,'-')).set({kind:'sisa',key:k,v:r[0],ts:Date.now()});note=['Sisa cairan tersimpan.','ok']}catch(e){note=['Gagal: '+(e.message||e.code),'er']}}}
   render();
