@@ -185,6 +185,34 @@ const inputOf = r => isN(r) ? wsum(r.mat) + wsum((r.add || []).filter(x => !/^FL
 const recOf = r => { const i = inputOf(r); return i && r.out ? r.out / i : 0; };
 const gasOf = r => (r.g1 > r.g0) ? r.g1 - r.g0 : 0;
 const gtOf = r => (r.out && gasOf(r)) ? gasOf(r) / r.out * 1000 : 0;
+
+/* Sisa cairan per tungku per shift (berantai antar shift):
+   Sisa akhir = Sisa awal (= sisa akhir shift sebelumnya) + Input − Output.
+   Shift 1 → Shift 2 hari yang sama → Shift 1 besoknya, dst. Kalau tidak ada produksi, sisa tetap terbawa.
+   Kalau operator mengisi manual, angka manual yang dipakai dan itu juga yang terbawa ke shift berikutnya.
+   v = -1 di data sisa berarti kembali ke otomatis. */
+function sisaOf(tgl, sh, t) {
+  const manualOf = (d, s) => { const m = sisa[d + '|' + s + '|' + t]; return (m != null && m !== '' && +m >= 0) ? +m : null; };
+  if (sh !== '1' && sh !== '2') { const m = manualOf(tgl, sh); return {v:m || 0, awal:0, i:0, o:0, auto:0, manual:m != null}; }
+  const g = {}; let first = null;
+  rows.forEach(r => {
+    if (!isN(r) || r.tungku !== t || !r.tgl || (r.shift !== '1' && r.shift !== '2')) return;
+    const x = g[r.tgl + '|' + r.shift] || (g[r.tgl + '|' + r.shift] = {i:0, o:0});
+    x.i += inputOf(r); x.o += +r.out || 0;
+    if (!first || r.tgl < first) first = r.tgl;
+  });
+  Object.keys(sisa).forEach(k => { const [d, , tt] = k.split('|'); if (tt === t && +sisa[k] >= 0 && (!first || d < first)) first = d; });
+  if (!first || first > tgl) return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+  let d = first, s = '1', carry = 0;
+  for (let n = 0; n < 20000; n++) {
+    const x = g[d + '|' + s] || {i:0, o:0}, auto = Math.max(0, carry + x.i - x.o), m = manualOf(d, s);
+    const v = m != null ? m : auto;
+    if (d === tgl && s === sh) return {v, awal:carry, i:x.i, o:x.o, auto, manual:m != null};
+    carry = v;
+    if (s === '1') s = '2'; else { const nx = new Date(d + 'T00:00'); nx.setDate(nx.getDate() + 1); d = ymd(nx); s = '1'; }
+  }
+  return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+}
 const durOf = r => { if (!r.jm || !r.js) return ''; let d = mins(r.js) - mins(r.jm); if (d < 0) d += 1440; return Math.floor(d / 60) + ':' + p2(d % 60); };
 const matTxt = a => { const g = {}; (a || []).forEach(x => g[x[0]] = (g[x[0]] || 0) + (+x[1] || 0)); return Object.keys(g).map(k => k + ' ' + fmt(g[k])).join('; '); };
 
@@ -280,7 +308,7 @@ function livePanel() {
         '<h3 class="t">Material masuk</h3><div class="tw">' + detail(r.mat) + '</div>' +
         '<h3 class="t">Tambahan</h3><div class="tw">' + detail(r.add) + '</div>' +
         '<h3 class="t">Dross / abu</h3><div class="tw">' + tb([['Jenis'], ['Kg', 1]], DR.filter(x => d[x[0]] !== undefined && d[x[0]] !== '').map(x => '<tr><td>' + x[1] + '</td><td class="n">' + fmt(d[x[0]]) + '</td></tr>').join('') || '<tr><td colspan="2">Belum ada data</td></tr>') + '</div>' +
-        '<p class="mut">Keterangan: ' + esc(r.ket || '-') + '</p>';
+        '<p class="mut">Keterangan: ' + esc(r.ket || '-') + ' · Sisa cairan: awal ' + fmt(sisaOf(r.tgl, r.shift, r.tungku).awal) + ' kg → akhir ' + fmt(sisaOf(r.tgl, r.shift, r.tungku).v) + ' kg</p>';
     }).join('<hr>') || '<p>Tidak ada charging aktif di tungku ini.</p>') + '</div>';
 }
 
@@ -553,7 +581,7 @@ function printForm() {
     });
     for (let i = count; i < 12; i++) tr += '<tr>' + '<td></td>'.repeat(19) + '</tr>';
     const fin = l.filter(r => r.js), ti = fin.reduce((a, r) => a + inputOf(r), 0), to = fin.reduce((a, r) => a + (+r.out || 0), 0);
-    const sv = cfg.tungku.filter(t => sisa[d + '|' + sh + '|' + t] != null).map(t => t + ': ' + fmt(sisa[d + '|' + sh + '|' + t]) + ' kg').join(' · ');
+    const sv = cfg.tungku.map(t => [t, sisaOf(d, sh, t)]).filter(([t, s]) => s.v > 0 || s.awal > 0 || s.manual).map(([t, s]) => t + ': awal ' + fmt(s.awal) + ' → akhir ' + fmt(s.v) + ' kg' + (s.manual ? ' (manual)' : '')).join(' · ');
     return '<table><thead><tr><th>No</th><th>Tungku</th><th>No Lot</th><th>Alloy</th><th>Jenis</th><th>Material</th><th>KG</th><th>Jam Charging (WIB)</th><th>Input</th><th>Output (kg)</th><th>Ingot (PCS)</th><th>Rec</th><th>Mulai</th><th>Selesai</th><th>Gas m³</th><th>m³/ton</th><th>Suhu</th><th>Ket</th><th>Operator</th></tr></thead><tbody>' + tr +
       '<tr class="tt"><td colspan="8">Total</td><td>' + (ti ? fmt(ti) : '') + '</td><td>' + (to ? fmt(to) : '') + '</td><td>' + (fin.some(r => +r.pcs > 0) ? fmt(fin.reduce((a, r) => a + (+r.pcs || 0), 0)) : '') + '</td><td>' + (ti && to ? pct(to / ti) : '') + '</td><td colspan="7"></td></tr>' +
       '<tr class="tt"><td colspan="8">Sisa cairan</td><td colspan="11" style="text-align:left">' + esc(sv) + '</td></tr></tbody></table>' +
