@@ -74,7 +74,7 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
 .btn:active{transform:translateY(1px);filter:brightness(.95)}
 .btn:disabled{opacity:.5}
 .btn.lg{min-height:68px;font-size:18px}
-.btn.sec{background:#fff;color:var(--tx);border:1.5px solid var(--bd2);box-shadow:none}
+.btn.line,.btn.sec{background:#fff;color:var(--tx);border:1.5px solid var(--bd2);box-shadow:none}
 .btn.ghost{background:transparent;color:var(--pri);border:1.5px solid transparent;box-shadow:none;min-height:40px;width:auto;padding:6px 12px;font-size:14px}
 .btn.ghost:hover{background:var(--soft)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -233,7 +233,7 @@ const DEF = {
 };
 
 /* ---------- State ---------- */
-let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [];
+let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [], deletedIds = new Set();
 let col = null, dbOk = null, busy = false, toast = null;
 const O = {
   tungku: localStorage.getItem('op:tungku') || '',
@@ -417,15 +417,21 @@ function setLocal(t, v) {
   ACT[t] = v || null;
   try { v ? localStorage.setItem('act:' + t, JSON.stringify(v)) : localStorage.removeItem('act:' + t); } catch (e) {}
 }
+/* Versi data: setiap simpan menaikkan dr.rv. Kalau Backoffice mengedit lot, versinya lebih baru dari salinan di HP,
+   jadi HP otomatis memakai versi server (hasil edit tidak tertimpa). */
+const rvOf = r => +(r && r.dr && r.dr.rv) || 0;
+const freshest = (a, b) => !a ? b : !b ? a : (rvOf(b) > rvOf(a) ? b : a);
 function getAct() {
   const srv = rows.filter(r => isN(r) && !r.js && r.tungku === O.tungku).sort((a, b) => b.ts - a.ts)[0];
   const loc = getLocal(O.tungku);
   if (loc && cfg.resetAt && +loc.ts < +cfg.resetAt) { setLocal(O.tungku, null); return srv; } // data sudah di-reset dari GS
+  if (loc && deletedIds.has(loc.id)) { setLocal(O.tungku, null); return srv; }                // lot dihapus dari Backoffice
   if (loc && !loc.js) {
-    // Kalau server sudah punya versi selesai dari lot ini, buang salinan lokal
     const s = rows.find(r => r.id === loc.id);
-    if (s && s.js) { setLocal(O.tungku, null); return srv; }
-    return loc;
+    if (s && s.js) { setLocal(O.tungku, null); return srv; }   // sudah selesai di server
+    const f = freshest(loc, s);
+    if (f !== loc) setLocal(O.tungku, f);                      // versi server lebih baru (diedit Backoffice)
+    return f.tungku === O.tungku ? f : srv;
   }
   return srv;
 }
@@ -441,10 +447,19 @@ async function put(id, full) {
   ['crew','mat','add'].forEach(k => { if (!Array.isArray(data[k])) data[k] = []; });
   await col.doc(id).set(data);
 }
-async function upd(id, patch, okMsg) {
-  const cur = Object.values(ACT).find(x => x && x.id === id) || rows.find(r => r.id === id);
+/* ---------- Riwayat transaksi (siapa input apa) ----------
+   Setiap perubahan lot dicatat di dalam lot itu sendiri: dr.log = [[waktu, oleh, aksi, detail, perangkat], ...]
+   "Oleh" = nama yang dipilih di "Tim bertugas"; "perangkat" = kode HP ini. */
+const DEV = (() => { try { let d = localStorage.getItem('swmDev'); if (!d) { d = 'HP-' + Math.random().toString(36).slice(2, 6).toUpperCase(); localStorage.setItem('swmDev', d); } return d; } catch (e) { return 'HP-?'; } })();
+const who = () => (O.crew && O.crew.length ? O.crew.join(', ') : '(tanpa nama)');
+const logEntry = (aksi, detail) => [Date.now(), who(), aksi, detail, DEV];
+
+async function upd(id, patch, okMsg, log) {
+  const cur = freshest(Object.values(ACT).find(x => x && x.id === id), rows.find(r => r.id === id));
   if (!cur) { say('Data charging tidak ditemukan. Muat ulang halaman.', 'er'); return false; }
+  if (log) { const base = patch.dr || cur.dr || {}; patch = {...patch, dr: {...base, log: [...(base.log || []), logEntry(log[0], log[1])]}}; }
   const full = {...cur, ...patch, v:2}; delete full.id;
+  full.dr = {...(full.dr || {}), rv: Date.now()};
   try {
     await put(id, full);
     rows = rows.filter(r => r.id !== id).concat({id, ...full});
@@ -530,10 +545,11 @@ function pickBox(title, items) {
 function numpad(title, fs, check) {
   return new Promise(res => {
     const v = fs.map(f => f.v ? String(f.v) : ''); let i = 0, err = '';
+    const fresh = v.map(x => x !== '');   // angka bawaan: ketikan pertama menggantinya, bukan menyambung
     const o = document.createElement('div'); o.className = 'ov';
     const draw = () => {
       o.innerHTML = '<div class="sh"><h3>' + esc(title) + '</h3>' + (err ? '<div class="msg er">' + esc(err) + '</div>' : '') +
-        fs.map((f, j) => '<div class="fb' + (j === i ? ' on' : '') + '" data-f="' + j + '"><span>' + esc(f.l) + '</span><b>' + esc(v[j] || '0') + '</b></div>').join('') +
+        fs.map((f, j) => '<div class="fb' + (j === i ? ' on' : '') + '" data-f="' + j + '"><span>' + esc(f.l) + (fresh[j] ? ' <small style="opacity:.6">(ketik untuk ganti)</small>' : '') + '</span><b style="' + (fresh[j] ? 'opacity:.55' : '') + '">' + esc(v[j] || '0') + '</b></div>').join('') +
         '<div class="np">' + ['1','2','3','4','5','6','7','8','9','.','0','⌫'].map(k => '<button data-k="' + k + '">' + k + '</button>').join('') + '</div>' +
         '<div class="two"><button class="btn line" data-k="x">Batal</button><button class="btn" data-k="ok">' + (i < fs.length - 1 ? 'Lanjut' : 'Simpan') + '</button></div></div>';
     };
@@ -547,9 +563,12 @@ function numpad(title, fs, check) {
           if (i < fs.length - 1) { i++; err = ''; }
           else { const e2 = check ? check(v.map(Number)) : ''; if (e2) err = e2; else { o.remove(); return res(v.map(Number)); } }
         }
-        else if (k === '⌫') v[i] = v[i].slice(0, -1);
-        else if (k === '.') { if (!v[i].includes('.')) v[i] = (v[i] || '0') + '.'; }
-        else if (v[i].length < 9) v[i] = v[i] === '0' ? k : v[i] + k;
+        else if (k === '⌫') { v[i] = v[i].slice(0, -1); fresh[i] = false; }
+        else {
+          if (fresh[i]) { v[i] = ''; fresh[i] = false; }
+          if (k === '.') { if (!v[i].includes('.')) v[i] = (v[i] || '0') + '.'; }
+          else if (v[i].length < 9) v[i] = v[i] === '0' ? k : v[i] + k;
+        }
         if (k !== 'ok') err = '';
       }
       draw();
@@ -588,7 +607,7 @@ function render() {
   $('shiftbtn').textContent = 'Shift ' + sh.shift + (O.shiftManual ? ' ✎' : '');
   $('dbdot').className = 'dot' + (dbOk ? ' ok' : dbOk === false ? ' bad' : '');
   $('dbtxt').textContent = dbOk === null ? 'Memuat' : dbOk ? 'Online' : 'Offline';
-  $('dg').textContent = 'Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung');
+  $('dg').textContent = 'Perangkat ' + DEV + ' · Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung');
 
   /* Bar konteks: pilih tungku */
   const opts = cfg.tungku.map(t => {
@@ -710,7 +729,7 @@ async function act(a, v) {
     if (!inputOf(x)) say('Isi material dulu.', 'er');
     else if (await confirmBox('Selesai ' + st + ', mulai ' + v + '?', 'Jam dicatat saat Anda menekan YA.', 'YA')) {
       busy = true; render();
-      await upd(x.id, {dr: procNext(x, v)}, v + ' dimulai.');
+      await upd(x.id, {dr: procNext(x, v)}, v + ' dimulai.', ['PROSES', st + ' → ' + v]);
       busy = false;
     }
   }
@@ -727,12 +746,14 @@ async function act(a, v) {
     if (name) {
       const r = await numpad(name + ' (kg)', [{l:'Berat (kg)'}], w => w[0] > 0 ? '' : 'Isi berat lebih dari 0.');
       const y = getAct();
-      if (r && y) await upd(y.id, {[k]: (y[k] || []).concat([[name, r[0], Date.now()]])}, name + ' ' + fmt(r[0]) + ' kg tersimpan.');
+      if (r && y) await upd(y.id, {[k]: (y[k] || []).concat([[name, r[0], Date.now()]])}, name + ' ' + fmt(r[0]) + ' kg tersimpan.', [a === 'mat' ? 'TAMBAH MATERIAL' : 'TAMBAH TAMBAHAN', name + ' ' + fmt(r[0]) + ' kg']);
       else if (r && !y) {
         const sh = curShift(), ts = Date.now(), id = 'c' + ts;
         const rec = {tgl:sh.tgl, shift:sh.shift, tungku:O.tungku, crew:O.crew, lot:O.lot, alloy:O.alloy, mat:[], add:[],
                      dr:{process:[['CHARGING', ts, 0]]}, jm:tnow(), js:'', out:0, g0:0, g1:0, sr:0, sc:0, ket:'', ts, v:2};
         rec[k] = [[name, r[0], ts]];
+        rec.dr.rv = ts;
+        rec.dr.log = [logEntry('MULAI CHARGING', O.tungku + ' · ' + O.alloy + ' · Lot ' + (O.lot || '-') + ' · ' + name + ' ' + fmt(r[0]) + ' kg')];
         busy = true;
         try { await put(id, rec); rows = rows.filter(q => q.id !== id).concat({id, ...rec}); setLocal(rec.tungku, {id, ...rec}); O.lot = ''; O.alloy = ''; say('Charging dimulai jam ' + rec.jm + ' · ' + name + ' ' + fmt(r[0]) + ' kg.', 'ok'); }
         catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
@@ -744,7 +765,7 @@ async function act(a, v) {
   else if (a === 'rm' && x) {
     const [k, i] = v.split(':'), key = k === 'm' ? 'mat' : 'add', it = (x[key] || [])[+i];
     if (it && await confirmBox('Hapus baris ini?', it[0] + ' ' + fmt(it[1]) + ' kg', 'HAPUS', '#c62832'))
-      await upd(x.id, {[key]: (x[key] || []).filter((_, j) => j !== +i)}, 'Baris dihapus.');
+      await upd(x.id, {[key]: (x[key] || []).filter((_, j) => j !== +i)}, 'Baris dihapus.', ['HAPUS BARIS', it[0] + ' ' + fmt(it[1]) + ' kg (' + (key === 'mat' ? 'material' : 'tambahan') + ')']);
   }
 
   else if (a === 'dr' && x) {
@@ -752,7 +773,11 @@ async function act(a, v) {
     const r = await numpad('Catatan dross / abu (kg)', [
       {l:'Dross (sebelum MRM)', v:d.dross}, {l:'Lelehan dross (MRM)', v:d.lel}, {l:'Sludge layer', v:d.slud},
       {l:'Remahan', v:d.rem}, {l:'Abu', v:d.abu}, {l:'FE', v:d.fe}]);
-    if (r) await upd(x.id, {dr: {...d, dross:r[0], lel:r[1], slud:r[2], rem:r[3], abu:r[4], fe:r[5]}}, 'Catatan dross tersimpan.');
+    if (r) {
+      const L = [['dross','Dross'],['lel','Lelehan'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']];
+      const diff = L.map(([k2, n], j) => (+d[k2] || 0) !== r[j] ? n + ' ' + fmt(d[k2]) + '→' + fmt(r[j]) : '').filter(Boolean).join(', ') || 'tidak ada perubahan';
+      await upd(x.id, {dr: {...d, dross:r[0], lel:r[1], slud:r[2], rem:r[3], abu:r[4], fe:r[5]}}, 'Catatan dross tersimpan.', ['DROSS', diff]);
+    }
   }
 
   else if (a === 'fin' && x && stageOf(x) === 'CASTING') {
@@ -768,7 +793,8 @@ async function act(a, v) {
       if (r) {
         const y = getAct() || x;
         const ok = await upd(y.id, {dr: procNext(y, 'FINISH', true), out:r[0], pcs:r[1], g0:r[2], g1:r[3], sr:r[4], sc:r[5], js:tnow(), ket:O.ket},
-                             'Selesai jam ' + tnow() + '. Recovery ' + pct(r[0] / inputOf(y)) + '.');
+                             'Selesai jam ' + tnow() + '. Recovery ' + pct(r[0] / inputOf(y)) + '.',
+                             ['FINISH', 'Output ' + fmt(r[0]) + ' kg · ' + r[1] + ' pcs · input ' + fmt(inputOf(y)) + ' kg · rec ' + pct(r[0] / inputOf(y)) + (r[3] ? ' · gas ' + fmt(r[2]) + '→' + fmt(r[3]) : '') + (r[5] ? ' · suhu ' + fmt(r[5]) : '') + (O.ket ? ' · ' + O.ket : '')]);
         if (ok) O.ket = '';
       }
     }
@@ -782,7 +808,7 @@ async function act(a, v) {
       if (v2 !== 'RUNNING') { const r = await statusBox('Penyebab ' + v2); if (!r) return render(); reason = r.reason; foto = r.foto; }
       const sh = curShift(), ts = Math.max(Date.now(), events.filter(e => e.tungku === O.tungku).reduce((m, e) => Math.max(m, +e.ts || 0), 0) + 1);
       try {
-        const doc = {kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:O.crew || []};
+        const doc = {kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:(O.crew || []).concat(DEV)};
         if (foto) doc.foto = foto;
         await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
         events = events.concat(doc);
@@ -802,7 +828,7 @@ async function act(a, v) {
     if (!(await confirmBox('Kuras ' + O.tungku + ' sekarang?', extra + 'Sisa cairan akan kembali 0 mulai sekarang.', 'YA, KURAS', '#a16207'))) return render();
     const sh = curShift(), ts = Date.now();
     try {
-      const doc = {kind:'kuras', tungku:O.tungku, tgl:sh.tgl, shift:sh.shift, kg:r[0], ket, ts, crew:O.crew || []};
+      const doc = {kind:'kuras', tungku:O.tungku, tgl:sh.tgl, shift:sh.shift, kg:r[0], ket, ts, crew:(O.crew || []).concat(DEV)};
       await col.doc('kuras-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
       kuras = kuras.concat(doc);
       say('Kuras tercatat jam ' + tnow() + '. Sisa cairan kembali 0.', 'ok');
@@ -817,7 +843,7 @@ async function act(a, v) {
       else if (c) { const r = await numpad('Sisa cairan (kg)', [{l:'Kg', v:so.v}]); if (r) val = r[0]; }
     } else { const r = await numpad('Koreksi sisa cairan (kg)', [{l:'Kg', v:so.v}]); if (r) val = r[0]; }
     if (val !== null && col) {
-      try { await col.doc('sisa-' + k.replace(/[^A-Za-z0-9]/g, '-')).set({kind:'sisa', key:k, v:val, ts:Date.now()}); sisa[k] = val; say(val < 0 ? 'Sisa cairan kembali otomatis.' : 'Sisa cairan tersimpan.', 'ok'); }
+      try { await col.doc('sisa-' + k.replace(/[^A-Za-z0-9]/g, '-')).set({kind:'sisa', key:k, v:val, ts:Date.now(), crew:[who() + ' · ' + DEV]}); sisa[k] = val; say(val < 0 ? 'Sisa cairan kembali otomatis.' : 'Sisa cairan tersimpan.', 'ok'); }
       catch (e) { say('Gagal: ' + (e.message || e.code), 'er'); }
     }
   }
@@ -848,7 +874,8 @@ render();
         const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;
         events = all.filter(r => r.kind === 'furnace_status');
         kuras = all.filter(r => r.kind === 'kuras');
-        rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status' && r.kind !== 'kuras').map(dec);
+        rows = all.filter(r => !['sisa','furnace_status','kuras','log'].includes(r.kind)).map(dec);
+        deletedIds = new Set(all.filter(r => r.kind === 'log').map(r => { try { return (typeof r.dr === 'string' ? JSON.parse(r.dr) : r.dr || {}).ref; } catch (e) { return ''; } }).filter(Boolean));
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
         if (!document.querySelector('.ov')) render();
       });
