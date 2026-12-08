@@ -613,10 +613,17 @@ function printForm() {
     });
     for (let i = count; i < 12; i++) tr += '<tr>' + '<td></td>'.repeat(19) + '</tr>';
     const fin = l.filter(r => r.js), ti = fin.reduce((a, r) => a + inputOf(r), 0), to = fin.reduce((a, r) => a + (+r.out || 0), 0);
-    const sv = cfg.tungku.map(t => [t, sisaOf(d, sh, t)]).filter(([t, s]) => s.v > 0 || s.awal > 0 || s.manual || s.kuras).map(([t, s]) => t + ': awal ' + fmt(s.awal) + (s.kuras ? ' → dikuras ' + clock(s.kuras.ts).slice(0, 5) + ' (' + esc(s.kuras.ket || '-') + (+s.kuras.kg > 0 ? ', ' + fmt(s.kuras.kg) + ' kg' : '') + ')' : '') + ' → akhir ' + fmt(s.v) + ' kg' + (s.manual ? ' (manual)' : '')).join(' · ');
+    // Sisa cairan per tungku (ikut filter tungku): satu baris per tungku
+    const svRows = cfg.tungku.filter(t => !B.f3 || t === B.f3).map(t => [t, sisaOf(d, sh, t)])
+      .filter(([t, s]) => s.v > 0 || s.awal > 0 || s.manual || s.kuras || l.some(r => r.tungku === t))
+      .map(([t, s]) => '<tr class="tt"><td colspan="8">Sisa cairan ' + esc(t) + '</td><td colspan="11" style="text-align:left">' +
+        'Awal ' + fmt(s.awal) + ' kg' +
+        (s.kuras ? ' → dikuras jam ' + clock(s.kuras.ts).slice(0, 5) + ' (' + esc(s.kuras.ket || '-') + (+s.kuras.kg > 0 ? ', ' + fmt(s.kuras.kg) + ' kg' : '') + ')' : '') +
+        ' + input ' + fmt(s.i) + ' − output ' + fmt(s.o) + ' → <b>Akhir ' + fmt(s.v) + ' kg</b>' + (s.manual ? ' (diisi manual)' : '') +
+        '</td></tr>').join('') || '<tr class="tt"><td colspan="8">Sisa cairan</td><td colspan="11"></td></tr>';
     return '<table><thead><tr><th>No</th><th>Tungku</th><th>No Lot</th><th>Alloy</th><th>Jenis</th><th>Material</th><th>KG</th><th>Jam Charging (WIB)</th><th>Input</th><th>Output (kg)</th><th>Ingot (PCS)</th><th>Rec</th><th>Mulai</th><th>Selesai</th><th>Gas m³</th><th>m³/ton</th><th>Suhu</th><th>Ket</th><th>Operator</th></tr></thead><tbody>' + tr +
       '<tr class="tt"><td colspan="8">Total</td><td>' + (ti ? fmt(ti) : '') + '</td><td>' + (to ? fmt(to) : '') + '</td><td>' + (fin.some(r => +r.pcs > 0) ? fmt(fin.reduce((a, r) => a + (+r.pcs || 0), 0)) : '') + '</td><td>' + (ti && to ? pct(to / ti) : '') + '</td><td colspan="7"></td></tr>' +
-      '<tr class="tt"><td colspan="8">Sisa cairan</td><td colspan="11" style="text-align:left">' + esc(sv) + '</td></tr></tbody></table>' +
+      svRows + '</tbody></table>' +
       '<div style="margin-top:8px"><b>RIWAYAT TAHAPAN PROSES PER LOT</b>' + l.map(r => '<div style="break-inside:avoid;margin-top:5px"><b>' + esc(r.tungku) + ' · Lot ' + esc(r.lot) + ' · ' + esc(r.alloy) + '</b>' + procTable(r) + '</div>').join('') + '</div>';
   };
   const css = '@page{size:A4 landscape;margin:7mm}*{box-sizing:border-box}body{font:9px/1.25 Arial,sans-serif;color:#000;margin:0}.pg{page-break-after:always}.pg:last-child{page-break-after:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:2px 3px;text-align:center;height:16px}th{background:#dfe6f2;font-weight:600}.hd td{height:auto;text-align:left;padding:3px 5px}.ttl{text-align:center!important;font-weight:700;font-size:13px}.tt td{font-weight:600}.sg{display:grid;grid-template-columns:1fr 1fr 1fr;border:1px solid #000;margin-top:6px}.sg div{height:60px;padding:3px;border-right:1px solid #000;text-align:center;font-weight:600}.sg div:last-child{border:0}';
