@@ -1,6 +1,6 @@
 // Service worker sederhana: file halaman di-cache supaya app bisa dibuka cepat.
 // Panggilan ke Google Apps Script (data) TIDAK di-cache, selalu ke jaringan.
-const CACHE = 'charging-v2';
+const CACHE = 'charging-v4';
 const FILES = ['operator.html', 'config.js', 'shim.js', 'manifest.json', 'swm-icon-192.png', 'swm-icon-512.png'];
 
 self.addEventListener('install', e => {
