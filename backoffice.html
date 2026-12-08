@@ -19,7 +19,7 @@ button{cursor:pointer}
 header{position:sticky;top:0;z-index:5;background:var(--card);padding:12px 20px;display:flex;align-items:center;gap:12px;border-bottom:3px solid var(--pri)}
 header h1{margin:0;font-size:19px}
 header small{display:block;color:var(--mut);font-size:12px}
-header select{margin-left:auto;min-height:34px}
+header select{min-height:34px}
 
 #app{max-width:1500px;margin:0 auto;padding:16px}
 #app.withnav{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px;align-items:start}
@@ -125,6 +125,19 @@ body[data-theme=dark] .card,body[data-theme=dark] .sum div{background:rgba(27,41
   .bar{grid-template-columns:90px 1fr 70px}
   .toast{left:10px;right:10px;bottom:10px}
 }
+.who{display:flex;align-items:center;gap:10px;margin-left:auto;background:none;border:1px solid var(--bd);border-radius:999px;padding:4px 14px 4px 4px;text-align:left;line-height:1.2}
+.who:empty{display:none}.who:empty+select{margin-left:auto}
+.who b{display:block;font-size:13px}.who small{display:block;color:var(--mut);font-size:11px}
+.av{display:inline-grid;place-items:center;border-radius:50%;background:var(--soft);color:var(--pri);font-weight:800;font-size:13px;overflow:hidden;flex:none}
+.av img{width:100%;height:100%;object-fit:cover}
+.roles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}@media(max-width:520px){.roles{grid-template-columns:1fr 1fr}}
+.role{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px;border:2px solid var(--bd2);border-radius:12px;background:var(--card);font-size:13px;text-align:center}
+.role.on{border-color:var(--pri);background:var(--soft)}
+.bukti{max-width:220px;max-height:160px;border-radius:10px;border:1px solid var(--bd);cursor:zoom-in;display:block;margin-top:8px}
+.prev{max-width:100%;max-height:180px;border-radius:10px;margin-top:8px;display:block}
+.camlbl{display:inline-flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer}
+.lock{color:var(--mut);font-size:12px}
+@media(max-width:820px){.who small{display:none}.who{padding:3px 10px 3px 3px}}
 @media print{body::before{display:none}body{background:#fff}.card,.sum div{background:#fff}}
 </style>
 </head>
@@ -132,6 +145,7 @@ body[data-theme=dark] .card,body[data-theme=dark] .sum div{background:rgba(27,41
 <header>
   <img class="brand" alt="SWM" src="data:image/png;base64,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">
   <div><h1 id="ht">Backoffice Charging</h1><small id="hs">SWM / Production System</small></div>
+  <button id="who" class="who" title="Klik untuk ganti foto profil"></button>
   <select id="theme" aria-label="Tema"><option value="light">Terang</option><option value="dark">Gelap</option></select>
 </header>
 <main id="app"></main>
@@ -184,7 +198,7 @@ const shiftHours = () => cfg.shiftHours || DEF.shiftHours;
 /* ---------- State ---------- */
 let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [];
 let col = null, cfgDoc = null, admin = false, dbOk = null, note = null;
-const B = {tab:'lap', f1:tday(), f2:tday(), f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
+const B = {loginRole:'', tab:'lap', f1:tday(), f2:tday(), f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
 const P = {period:'day', date:wibDate(), from:wibDate(), to:wibDate(), alloy:'', machine:'', shift:''};  // laporan produksi
 const M = {period:'day', date:wibDate(), from:wibDate(), to:wibDate(), machine:'', shift:''};            // laporan performa
 
@@ -281,7 +295,7 @@ const STATES = ['RUNNING','STOP','TROUBLE','PLANNED'];
 const STATE_COLOR = ['#16a34a','#dc2626','#d9a313','#2563eb'];
 function furnaceState(t) {
   const r = events.filter(x => x.tungku === t).sort((a, b) => b.ts - a.ts)[0];
-  return r ? {state:r.jenis, reason:r.ket, ts:+r.ts} : {state: activeOn(t) ? 'RUNNING' : 'STOP', reason:'Status berdasarkan charging', ts:0};
+  return r ? {state:r.jenis, reason:r.ket, ts:+r.ts, foto:r.foto || ''} : {state: activeOn(t) ? 'RUNNING' : 'STOP', reason:'Status berdasarkan charging', ts:0};
 }
 
 /* ---------- Grafik batang sederhana ---------- */
@@ -329,7 +343,7 @@ function overview() {
     '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Status tungku · klik untuk detail / ubah status</h2><button class="s d noprint" data-a="allstop">Set semua STOP</button></div><div class="machines">' + cfg.tungku.map(t => {
       const s = furnaceState(t), r = activeOn(t);
       return '<button class="machine fs-' + s.state.toLowerCase() + '" data-a="livem" data-v="' + esc(t) + '"><b>' + esc(t) + '</b>' +
-        '<small>● ' + esc(s.state) + (s.reason && s.ts ? ' · ' + esc(s.reason) : '') + '</small>' +
+        '<small>● ' + esc(s.state) + (s.reason && s.ts ? ' · ' + esc(s.reason) : '') + (s.foto ? ' 📷' : '') + '</small>' +
         (s.ts ? '<small>' + '<span data-since="' + s.ts + '">' + hms(Date.now() - s.ts) + '</span></small>' : '') +
         '<small>' + (r ? stageBadge(r) + ' ' + stageTimer(r) : 'Tidak ada lot aktif') + '</small></button>';
     }).join('') + '</div></div>';
@@ -343,7 +357,7 @@ function livePanel() {
   const detail = a => tb([['Material'], ['Berat (kg)', 1], ['%', 1]], [...group(a)].map(([k, v]) => '<tr><td>' + esc(k) + '</td><td class="n">' + fmt(v) + '</td><td class="n">' + pct(wsum(a) ? v / wsum(a) : 0) + '</td></tr>').join('') || '<tr><td colspan="3">Belum ada data</td></tr>');
   const DR = [['dross','Dross'],['lel','Lelehan dross'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']];
   return '<div class="card" id="live" style="border-left:4px solid var(--pri)"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Detail charging' + (t ? ' · ' + esc(t) : '') + '</h2><button class="s" data-a="liveclose">Tutup</button></div>' +
-    (st ? '<p><b>● ' + esc(st.state) + '</b>' + (st.reason ? ' · ' + esc(st.reason) : '') + (st.ts ? ' · sejak ' + wib(st.ts) : '') + '</p>' : '') +
+    (st ? '<p><b>● ' + esc(st.state) + '</b>' + (st.reason ? ' · ' + esc(st.reason) : '') + (st.ts ? ' · sejak ' + wib(st.ts) : '') + '</p>' + (st.foto ? '<img class="bukti" src="' + esc(st.foto) + '" data-a="foto" data-v="' + esc(st.foto) + '" alt="Foto bukti">' : '') : '') +
     (t ? '<div class="chips noprint" style="margin-bottom:12px"><span class="mut" style="align-self:center">Ubah status:</span>' +
       STATES.map((s, i) => '<button class="s" style="border-color:' + STATE_COLOR[i] + ';color:' + STATE_COLOR[i] + (st && st.state === s ? ';background:' + STATE_COLOR[i] + ';color:#fff' : '') + '" data-a="setstatus" data-v="' + s + '" data-k="' + esc(t) + '">' + s + '</button>').join('') + '</div>' : '') +
     (list.map(r => {
@@ -363,7 +377,7 @@ const detailRow = (r, actions) => '<tr><td>' + dmy(r.tgl) + '</td><td>' + esc(r.
   '<td class="n">' + fmt(inputOf(r)) + '</td><td class="n">' + (r.js ? fmt(r.out) : '') + '</td><td class="n">' + (r.js ? pct(recOf(r)) : '—') + '</td>' +
   '<td>' + stageBadge(r) + '</td><td>' + stageTimer(r) + '</td><td>' + esc(r.jm) + '</td><td>' + esc(r.js) + '</td><td>' + durOf(r) + '</td>' +
   '<td class="n">' + (gasOf(r) ? fmt(gasOf(r)) : '') + '</td><td class="n">' + (gtOf(r) ? fmt(gtOf(r)) : '') + '</td><td class="n">' + (r.sc ? fmt(r.sc) : '') + '</td><td>' + esc(r.ket) + '</td>' +
-  (actions ? '<td><button class="s" data-a="live" data-v="' + esc(r.id) + '">Detail</button> <button class="s d" data-a="del" data-v="' + esc(r.id) + '">' + (B.sure === r.id ? 'Yakin hapus?' : 'Hapus') + '</button></td>' : '') + '</tr>';
+  (actions ? '<td><button class="s" data-a="live" data-v="' + esc(r.id) + '">Detail</button>' + (can('del') ? ' <button class="s d" data-a="del" data-v="' + esc(r.id) + '">' + (B.sure === r.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td>' : '') + '</tr>';
 
 const filt = () => rows.filter(r => isN(r) && (!B.f1 || r.tgl >= B.f1) && (!B.f2 || r.tgl <= B.f2) && (!B.f3 || r.tungku === B.f3) && (!B.f4 || r.shift === B.f4)).sort((a, b) => b.ts - a.ts);
 
@@ -375,7 +389,7 @@ function dashboard() {
   const opt = (a, v, lbl) => a.map(x => '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(lbl ? lbl(x) : x) + '</option>').join('');
   const bad = rows.filter(r => !r.tgl || !r.tungku);
   let h = overview() + livePanel();
-  if (bad.length) h += '<div class="card" style="border-left:4px solid var(--bad)"><h2>Data tidak lengkap (' + bad.length + ')</h2><p class="mut">Tidak punya tanggal/tungku, jadi tidak masuk laporan. Isinya: ' + esc(bad.slice(0, 5).map(r => matTxt(r.mat) || 'kosong').join(' | ')) + (bad.length > 5 ? ' …' : '') + '</p><button class="s d" data-a="delbad">' + (B.sure === 'bad' ? 'Klik lagi untuk menghapus ' + bad.length + ' data' : 'Hapus data tidak lengkap') + '</button></div>';
+  if (bad.length && can('del')) h += '<div class="card" style="border-left:4px solid var(--bad)"><h2>Data tidak lengkap (' + bad.length + ')</h2><p class="mut">Tidak punya tanggal/tungku, jadi tidak masuk laporan. Isinya: ' + esc(bad.slice(0, 5).map(r => matTxt(r.mat) || 'kosong').join(' | ')) + (bad.length > 5 ? ' …' : '') + '</p><button class="s d" data-a="delbad">' + (B.sure === 'bad' ? 'Klik lagi untuk menghapus ' + bad.length + ' data' : 'Hapus data tidak lengkap') + '</button></div>';
   h += '<div class="card noprint"><div class="row">' +
       '<div><label>Dari</label><input type="date" data-f="f1" value="' + B.f1 + '"></div><div><label>Sampai</label><input type="date" data-f="f2" value="' + B.f2 + '"></div>' +
       '<div><label>Tungku</label><select data-f="f3"><option value="">Semua</option>' + opt(cfg.tungku, B.f3) + '</select></div>' +
@@ -441,7 +455,7 @@ function perfRows(now = Date.now()) {
         if (M.shift && M.shift !== String(j + 1)) continue;
         ev.forEach((x, i) => {
           const from = Math.max(bounds[j], +x.ts), to = Math.min(bounds[j + 1], now, i + 1 < ev.length ? +ev[i + 1].ts : now);
-          if (to > from) out.push({date, t, shift:j + 1, state:x.jenis, from, to, reason:x.ket || ''});
+          if (to > from) out.push({date, t, shift:j + 1, state:x.jenis, from, to, reason:x.ket || '', foto:x.foto || ''});
         });
       }
     }
@@ -465,8 +479,8 @@ function perfPanel() {
     const d = perfFilter(a), m = new Map();
     d.forEach(x => m.set(x.reason || 'Tanpa keterangan', (m.get(x.reason || 'Tanpa keterangan') || 0) + (x.to - x.from) / 3600000));
     h += perfChart('Durasi gangguan per mesin', d, x => x.t) + chart('Ranking penyebab', [...m].sort((p, q) => q[1] - p[1]).map(([k, v]) => [k, [v]]), ['Durasi'], ['#d9a313'], 'jam') +
-      '<h3 class="t">Riwayat status</h3><div class="tw"><table><tr><th>Tanggal shift</th><th>Mesin</th><th>Shift</th><th>Status</th><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Penyebab</th></tr>' +
-      d.map(x => '<tr>' + [dmy(x.date), x.t, x.shift, x.state, wib(x.from), wib(x.to), hms(x.to - x.from), x.reason].map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table></div>' +
+      '<h3 class="t">Riwayat status</h3><div class="tw"><table><tr><th>Tanggal shift</th><th>Mesin</th><th>Shift</th><th>Status</th><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Penyebab</th><th>Foto</th></tr>' +
+      d.map(x => '<tr>' + [dmy(x.date), x.t, x.shift, x.state, wib(x.from), wib(x.to), hms(x.to - x.from), x.reason].map(v => '<td>' + esc(v) + '</td>').join('') + '<td>' + (x.foto ? '<button class="s" data-a="foto" data-v="' + esc(x.foto) + '">📷</button>' : '') + '</td></tr>').join('') + '</table></div>' +
       (d.length ? '' : '<p class="mut">Belum ada status tercatat.</p>');
   }
   return h + '</div>';
@@ -495,10 +509,16 @@ function masterPanel() {
 const shiftPanel = () => '<div class="card" style="max-width:420px"><h2>Jam shift (WIB)</h2><label>Mulai Shift 1</label><input id="sh1" type="time" value="' + esc(shiftHours()[0]) + '"><div style="height:8px"></div>' +
   '<label>Mulai Shift 2</label><input id="sh2" type="time" value="' + esc(shiftHours()[1]) + '"><div style="height:12px"></div><button class="p" data-a="saveshift">Simpan</button>' +
   '<p class="mut">Shift 2 berakhir saat Shift 1 besoknya dimulai. Jam ini juga dipakai HP operator untuk menentukan shift otomatis, dan berlaku untuk perhitungan histori.</p></div>';
-const pinPanel = () => '<div class="card" style="max-width:420px"><h2>Ganti PIN admin</h2>' +
+const pinPanel = () => '<div class="card" style="max-width:460px"><h2>Ganti PIN ' + esc(roleName(role)) + '</h2><p class="mut" style="margin-top:0">PIN ini hanya untuk jabatan ' + esc(roleName(role)) + '.</p>' +
   [['op','PIN lama','current-password'],['np','PIN baru (min. 4 karakter)','new-password'],['np2','Ulangi PIN baru','new-password']].map(([id, l, ac]) => '<label>' + l + '</label><input id="' + id + '" data-keep type="password" inputmode="numeric" autocomplete="' + ac + '" style="width:100%"><div style="height:8px"></div>').join('') +
-  '<button class="p" data-a="cpin">Simpan PIN</button></div>';
-const loginPanel = () => '<div class="card" style="max-width:360px;margin:30px auto"><h2>Login Admin</h2><label>PIN</label><input id="lp" data-keep type="password" inputmode="numeric" autocomplete="current-password" placeholder="Masukkan PIN" style="width:100%"><div style="height:10px"></div><button class="p" data-a="login">Masuk</button></div>';
+  '<button class="p" data-a="cpin">Simpan PIN</button></div>' +
+  (can('pinall') ? '<div class="card" style="max-width:460px"><h2>Atur PIN jabatan lain</h2><p class="mut" style="margin-top:0">Untuk reset PIN Supervisor / Manager / Factory Manager kalau lupa.</p>' +
+    '<label>Jabatan</label><select id="pr" style="width:100%">' + ROLES.filter(r => r[0] !== 'ADM').map(r => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select><div style="height:8px"></div>' +
+    [['pn','PIN baru jabatan itu','new-password'],['pn2','Ulangi PIN baru','new-password'],['pa','PIN Admin Anda (konfirmasi)','current-password']].map(([id, l, ac]) => '<label>' + l + '</label><input id="' + id + '" data-keep type="password" inputmode="numeric" autocomplete="' + ac + '" style="width:100%"><div style="height:8px"></div>').join('') +
+    '<button class="p" data-a="cpinrole">Simpan PIN jabatan</button></div>' : '');
+const loginPanel = () => '<div class="card" style="max-width:460px;margin:30px auto"><h2>Login Backoffice</h2><label>Jabatan</label><div class="roles">' +
+  ROLES.map(([id, n]) => '<button class="role' + (B.loginRole === id ? ' on' : '') + '" data-a="pickrole" data-v="' + id + '">' + avatar(id, 46) + '<b>' + n + '</b></button>').join('') +
+  '</div><div style="height:12px"></div><label>PIN</label><input id="lp" data-keep type="password" inputmode="numeric" autocomplete="current-password" placeholder="Masukkan PIN" style="width:100%"><div style="height:12px"></div><button class="p" data-a="login">Masuk</button></div>';
 
 /* =====================================================================
    RENDER
@@ -508,7 +528,7 @@ function navHtml() {
   return '<aside class="nav"><strong>SWM PRODUCTION</strong>' + b('lap', 'Dashboard / Charging') +
     '<small>LAPORAN PRODUKSI</small><div class="sub">' + Object.entries(PROD_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' +
     '<small>PERFORMA MESIN</small><div class="sub">' + Object.entries(PERF_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' +
-    '<small>ADMINISTRASI</small>' + b('settings', 'Jam Shift') + b('mst', 'Data Master') + b('pin', 'Ganti PIN') + '<button data-a="logout">Keluar</button></aside>';
+    '<small>ADMINISTRASI</small>' + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') + '<button data-a="logout">Keluar</button></aside>';
 }
 function render() {
   const app = $('app');
@@ -517,7 +537,10 @@ function render() {
   app.querySelectorAll('input[data-keep]').forEach(i => keep[i.id] = i.value);
   const msg = note ? '<div class="toast ' + note[1] + '">' + esc(note[0]) + '</div>' : '';
 
-  if (!admin) {
+  const tabPerm = {mst:'master', settings:'settings', pin:'pin'}[B.tab];
+  if (tabPerm && !can(tabPerm)) B.tab = 'lap';
+  $('who').innerHTML = loggedIn() ? avatar(role, 34) + '<span><b>' + esc(roleName(role)) + '</b><small>Klik untuk ganti foto</small></span>' : '';
+  if (!loggedIn()) {
     app.className = '';
     app.innerHTML = (dbOk === null ? '<div class="msg">Memuat…</div>' : '') + loginPanel() + msg;
   } else {
@@ -536,27 +559,73 @@ function render() {
   const nav = app.querySelector('.nav'), on = nav?.querySelector('button.on');
   if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
   if (focus && $(focus)) $(focus).focus();
-  $('dg').textContent = 'Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung') + ' · data: ' + rows.length + ' · ' + (admin ? 'admin' : 'belum login');
+  $('dg').textContent = 'Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung') + ' · data: ' + rows.length + ' · ' + (loggedIn() ? roleName(role) : 'belum login');
   if (note) { const n = note; clearTimeout(render.t); render.t = setTimeout(() => { if (note === n) { note = null; document.querySelector('.toast')?.remove(); } }, 3500); }
 }
 const say = (t, k) => { note = [t, k]; render(); };
 
 
+/* ---------- Jabatan & hak akses (satu PIN, hak akses bertingkat) ----------
+   Supervisor (1): lihat semua laporan + ubah status tungku
+   Manager (2): + hapus data & Data Master
+   Factory Manager (3): + Jam Shift
+   Admin (4): akses penuh + atur PIN jabatan lain
+   Semua jabatan awalnya memakai PIN yang sama; tiap jabatan bisa mengganti PIN-nya sendiri.
+   PIN dikirim ke server sebagai "JABATAN:PIN" supaya Code.gs tahu PIN jabatan mana yang dicek. */
+const ROLES = [['ADM','Admin',4], ['SPV','Supervisor',1], ['MGR','Manager',2], ['FM','Factory Manager',3]];
+const PERM = {status:1, pin:1, del:2, master:2, settings:3, pinall:4};
+let role = (() => { try { return sessionStorage.getItem('swmRole') || ''; } catch (e) { return ''; } })();
+const roleName = id => (ROLES.find(r => r[0] === id) || [, '-'])[1];
+const lvl = () => (ROLES.find(r => r[0] === role) || [, , 0])[2];
+const can = p => lvl() >= PERM[p];
+const loggedIn = () => admin && !!role;
+const avatar = (id, size) => { const ph = (cfg.rolePhotos || {})[id]; return '<span class="av" style="width:' + size + 'px;height:' + size + 'px">' + (ph ? '<img src="' + esc(ph) + '" alt="">' : esc(roleName(id).split(' ').map(w => w[0]).join(''))) + '</span>'; };
+
+/* Kecilkan foto di HP/PC sebelum dikirim (supaya cepat & muat di Google Sheets) */
+async function compressImage(file, maxDim, maxChars) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  let scale = Math.min(1, maxDim / Math.max(img.width, img.height)), q = 0.8, url = '';
+  const c = document.createElement('canvas');
+  for (let k = 0; k < 12; k++) {
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    url = c.toDataURL('image/jpeg', q);
+    if (url.length <= maxChars) break;
+    if (q > 0.45) q -= 0.12; else scale *= 0.8;
+  }
+  URL.revokeObjectURL(img.src);
+  return url;
+}
+const pickFile = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => res(i.files[0] || null); i.click(); });
+function viewPhoto(src) {
+  const o = document.createElement('div'); o.className = 'ov'; o.style.cursor = 'zoom-out';
+  o.innerHTML = '<img src="' + esc(src) + '" style="max-width:94vw;max-height:90vh;border-radius:12px;box-shadow:0 10px 40px #0008">';
+  o.onclick = () => o.remove(); document.body.appendChild(o);
+}
+
 /* ---------- Ubah status tungku dari Backoffice ---------- */
 function modal(title, text, withReason) {
   return new Promise(res => {
+    let foto = '';
     const o = document.createElement('div'); o.className = 'ov';
     o.innerHTML = '<div class="modal"><h3>' + esc(title) + '</h3>' + (text ? '<p>' + esc(text) + '</p>' : '') +
-      (withReason ? '<label>Penyebab</label><textarea style="width:100%;min-height:80px;border:1.5px solid var(--bd2);border-radius:9px;padding:8px;font:inherit"></textarea>' : '') +
+      (withReason ? '<label>Penyebab</label><textarea style="width:100%;min-height:80px;border:1.5px solid var(--bd2);border-radius:9px;padding:8px;font:inherit"></textarea>' +
+        '<label class="s camlbl">📷 Foto bukti (opsional)<input type="file" accept="image/*" hidden></label><img class="prev" hidden>' : '') +
       '<div class="two"><button class="s" data-m="no">Batal</button><button class="p" data-m="ok">Simpan</button></div></div>';
     const done = v => { o.remove(); res(v); };
+    const inp = o.querySelector('input[type=file]');
+    if (inp) inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      const pv = o.querySelector('.prev'); pv.hidden = false; pv.alt = 'Memproses…';
+      try { foto = await compressImage(f, 1024, 45000); pv.src = foto; } catch (e) { foto = ''; pv.hidden = true; alert('Foto tidak bisa dibaca.'); }
+    };
     o.onclick = e => {
       if (e.target === o) return done(null);
       const bt = e.target.closest('[data-m]'); if (!bt) return;
       if (bt.dataset.m === 'no') return done(null);
       const ta = o.querySelector('textarea');
       if (ta && !ta.value.trim()) { ta.style.borderColor = 'var(--bad)'; ta.focus(); return; }
-      done({reason: ta ? ta.value.trim() : ''});
+      done({reason: ta ? ta.value.trim() : '', foto});
     };
     document.body.appendChild(o); (o.querySelector('textarea') || o.querySelector('[data-m=ok]')).focus();
   });
@@ -568,10 +637,11 @@ function shiftNow(now = new Date()) {
 }
 // ts selalu lebih besar dari status terakhir tungku itu, supaya jam HP/PC yang tidak sinkron tidak membuat status "nyangkut"
 function nextTs(t) { const last = events.filter(x => x.tungku === t).reduce((m, x) => Math.max(m, +x.ts || 0), 0); return Math.max(Date.now(), last + 1); }
-async function saveStatus(list, state, reason) {
+async function saveStatus(list, state, reason, foto) {
   const sh = shiftNow();
   for (const t of list) {
-    const ts = nextTs(t), doc = {kind:'furnace_status', tungku:t, jenis:state, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:['Backoffice']};
+    const ts = nextTs(t), doc = {kind:'furnace_status', tungku:t, jenis:state, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:['Backoffice · ' + roleName(role)]};
+    if (foto) doc.foto = foto;
     await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
     events = events.concat(doc);
   }
@@ -598,14 +668,27 @@ async function saveCfg(okMsg) { try { await cfgDoc.set(cfg); if (okMsg) note = [
 
 async function act(a, v, k) {
   if (a !== 'del' && a !== 'delbad') B.sure = null;
+  const need = {del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
+            || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
+  if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
   switch (a) {
+    case 'pickrole': B.loginRole = v; return render();
     case 'login': {
+      if (!B.loginRole) return say('Pilih jabatan dulu.', 'er');
       const p = $('lp').value; if (!p) return say('Isi PIN.', 'er');
-      let ok = false; try { ok = await Auth.login(p); } catch (e) {}
-      if (ok) { admin = true; migrateLists(); render(); } else say('PIN salah atau koneksi gagal.', 'er');
+      let ok = false; try { ok = await Auth.login(B.loginRole + ':' + p); } catch (e) {}
+      if (ok) { admin = true; role = B.loginRole; try { sessionStorage.setItem('swmRole', role); } catch (e) {} migrateLists(); say('Masuk sebagai ' + roleName(role) + '.', 'ok'); }
+      else say('PIN salah atau koneksi gagal.', 'er');
       return;
     }
-    case 'logout': Auth.logout(); admin = false; B.tab = 'lap'; return render();
+    case 'logout': Auth.logout(); admin = false; role = ''; B.loginRole = ''; try { sessionStorage.removeItem('swmRole'); } catch (e) {} B.tab = 'lap'; return render();
+    case 'foto': return viewPhoto(v);
+    case 'photo': {
+      if (!loggedIn()) return;
+      const f = await pickFile(); if (!f) return;
+      try { const url = await compressImage(f, 256, 30000); cfg = {...cfg, rolePhotos:{...(cfg.rolePhotos || {}), [role]:url}}; return saveCfg('Foto profil ' + roleName(role) + ' tersimpan.'); }
+      catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
+    }
     case 'tab': B.tab = v; window.scrollTo(0, 0); return render();
     case 'live': B.liveId = v; B.liveMachine = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'livem': B.liveMachine = v; B.liveId = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
@@ -614,7 +697,7 @@ async function act(a, v, k) {
       if (!col) return say('Database belum tersambung.', 'er');
       const r = await modal('Ubah status ' + k + ' → ' + v, 'Waktu dicatat saat Anda klik Simpan.', v !== 'RUNNING');
       if (!r) return;
-      try { await saveStatus([k], v, r.reason ? r.reason + ' (Backoffice)' : 'Diubah dari Backoffice'); say('Status ' + k + ' → ' + v + ' tersimpan.', 'ok'); }
+      try { await saveStatus([k], v, r.reason ? r.reason + ' (' + roleName(role) + ')' : 'Diubah oleh ' + roleName(role), r.foto); say('Status ' + k + ' → ' + v + ' tersimpan.', 'ok'); }
       catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
     }
@@ -624,7 +707,7 @@ async function act(a, v, k) {
       if (!list.length) return say('Semua tungku sudah STOP.', 'ok');
       const r = await modal('Set STOP: ' + list.join(', '), 'Semua tungku di atas akan diubah ke STOP.', true);
       if (!r) return;
-      try { await saveStatus(list, 'STOP', r.reason + ' (Backoffice)'); say(list.length + ' tungku diubah ke STOP.', 'ok'); }
+      try { await saveStatus(list, 'STOP', r.reason + ' (' + roleName(role) + ')', r.foto); say(list.length + ' tungku diubah ke STOP.', 'ok'); }
       catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
     }
@@ -656,7 +739,17 @@ async function act(a, v, k) {
       if (n.length < 4) return say('PIN baru minimal 4 karakter.', 'er');
       if (n !== n2) return say('Ulangi PIN baru tidak sama.', 'er');
       if (n === o) return say('PIN baru harus berbeda dari PIN lama.', 'er');
-      try { const r = await Auth.changePin(o, n); if (r.ok) { ['op','np','np2'].forEach(i => $(i).value = ''); say('PIN berhasil diubah.', 'ok'); } else say(r.error || 'Gagal mengubah PIN.', 'er'); }
+      try { const r = await Auth.changePin(role + ':' + o, n); if (r.ok) { try { await Auth.login(role + ':' + n); } catch (e) {} ['op','np','np2'].forEach(i => $(i).value = ''); say('PIN berhasil diubah.', 'ok'); } else say(r.error || 'Gagal mengubah PIN.', 'er'); }
+      catch (e) { say('Koneksi gagal.', 'er'); }
+      return;
+    }
+    case 'cpinrole': {
+      if (!can('pinall')) return say('Hanya Admin.', 'er');
+      const t = $('pr').value, n = $('pn').value, n2 = $('pn2').value, pa = $('pa').value;
+      if (!n || !pa) return say('Isi PIN baru dan PIN Admin.', 'er');
+      if (n.length < 4) return say('PIN baru minimal 4 karakter.', 'er');
+      if (n !== n2) return say('Ulangi PIN baru tidak sama.', 'er');
+      try { const r = await Auth.changePin('ADM:' + pa, t + '=' + n); if (r.ok) { try { await Auth.login('ADM:' + pa); } catch (e) {} ['pn','pn2','pa'].forEach(i => $(i).value = ''); say('PIN ' + roleName(t) + ' berhasil diubah.', 'ok'); } else say(r.error || 'Gagal mengubah PIN.', 'er'); }
       catch (e) { say('Koneksi gagal.', 'er'); }
       return;
     }
@@ -728,6 +821,7 @@ function printForm() {
 /* =====================================================================
    EVENT & KONEKSI
    ===================================================================== */
+$('who').addEventListener('click', () => act('photo'));
 $('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b.dataset.v, b.dataset.k); });
 $('app').addEventListener('change', e => {
   const d = e.target.dataset;
