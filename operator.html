@@ -195,6 +195,34 @@ const inputOf = r => isN(r) ? wsum(r.mat) + wsum((r.add || []).filter(x => !/^FL
 const recOf = r => { const i = inputOf(r); return i && r.out ? r.out / i : 0; };
 const gasOf = r => (r.g1 > r.g0) ? r.g1 - r.g0 : 0;
 
+/* Sisa cairan per tungku per shift (berantai antar shift):
+   Sisa akhir = Sisa awal (= sisa akhir shift sebelumnya) + Input − Output.
+   Shift 1 → Shift 2 hari yang sama → Shift 1 besoknya, dst. Kalau tidak ada produksi, sisa tetap terbawa.
+   Kalau operator mengisi manual, angka manual yang dipakai dan itu juga yang terbawa ke shift berikutnya.
+   v = -1 di data sisa berarti kembali ke otomatis. */
+function sisaOf(tgl, sh, t) {
+  const manualOf = (d, s) => { const m = sisa[d + '|' + s + '|' + t]; return (m != null && m !== '' && +m >= 0) ? +m : null; };
+  if (sh !== '1' && sh !== '2') { const m = manualOf(tgl, sh); return {v:m || 0, awal:0, i:0, o:0, auto:0, manual:m != null}; }
+  const g = {}; let first = null;
+  rows.forEach(r => {
+    if (!isN(r) || r.tungku !== t || !r.tgl || (r.shift !== '1' && r.shift !== '2')) return;
+    const x = g[r.tgl + '|' + r.shift] || (g[r.tgl + '|' + r.shift] = {i:0, o:0});
+    x.i += inputOf(r); x.o += +r.out || 0;
+    if (!first || r.tgl < first) first = r.tgl;
+  });
+  Object.keys(sisa).forEach(k => { const [d, , tt] = k.split('|'); if (tt === t && +sisa[k] >= 0 && (!first || d < first)) first = d; });
+  if (!first || first > tgl) return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+  let d = first, s = '1', carry = 0;
+  for (let n = 0; n < 20000; n++) {
+    const x = g[d + '|' + s] || {i:0, o:0}, auto = Math.max(0, carry + x.i - x.o), m = manualOf(d, s);
+    const v = m != null ? m : auto;
+    if (d === tgl && s === sh) return {v, awal:carry, i:x.i, o:x.o, auto, manual:m != null};
+    carry = v;
+    if (s === '1') s = '2'; else { const nx = new Date(d + 'T00:00'); nx.setDate(nx.getDate() + 1); d = ymd(nx); s = '1'; }
+  }
+  return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+}
+
 /* ---------- Tahapan proses ---------- */
 const STAGE_COLOR = {CHARGING:'#475569', MELTING:'#2563eb', DROSSING:'#a16207', 'TEST SPEC':'#7c3aed', CASTING:'#0e7490'};
 const NEXT = {
@@ -358,7 +386,11 @@ function render() {
   /* 1. Tungku & crew */
   const em = cfg.karyawan.filter(k => (k.tungku || []).includes(O.tungku));
   h += '<div class="card"><p class="lbl">Tungku</p><select class="big" id="selTungku">' +
-       cfg.tungku.map(t => '<option' + (t === O.tungku ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
+       cfg.tungku.map(t => {
+         const r = rows.filter(q => isN(q) && !q.js && q.tungku === t).sort((p, q) => q.ts - p.ts)[0] || (t === O.tungku ? act : null);
+         const fs0 = furnaceState(t).state, mark = r ? '🟢 ' + stageOf(r) : fs0 === 'TROUBLE' ? '🟡 TROUBLE' : fs0 === 'PLANNED' ? '🔵 PLANNED' : '⚪ kosong';
+         return '<option value="' + esc(t) + '"' + (t === O.tungku ? ' selected' : '') + '>' + esc(t) + ' · ' + mark + '</option>';
+       }).join('') + '</select>' +
        '<div class="gap"></div><p class="lbl">Yang bertugas</p>' +
        (em.length ? '<div class="chips">' + em.map(k => '<button class="chip' + (O.crew.includes(k.nama) ? ' on' : '') + '" data-a="crew" data-v="' + esc(k.nama) + '">' + esc(k.nama) + '</button>').join('') + '</div>'
                   : '<p class="mut">Belum ada karyawan untuk tungku ini. Minta admin isi di Backoffice.</p>') +
@@ -408,12 +440,15 @@ function render() {
 
   /* 4. Riwayat shift ini */
   const hist = rows.filter(r => isN(r) && r.js && r.tgl === sh.tgl && r.shift === sh.shift && r.tungku === O.tungku).sort((a, b) => a.ts - b.ts);
-  const sk = sh.tgl + '|' + sh.shift + '|' + O.tungku;
   h += '<details class="card"><summary>Selesai shift ini (' + hist.length + ')</summary>' +
        (hist.map(r => '<div class="hist"><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b> <span class="mut">' + esc(r.jm) + '–' + esc(r.js) + '</span><br>' +
          'Input ' + fmt(inputOf(r)) + ' kg · Output ' + fmt(r.out) + ' kg · Rec ' + pct(recOf(r)) + (gasOf(r) ? ' · Gas ' + fmt(gasOf(r)) + ' m³' : '') + '</div>').join('') || '<p class="mut">Belum ada.</p>') +
        (hist.length ? '<p class="mut">Total input <b>' + fmt(hist.reduce((a, r) => a + inputOf(r), 0)) + ' kg</b> · output <b>' + fmt(hist.reduce((a, r) => a + (+r.out || 0), 0)) + ' kg</b></p>' : '') +
-       '<button class="btn line" data-a="sisa">Sisa cairan: ' + (sisa[sk] != null ? fmt(sisa[sk]) + ' kg' : 'isi') + '</button></details>';
+       '</details>';
+  const so = sisaOf(sh.tgl, sh.shift, O.tungku);
+  h += '<div class="card"><div class="st"><div><p class="lbl" style="margin:0 0 4px">Sisa cairan shift ini</p><b style="font-size:26px">' + fmt(so.v) + ' kg</b> <span class="mut">' + (so.manual ? '(diisi manual)' : '(otomatis)') + '</span>' +
+       '<div class="mut">Sisa awal ' + fmt(so.awal) + ' + input ' + fmt(so.i) + ' − output ' + fmt(so.o) + (so.manual ? ' = ' + fmt(so.auto) + ' kg hitungan sistem' : '') + '</div></div>' +
+       '<button class="btn line" style="width:auto;padding:10px 16px" data-a="sisa">Koreksi</button></div></div>';
 
   if (toast) h += '<div class="toast ' + toast[1] + '">' + esc(toast[0]) + '</div>';
 
@@ -535,10 +570,15 @@ async function act(a, v) {
   }
 
   else if (a === 'sisa') {
-    const sh = curShift(), k = sh.tgl + '|' + sh.shift + '|' + O.tungku;
-    const r = await numpad('Sisa cairan (kg)', [{l:'Kg', v:sisa[k]}]);
-    if (r && col) {
-      try { await col.doc('sisa-' + k.replace(/[^A-Za-z0-9]/g, '-')).set({kind:'sisa', key:k, v:r[0], ts:Date.now()}); sisa[k] = r[0]; say('Sisa cairan tersimpan.', 'ok'); }
+    const sh = curShift(), k = sh.tgl + '|' + sh.shift + '|' + O.tungku, so = sisaOf(sh.tgl, sh.shift, O.tungku), auto = so.auto;
+    let val = null;
+    if (so.manual) {
+      const c = await pickBox('Sisa cairan', ['Pakai otomatis (' + fmt(auto) + ' kg)', 'Isi manual']);
+      if (c && c.startsWith('Pakai')) val = -1;
+      else if (c) { const r = await numpad('Sisa cairan (kg)', [{l:'Kg', v:so.v}]); if (r) val = r[0]; }
+    } else { const r = await numpad('Koreksi sisa cairan (kg)', [{l:'Kg', v:so.v}]); if (r) val = r[0]; }
+    if (val !== null && col) {
+      try { await col.doc('sisa-' + k.replace(/[^A-Za-z0-9]/g, '-')).set({kind:'sisa', key:k, v:val, ts:Date.now()}); sisa[k] = val; say(val < 0 ? 'Sisa cairan kembali otomatis.' : 'Sisa cairan tersimpan.', 'ok'); }
       catch (e) { say('Gagal: ' + (e.message || e.code), 'er'); }
     }
   }
