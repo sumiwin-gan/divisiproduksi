@@ -267,6 +267,7 @@ function setLocal(t, v) {
 function getAct() {
   const srv = rows.filter(r => isN(r) && !r.js && r.tungku === O.tungku).sort((a, b) => b.ts - a.ts)[0];
   const loc = getLocal(O.tungku);
+  if (loc && cfg.resetAt && +loc.ts < +cfg.resetAt) { setLocal(O.tungku, null); return srv; } // data sudah di-reset dari GS
   if (loc && !loc.js) {
     // Kalau server sudah punya versi selesai dari lot ini, buang salinan lokal
     const s = rows.find(r => r.id === loc.id);
@@ -567,7 +568,7 @@ async function act(a, v) {
     if (v2 && col) {
       let reason = '';
       if (v2 !== 'RUNNING') { reason = await textBox('Penyebab ' + v2); if (!reason) return render(); }
-      const sh = curShift(), ts = Date.now();
+      const sh = curShift(), ts = Math.max(Date.now(), events.filter(e => e.tungku === O.tungku).reduce((m, e) => Math.max(m, +e.ts || 0), 0) + 1);
       try {
         await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set({kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:O.crew || []});
         events = events.concat({kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts});
