@@ -151,6 +151,43 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
 .pick button:active{border-color:var(--pri);background:var(--soft)}
 .sh textarea{width:100%;min-height:90px;border:1.5px solid var(--bd2);border-radius:12px;padding:12px;font:inherit;margin-bottom:12px}
 footer{text-align:center;color:var(--mut);font-size:12px;padding:0 12px 24px}
+/* Gambar tungku / RGF */
+.fur{display:block;overflow:visible}
+.fur .bd{fill:#fff;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.fur .ch{fill:#e5e7eb;stroke:currentColor;stroke-width:2}
+.fur .bn{stroke:currentColor;stroke-width:1.5;opacity:.45;fill:none}
+.fur .mo{fill:#334155;stroke:currentColor;stroke-width:1.5}
+.fur.run .mo{fill:#7c2d12}
+.fur .gd{stroke:currentColor;stroke-width:2;stroke-linecap:round;opacity:.5}
+.fur .st{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.fur .rl{fill:#fff;stroke:currentColor;stroke-width:1.8}
+.fur .bu{fill:#cbd5e1;stroke:currentColor;stroke-width:1.5}
+.fur .fl{fill:#f97316;transform-box:fill-box;transform-origin:50% 100%;animation:fl .5s ease-in-out infinite alternate}
+.fur .fl + .fl{fill:#fde047}
+.fur .sm circle{fill:#94a3b8;opacity:.45;animation:sm 2.4s ease-in-out infinite}
+.fur .sm circle:nth-child(2){animation-delay:.4s}.fur .sm circle:nth-child(3){animation-delay:.8s}
+@keyframes fl{from{transform:scaleY(.8) skewX(-4deg)}to{transform:scaleY(1.15) skewX(4deg)}}
+@keyframes sm{0%,100%{opacity:.15}50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.fur .fl,.fur .sm circle{animation:none}}
+.fur .mo.hot{fill:#7c2d12}
+.fur .lq{fill:#f97316;animation:gl 1.6s ease-in-out infinite alternate}
+.fur .chg rect{fill:#94a3b8;stroke:#475569;stroke-width:.8;animation:dropin 1.4s ease-in infinite}
+.fur .chg rect:nth-child(2){animation-delay:.45s}.fur .chg rect:nth-child(3){animation-delay:.9s}
+.fur .tool{stroke:#64748b;stroke-width:2;stroke-linecap:round;fill:none}
+.fur .tool2{fill:#64748b}
+.fur .dr circle{fill:#78716c}
+.fur .ts path{fill:#ede9fe;stroke:#7c3aed;stroke-width:1.3;stroke-linejoin:round}
+.fur .ts .tsl{stroke:#a855f7;stroke-width:2.2}
+.fur .pour{fill:none;stroke:#f97316;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:3 2;animation:pour .6s linear infinite}
+.fur .ig rect{fill:#cbd5e1;stroke:#64748b;stroke-width:.8}
+@keyframes gl{from{fill:#ea580c}to{fill:#fbbf24}}
+@keyframes dropin{0%{transform:translateY(-4px);opacity:0}30%{opacity:1}100%{transform:translateY(10px);opacity:0}}
+@keyframes pour{to{stroke-dashoffset:-10}}
+.sdots{display:inline-flex;gap:2px;vertical-align:middle;margin-left:4px}
+.sdots i{width:9px;height:4px;border-radius:2px;background:rgba(0,0,0,.15)}
+.sdots i.sd-d{background:#16a34a}.sdots i.sd-c{background:currentColor;box-shadow:0 0 0 1px currentColor}
+@media (prefers-reduced-motion:reduce){.fur .lq,.fur .chg rect,.fur .pour{animation:none}}
+
 </style>
 </head>
 <body>
@@ -312,6 +349,57 @@ function procNext(r, v, finish = false) {
 
 /* ---------- Status tungku ---------- */
 const STATUS = [['RUNNING','#15803d'],['STOP','#dc2626'],['TROUBLE','#a16207'],['PLANNED','#2563eb']];
+/* Gambar mesin: TUNGKU = dapur peleburan dengan cerobong, RGF = tungku putar (drum) di atas rol.
+   Warna ikut status mesin; isi gambar ikut tahap proses lot yang sedang berjalan:
+   CHARGING = bahan masuk · MELTING = api besar & cairan merah · DROSSING = alat skim & dross
+   TEST SPEC = tabung uji · CASTING = cairan dituang ke cetakan ingot */
+function furnaceSvg(t, state, size, stage) {
+  stage = stage || '';
+  const rgf = /^RGF/i.test(t), trb = state === 'TROUBLE';
+  const hot = ['MELTING','DROSSING','TEST SPEC','CASTING'].includes(stage);
+  const fire = state === 'RUNNING' || stage === 'MELTING' || stage === 'CHARGING';
+  const flame = (x, y, s, r) => '<g transform="translate(' + x + ' ' + y + ') rotate(' + (r || 0) + ') scale(' + (s || 1) + ')"><path class="fl" d="M0 8c-3-3-1-6 0-8 1 2 4 4 2 7 1-1 2-2 2-3 2 3 0 6-4 6z"/></g>';
+  const smoke = (x, y) => '<g class="sm" transform="translate(' + x + ' ' + y + ')"><circle cx="0" cy="0" r="2.2"/><circle cx="2" cy="-5" r="2.8"/><circle cx="-1" cy="-11" r="3.3"/></g>';
+  const warn = trb ? '<g transform="translate(52 4)"><path d="M6 0l6 11H0z" fill="#f59e0b" stroke="#fff" stroke-width="1"/><path d="M6 4v3.5M6 9h.01" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></g>' : '';
+  // posisi mulut tungku (tempat bahan masuk / cairan keluar)
+  const m = rgf ? {x:53, y:19} : {x:28, y:33};
+  let fx = '';
+  if (stage === 'CHARGING') fx = '<g class="chg"><rect x="' + (m.x - 4) + '" y="' + (m.y - 19) + '" width="5" height="4" rx="1"/><rect x="' + (m.x + 2) + '" y="' + (m.y - 23) + '" width="4" height="4" rx="1"/><rect x="' + (m.x - 1) + '" y="' + (m.y - 27) + '" width="4" height="3" rx="1"/></g>';
+  if (stage === 'DROSSING') fx = '<path d="M' + (m.x + 22) + ' ' + (m.y - 16) + 'L' + (m.x + 2) + ' ' + (m.y - 1) + '" class="tool"/><rect x="' + (m.x - 3) + '" y="' + (m.y - 2) + '" width="7" height="3" rx="1" class="tool2"/><g class="dr"><circle cx="' + (m.x - 6) + '" cy="' + (m.y + 2) + '" r="1.4"/><circle cx="' + (m.x + 6) + '" cy="' + (m.y + 3) + '" r="1.2"/><circle cx="' + (m.x - 1) + '" cy="' + (m.y + 4) + '" r="1"/></g>';
+  if (stage === 'TEST SPEC') fx = '<g transform="translate(2 1)" class="ts"><path d="M3 0h6M4 0v6L0 14h12L8 6V0"/><path d="M1.5 11h9" class="tsl"/></g>';
+  if (stage === 'CASTING') fx = '<path class="pour" d="M' + (rgf ? m.x + 3 : m.x + 11) + ' ' + (rgf ? m.y + 6 : m.y + 3) + 'q4 2 4 ' + (rgf ? 14 : 7) + '"/>' +
+    '<g class="ig"><rect x="' + (rgf ? 50 : 42) + '" y="41" width="7" height="3" rx="1"/><rect x="' + (rgf ? 57.5 : 49.5) + '" y="41" width="7" height="3" rx="1"/></g>';
+  let body;
+  if (rgf) {
+    body = '<path d="M4 44h56" class="gd"/>' +
+      '<path d="M15 44l3-7h4l3 7M33 44l3-7h4l3 7" class="st"/>' +
+      '<circle cx="20" cy="36" r="3" class="rl"/><circle cx="38" cy="36" r="3" class="rl"/>' +
+      '<g transform="rotate(-7 32 24)">' +
+        '<rect x="10" y="13" width="40" height="20" rx="4" class="bd"/>' +
+        '<path d="M20 13v20M40 13v20" class="bn"/>' +
+        '<ellipse cx="50" cy="23" rx="4.5" ry="10" class="bd"/>' +
+        '<ellipse cx="50" cy="23" rx="2.2" ry="5" class="mo' + (hot || fire ? ' hot' : '') + '"/>' +
+        '<rect x="3" y="20" width="7" height="6" rx="1" class="bu"/>' +
+        (fire ? flame(54, 17, stage === 'MELTING' ? 1.3 : 1, 90) : '') +
+      '</g>' + (fire ? smoke(30, 6) : '');
+  } else {
+    body = '<path d="M2 44h60" class="gd"/>' +
+      '<rect x="43" y="3" width="8" height="15" rx="1" class="ch"/>' +
+      '<path d="M6 44V24c0-7 5-11 12-11h28c7 0 12 4 12 11v20z" class="bd"/>' +
+      '<path d="M6 30h52" class="bn"/>' +
+      '<rect x="17" y="27" width="22" height="13" rx="2" class="mo' + (hot || fire ? ' hot' : '') + '"/>' +
+      (hot ? '<path d="M18 36h20v2.5a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 18 38.5z" class="lq"/>' : '') +
+      (fire ? flame(22, 28, stage === 'MELTING' ? 1.1 : .9) + flame(28, 27, stage === 'MELTING' ? 1.3 : 1) + (stage === 'MELTING' ? flame(33, 29, .9) : '') : '') +
+      (fire ? smoke(47, 1) : '');
+  }
+  return '<svg class="fur' + (fire ? ' run' : '') + '" viewBox="0 0 64 48" width="' + size + '" height="' + Math.round(size * .75) + '" aria-hidden="true">' + body + fx + warn + '</svg>';
+}
+/* Garis progres 5 tahap untuk kotak mesin */
+function stageDots(stage) {
+  const S = ['CHARGING','MELTING','DROSSING','TEST SPEC','CASTING'], i = S.indexOf(stage);
+  if (i < 0) return '';
+  return '<span class="sdots" title="' + stage + '">' + S.map((x, j) => '<i class="' + (j < i ? 'sd-d' : j === i ? 'sd-c' : '') + '"></i>').join('') + '</span>';
+}
 function furnaceState(t) {
   const r = events.filter(x => x.tungku === t).sort((a, b) => b.ts - a.ts)[0];
   if (r) return {state:r.jenis, reason:r.ket, ts:+r.ts};
@@ -563,7 +651,7 @@ function render() {
   /* --- Status tungku --- */
   const fs = furnaceState(O.tungku), sc = (STATUS.find(s => s[0] === fs.state) || [, '#64748b'])[1];
   side += '<div class="card o5">' + cardHead('gauge', 'Status tungku', esc(O.tungku), '<button class="btn ghost" data-a="status">Ubah</button>') + '<div class="cb">' +
-    '<div class="stat"><span class="pill" style="background:' + sc + '">' + esc(fs.state) + '</span>' +
+    '<div class="stat"><span style="color:' + sc + '">' + furnaceSvg(O.tungku, fs.state, 72, act ? stageOf(act) : '') + '</span><span class="pill" style="background:' + sc + '">' + esc(fs.state) + '</span>' +
     (fs.ts ? '<span class="mut">sejak <b data-since="' + fs.ts + '">' + hms(Date.now() - fs.ts) + '</b></span>' : '<span class="mut">waktu belum tercatat</span>') + '</div>' +
     (fs.reason ? '<div class="calc">' + esc(fs.reason) + '</div>' : '') + '</div></div>';
 
