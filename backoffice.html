@@ -76,7 +76,7 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:4px 14px calc(2
 <body class="bo">
 <header><svg class="logo" width="48" height="40" viewBox="0 0 46 38" aria-hidden="true"><path d="M5 21a18 18 0 0 1 34-7" fill="none" stroke="#2e9a4a" stroke-width="5" stroke-linecap="round"/><path d="M41 18a18 18 0 0 1-34 7" fill="none" stroke="#d6333a" stroke-width="5" stroke-linecap="round"/><circle cx="23" cy="19" r="7" fill="#fff" stroke="#8a8f98" stroke-width="2"/><path d="M19 16l2 6 2-5 2 5 2-6" fill="none" stroke="#8a8f98" stroke-width="1.6"/></svg><div><h1 id="ht"></h1><small id="hs"></small></div><span class="hb">Backoffice</span></header>
 <main id="app"></main>
-<footer>Departemen Produksi · FR-SWM-Prod-01</footer>
+<footer>Departemen Produksi · FR-SWM-Prod-01<br><span id="dg" style="opacity:.7"></span></footer>
 <script src="config.js"></script>
 <script>window.IS_ADMIN_PAGE=true</script>
 <script src="shim.js"></script>
@@ -109,6 +109,32 @@ const setCrew=()=>{try{localStorage.setItem('crew:'+O.tungku,JSON.stringify(O.cr
 
 /* ---------- Perhitungan (sama dengan rumus di Excel) ---------- */
 const isN=r=>!!(r.mat||r.v===2);
+/* ---------- Penerjemah data <-> Google Sheets ----------
+   Sheets mengubah isi sel: array jadi teks, tanggal/jam jadi format ISO, "1" jadi angka 1.
+   Saat simpan: daftar (crew/mat/add/dr) dijadikan teks JSON. Saat baca: semua dikembalikan ke bentuk asli. */
+const CX=['crew','mat','add','dr'];
+const p2=n=>String(n).padStart(2,'0');
+const enc=r=>{const o={...r};CX.forEach(k=>{if(o[k]!==undefined&&typeof o[k]!=='string')o[k]=JSON.stringify(o[k])});return o};
+const isoRx=/^\d{4}-\d{2}-\d{2}T/;
+const nd=v=>{if(typeof v==='string'&&isoRx.test(v)){const d=new Date(v);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}return v};
+const nt=v=>{if(typeof v==='string'&&isoRx.test(v)){const d=new Date(v);return p2(d.getHours())+':'+p2(d.getMinutes())}return v};
+const dec=r=>{
+  const o={...r},dflt={crew:[],mat:[],add:[],dr:{}};
+  CX.forEach(k=>{if(!(k in o))return;let v=o[k];
+    if(typeof v==='string'){
+      if(/^\s*[\[{]/.test(v)){try{v=JSON.parse(v)}catch(e){v=dflt[k]}}
+      else if(k==='crew'&&v.trim())v=v.split(/\s*[,;]\s*/);
+      else if((k==='mat'||k==='add')&&v.trim()){const a=v.split(','),w=[];for(let i=0;i+1<a.length;i+=2){const n=+a[i+1];if(isNaN(n))break;w.push([a[i],n])}v=w}
+      else v=dflt[k]}
+    o[k]=v});
+  if(o.v!==undefined&&o.v!=='')o.v=+o.v;
+  if(Array.isArray(o.mat)&&!o.mat.length&&+o.kg>0&&o.v!==2)delete o.mat; /* data lama (format kg) */
+  o.tgl=nd(o.tgl);o.jm=nt(o.jm);o.js=nt(o.js);
+  if(o.shift!=null)o.shift=String(o.shift);
+  if(o.lot!=null)o.lot=String(o.lot);
+  if(typeof o.ts==='string')o.ts=+o.ts;
+  return o};
+
 const wsum=a=>(a||[]).reduce((s,x)=>s+(+x[1]||0),0);
 // Total input = material + tambahan, KECUALI flux (sama seperti Excel: SUM baris material s/d MGR)
 const inputOf=r=>isN(r)?wsum(r.mat)+wsum((r.add||[]).filter(x=>!/^FLUX/i.test(x[0]))):(+r.kg||0);
@@ -322,7 +348,8 @@ function rpt(){
 }
 
 /* ---------- WIRING ---------- */
-function render(){route()==='bo'?rBo():rOp()}
+function render(){route()==='bo'?rBo():rOp();
+  const g=$('dg');if(g)g.textContent='Database: '+(dbOk===null?'memuat...':dbOk?'tersambung':'TIDAK tersambung')+' · data terbaca: '+rows.length+' · '+(admin?'admin':'bukan admin')}
 $('app').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset;(route()==='bo'?boAct:opAct)(d.a,d.v,d.k)};
 $('app').onchange=e=>{const f=e.target.dataset.f;if(f){B[f]=e.target.value;render()}};
 $('app').onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.keep!==undefined){e.preventDefault();boAct(e.target.id==='lp'?'login':'cpin')}};
@@ -334,7 +361,7 @@ render();
     const db=await claude.use('db');dbOk=!!db;
     if(db){col=db.collection('charging');cfgDoc=db.doc('master/config');
       cfgDoc.onSnapshot(s=>{const d=s.data();cfg={...DEF,...(d||{})};render()});
-      col.onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()}));rows=all.filter(r=>r.kind!=='sisa');sisa={};all.filter(r=>r.kind==='sisa').forEach(r=>sisa[r.key]=r.v);render()});}
+      col.onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()}));rows=all.filter(r=>r.kind!=='sisa').map(dec);sisa={};all.filter(r=>r.kind==='sisa').forEach(r=>sisa[r.key]=r.v);render()});}
   }catch(e){dbOk=false}
   render();
 })();
