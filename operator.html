@@ -124,14 +124,14 @@ const DEF = {
   tungku:['TUNGKU 1','TUNGKU 2','TUNGKU 3','TUNGKU 4','TUNGKU 5','TUNGKU 6','TUNGKU 7','TUNGKU 8','TUNGKU 9','RGF 1','RGF 2'],
   material:['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN'],
   tambah:['SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover'],
-  alloy:['ALSI 11-W','A356 Si-7','A356 D SWM','A356 D','A356 (CHN)','A356 KONTAM','A356 BATAVIA','A356 CMWI','AC2B (CHN)','AC2B FIM C5','AC2B FIM C','AC4B (MCH)','AC4B GDC','ADC12 (CHN)','ADC12 FS','HD2 FS','A380 FS','ALSI 11 PIN GATE','BM STARMAS'],
+  alloy:['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN','SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover','A356 Si-7','A356 D SWM','A356 D','A356 (CHN)','A356 KONTAM','A356 BATAVIA','A356 CMWI','AC2B (CHN)','AC2B FIM C5','AC2B FIM C','AC4B (MCH)','AC4B GDC','ADC12 (CHN)','ADC12 FS','HD2 FS','A380 FS','ALSI 11 PIN GATE','BM STARMAS'],
   ket:['Awalan','Lanjutan','Tambahan'],
   karyawan:[],
   shiftHours:['08:00','20:00']
 };
 
 /* ---------- State ---------- */
-let cfg = {...DEF}, rows = [], events = [], sisa = {};
+let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [];
 let col = null, dbOk = null, busy = false, toast = null;
 const O = {
   tungku: localStorage.getItem('op:tungku') || '',
@@ -202,25 +202,29 @@ const gasOf = r => (r.g1 > r.g0) ? r.g1 - r.g0 : 0;
    v = -1 di data sisa berarti kembali ke otomatis. */
 function sisaOf(tgl, sh, t) {
   const manualOf = (d, s) => { const m = sisa[d + '|' + s + '|' + t]; return (m != null && m !== '' && +m >= 0) ? +m : null; };
-  if (sh !== '1' && sh !== '2') { const m = manualOf(tgl, sh); return {v:m || 0, awal:0, i:0, o:0, auto:0, manual:m != null}; }
-  const g = {}; let first = null;
+  const empty = {v:0, awal:0, i:0, o:0, auto:0, manual:false, kuras:null};
+  if (sh !== '1' && sh !== '2') { const m = manualOf(tgl, sh); return {...empty, v:m || 0, manual:m != null}; }
+  const g = {}, kg = {}; let first = null;
+  const seen = d => { if (d && (!first || d < first)) first = d; };
   rows.forEach(r => {
     if (!isN(r) || r.tungku !== t || !r.tgl || (r.shift !== '1' && r.shift !== '2')) return;
-    const x = g[r.tgl + '|' + r.shift] || (g[r.tgl + '|' + r.shift] = {i:0, o:0});
-    x.i += inputOf(r); x.o += +r.out || 0;
-    if (!first || r.tgl < first) first = r.tgl;
+    (g[r.tgl + '|' + r.shift] = g[r.tgl + '|' + r.shift] || []).push(r); seen(r.tgl);
   });
-  Object.keys(sisa).forEach(k => { const [d, , tt] = k.split('|'); if (tt === t && +sisa[k] >= 0 && (!first || d < first)) first = d; });
-  if (!first || first > tgl) return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+  // Kuras terakhir di tiap shift: lot yang mulai sebelum kuras tidak dihitung lagi
+  kuras.forEach(k => { if (k.tungku !== t) return; const key = k.tgl + '|' + String(k.shift); if (!kg[key] || +k.ts > +kg[key].ts) kg[key] = k; seen(k.tgl); });
+  Object.keys(sisa).forEach(k => { const [d, , tt] = k.split('|'); if (tt === t && +sisa[k] >= 0) seen(d); });
+  if (!first || first > tgl) return empty;
   let d = first, s = '1', carry = 0;
   for (let n = 0; n < 20000; n++) {
-    const x = g[d + '|' + s] || {i:0, o:0}, auto = Math.max(0, carry + x.i - x.o), m = manualOf(d, s);
-    const v = m != null ? m : auto;
-    if (d === tgl && s === sh) return {v, awal:carry, i:x.i, o:x.o, auto, manual:m != null};
+    const key = d + '|' + s, K = kg[key] || null;
+    const L = (g[key] || []).filter(r => !K || +r.ts > +K.ts);
+    const i = L.reduce((a, r) => a + inputOf(r), 0), o = L.reduce((a, r) => a + (+r.out || 0), 0);
+    const auto = Math.max(0, (K ? 0 : carry) + i - o), m = manualOf(d, s), v = m != null ? m : auto;
+    if (d === tgl && s === sh) return {v, awal:carry, i, o, auto, manual:m != null, kuras:K};
     carry = v;
     if (s === '1') s = '2'; else { const nx = new Date(d + 'T00:00'); nx.setDate(nx.getDate() + 1); d = ymd(nx); s = '1'; }
   }
-  return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+  return empty;
 }
 
 /* ---------- Tahapan proses ---------- */
@@ -445,10 +449,13 @@ function render() {
          'Input ' + fmt(inputOf(r)) + ' kg · Output ' + fmt(r.out) + ' kg · Rec ' + pct(recOf(r)) + (gasOf(r) ? ' · Gas ' + fmt(gasOf(r)) + ' m³' : '') + '</div>').join('') || '<p class="mut">Belum ada.</p>') +
        (hist.length ? '<p class="mut">Total input <b>' + fmt(hist.reduce((a, r) => a + inputOf(r), 0)) + ' kg</b> · output <b>' + fmt(hist.reduce((a, r) => a + (+r.out || 0), 0)) + ' kg</b></p>' : '') +
        '</details>';
-  const so = sisaOf(sh.tgl, sh.shift, O.tungku);
-  h += '<div class="card"><div class="st"><div><p class="lbl" style="margin:0 0 4px">Sisa cairan shift ini</p><b style="font-size:26px">' + fmt(so.v) + ' kg</b> <span class="mut">' + (so.manual ? '(diisi manual)' : '(otomatis)') + '</span>' +
-       '<div class="mut">Sisa awal ' + fmt(so.awal) + ' + input ' + fmt(so.i) + ' − output ' + fmt(so.o) + (so.manual ? ' = ' + fmt(so.auto) + ' kg hitungan sistem' : '') + '</div></div>' +
-       '<button class="btn line" style="width:auto;padding:10px 16px" data-a="sisa">Koreksi</button></div></div>';
+  const so = sisaOf(sh.tgl, sh.shift, O.tungku), hm = ts => { const x = new Date(+ts); return p2(x.getHours()) + ':' + p2(x.getMinutes()); };
+  h += '<div class="card"><p class="lbl">Sisa cairan shift ini</p><b style="font-size:28px">' + fmt(so.v) + ' kg</b> <span class="mut">' + (so.manual ? '(diisi manual)' : '(otomatis)') + '</span>' +
+       '<div class="mut">' + (so.kuras
+          ? 'Sisa awal ' + fmt(so.awal) + ' → <b>dikuras jam ' + hm(so.kuras.ts) + '</b> (' + esc(so.kuras.ket || '-') + (+so.kuras.kg > 0 ? ', ' + fmt(so.kuras.kg) + ' kg' : '') + ') → + input ' + fmt(so.i) + ' − output ' + fmt(so.o)
+          : 'Sisa awal ' + fmt(so.awal) + ' + input ' + fmt(so.i) + ' − output ' + fmt(so.o)) +
+       (so.manual ? ' = ' + fmt(so.auto) + ' kg hitungan sistem' : '') + '</div><div class="gap"></div>' +
+       '<div class="row2"><button class="btn line" data-a="kuras">Kuras tungku</button><button class="btn line" data-a="sisa">Koreksi</button></div></div>';
 
   if (toast) h += '<div class="toast ' + toast[1] + '">' + esc(toast[0]) + '</div>';
 
@@ -569,6 +576,23 @@ async function act(a, v) {
     }
   }
 
+  else if (a === 'kuras') {
+    const why = await pickBox('Kuras ' + O.tungku + ' — alasannya?', ['Ganti produk', 'Kendala / trouble', 'Lainnya']);
+    if (!why) return render();
+    let ket = why;
+    if (why !== 'Ganti produk') { const det = await textBox('Keterangan ' + why.toLowerCase()); if (!det) return render(); ket = why + ': ' + det; }
+    const r = await numpad('Berat hasil kuras (kg) — isi 0 kalau tidak ditimbang', [{l:'Kg'}]);
+    if (!r) return render();
+    const extra = x ? 'Charging lot ' + (x.lot || '-') + ' masih berjalan. ' : '';
+    if (!(await confirmBox('Kuras ' + O.tungku + ' sekarang?', extra + 'Sisa cairan akan kembali 0 mulai sekarang.', 'YA, KURAS', '#a16207'))) return render();
+    const sh = curShift(), ts = Date.now();
+    try {
+      const doc = {kind:'kuras', tungku:O.tungku, tgl:sh.tgl, shift:sh.shift, kg:r[0], ket, ts, crew:O.crew || []};
+      await col.doc('kuras-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
+      kuras = kuras.concat(doc);
+      say('Kuras tercatat jam ' + tnow() + '. Sisa cairan kembali 0.', 'ok');
+    } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+  }
   else if (a === 'sisa') {
     const sh = curShift(), k = sh.tgl + '|' + sh.shift + '|' + O.tungku, so = sisaOf(sh.tgl, sh.shift, O.tungku), auto = so.auto;
     let val = null;
@@ -606,7 +630,8 @@ render();
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
         events = all.filter(r => r.kind === 'furnace_status');
-        rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status').map(dec);
+        kuras = all.filter(r => r.kind === 'kuras');
+        rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status' && r.kind !== 'kuras').map(dec);
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
         if (!document.querySelector('.ov')) render();
       });
