@@ -178,7 +178,14 @@ function rOp(){
     '<button class="s" data-a="sisa">Sisa cairan: '+(sisa[sk]!=null?fmt(sisa[sk])+' kg':'isi')+'</button></div>';
   $('app').innerHTML=h;
 }
-async function upd(id,d,ok){try{await col.doc(id).update(d);if(ok)note=[ok,'ok']}catch(e){note=['Gagal menyimpan: '+(e.message||e.code),'er']}}
+async function upd(id,d,ok){
+  /* Tulis dokumen LENGKAP (bukan update parsial) supaya tungku/jam/crew tidak hilang di database */
+  const cur=rows.find(r=>r.id===id);
+  if(!cur){note=['Data charging tidak ditemukan. Muat ulang halaman.','er'];return}
+  const full={...cur,...d,v:2};delete full.id;
+  try{await col.doc(id).set(full);rows=rows.map(r=>r.id===id?{id,...full}:r);if(ok)note=[ok,'ok']}
+  catch(e){note=['Gagal menyimpan: '+(e.message||e.code),'er']}
+}
 async function opAct(a,v){
   note=null;
   if(a==='shift')O.shift=v;
