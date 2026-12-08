@@ -296,7 +296,7 @@ function overview() {
   return '<div class="hero"><h2>Production Overview</h2><p>' + dmy(tday()) + ' · ringkasan hari ini · semua tungku</p></div>' +
     '<div class="sum">' + [['Input hari ini', fmt(i) + ' kg'], ['Output hari ini', fmt(o) + ' kg'], ['Recovery', pct(i ? o / i : 0)], ['Charging aktif', cfg.tungku.filter(activeOn).length + ' / ' + cfg.tungku.length]]
       .map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
-    '<div class="card"><h2>Status tungku · klik untuk detail</h2><div class="machines">' + cfg.tungku.map(t => {
+    '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Status tungku · klik untuk detail / ubah status</h2><button class="s d noprint" data-a="allstop">Set semua STOP</button></div><div class="machines">' + cfg.tungku.map(t => {
       const s = furnaceState(t), r = activeOn(t);
       return '<button class="machine fs-' + s.state.toLowerCase() + '" data-a="livem" data-v="' + esc(t) + '"><b>' + esc(t) + '</b>' +
         '<small>● ' + esc(s.state) + (s.reason ? ' · ' + esc(s.reason) : '') + '</small>' +
@@ -314,6 +314,8 @@ function livePanel() {
   const DR = [['dross','Dross'],['lel','Lelehan dross'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']];
   return '<div class="card" id="live" style="border-left:4px solid var(--pri)"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Detail charging' + (t ? ' · ' + esc(t) : '') + '</h2><button class="s" data-a="liveclose">Tutup</button></div>' +
     (st ? '<p><b>● ' + esc(st.state) + '</b>' + (st.reason ? ' · ' + esc(st.reason) : '') + (st.ts ? ' · sejak ' + wib(st.ts) : '') + '</p>' : '') +
+    (t ? '<div class="chips noprint" style="margin-bottom:12px"><span class="mut" style="align-self:center">Ubah status:</span>' +
+      STATES.map((s, i) => '<button class="s" style="border-color:' + STATE_COLOR[i] + ';color:' + STATE_COLOR[i] + (st && st.state === s ? ';background:' + STATE_COLOR[i] + ';color:#fff' : '') + '" data-a="setstatus" data-v="' + s + '" data-k="' + esc(t) + '">' + s + '</button>').join('') + '</div>' : '') +
     (list.map(r => {
       const d = r.dr || {};
       return '<p>' + stageBadge(r) + ' ' + stageTimer(r) + ' · ' + dmy(r.tgl) + ' · Shift ' + esc(r.shift) + ' · ' + esc(r.alloy) + ' · Lot ' + esc(r.lot || '-') + ' · Operator: ' + esc((r.crew || []).join(', ')) + ' · Mulai ' + esc(r.jm || '-') + '</p>' +
@@ -506,6 +508,41 @@ function render() {
 }
 const say = (t, k) => { note = [t, k]; render(); };
 
+
+/* ---------- Ubah status tungku dari Backoffice ---------- */
+function modal(title, text, withReason) {
+  return new Promise(res => {
+    const o = document.createElement('div'); o.className = 'ov';
+    o.innerHTML = '<div class="modal"><h3>' + esc(title) + '</h3>' + (text ? '<p>' + esc(text) + '</p>' : '') +
+      (withReason ? '<label>Penyebab</label><textarea style="width:100%;min-height:80px;border:1.5px solid var(--bd2);border-radius:9px;padding:8px;font:inherit"></textarea>' : '') +
+      '<div class="two"><button class="s" data-m="no">Batal</button><button class="p" data-m="ok">Simpan</button></div></div>';
+    const done = v => { o.remove(); res(v); };
+    o.onclick = e => {
+      if (e.target === o) return done(null);
+      const bt = e.target.closest('[data-m]'); if (!bt) return;
+      if (bt.dataset.m === 'no') return done(null);
+      const ta = o.querySelector('textarea');
+      if (ta && !ta.value.trim()) { ta.style.borderColor = 'var(--bad)'; ta.focus(); return; }
+      done({reason: ta ? ta.value.trim() : ''});
+    };
+    document.body.appendChild(o); (o.querySelector('textarea') || o.querySelector('[data-m=ok]')).focus();
+  });
+}
+function shiftNow(now = new Date()) {
+  const [h1, h2] = shiftHours().map(mins), m = now.getHours() * 60 + now.getMinutes();
+  if (m >= h1 && m < h2) return {shift:'1', tgl:ymd(now)};
+  const d = new Date(now); if (m < h1) d.setDate(d.getDate() - 1); return {shift:'2', tgl:ymd(d)};
+}
+// ts selalu lebih besar dari status terakhir tungku itu, supaya jam HP/PC yang tidak sinkron tidak membuat status "nyangkut"
+function nextTs(t) { const last = events.filter(x => x.tungku === t).reduce((m, x) => Math.max(m, +x.ts || 0), 0); return Math.max(Date.now(), last + 1); }
+async function saveStatus(list, state, reason) {
+  const sh = shiftNow();
+  for (const t of list) {
+    const ts = nextTs(t), doc = {kind:'furnace_status', tungku:t, jenis:state, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:['Backoffice']};
+    await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
+    events = events.concat(doc);
+  }
+}
 /* =====================================================================
    AKSI
    ===================================================================== */
@@ -540,6 +577,24 @@ async function act(a, v, k) {
     case 'live': B.liveId = v; B.liveMachine = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'livem': B.liveMachine = v; B.liveId = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'liveclose': B.liveId = B.liveMachine = null; return render();
+    case 'setstatus': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      const r = await modal('Ubah status ' + k + ' → ' + v, 'Waktu dicatat saat Anda klik Simpan.', v !== 'RUNNING');
+      if (!r) return;
+      try { await saveStatus([k], v, r.reason ? r.reason + ' (Backoffice)' : 'Diubah dari Backoffice'); say('Status ' + k + ' → ' + v + ' tersimpan.', 'ok'); }
+      catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
+    case 'allstop': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      const list = cfg.tungku.filter(t => furnaceState(t).state !== 'STOP');
+      if (!list.length) return say('Semua tungku sudah STOP.', 'ok');
+      const r = await modal('Set STOP: ' + list.join(', '), 'Semua tungku di atas akan diubah ke STOP.', true);
+      if (!r) return;
+      try { await saveStatus(list, 'STOP', r.reason + ' (Backoffice)'); say(list.length + ' tungku diubah ke STOP.', 'ok'); }
+      catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
     case 'print': return window.print();
     case 'rpt': return printForm();
     case 'prodcsv': return prodCsv();
