@@ -138,6 +138,11 @@ body[data-theme=dark] .card,body[data-theme=dark] .sum div{background:rgba(27,41
 .prev{max-width:100%;max-height:180px;border-radius:10px;margin-top:8px;display:block}
 .camlbl{display:inline-flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer}
 .lock{color:var(--mut);font-size:12px}
+.modal.edit{width:min(100%,780px);max-height:92vh;overflow:auto}
+.eg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.elist{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.erow{display:grid;grid-template-columns:1fr 110px auto auto;gap:6px;align-items:center}
+.erow input{min-height:36px;padding:6px 8px}
 @media(max-width:820px){.who small{display:none}.who{padding:3px 10px 3px 3px}}
 @media print{body::before{display:none}body{background:#fff}.card,.sum div{background:#fff}}
 /* Gambar tungku / RGF */
@@ -235,10 +240,10 @@ const DEF = {
 const shiftHours = () => cfg.shiftHours || DEF.shiftHours;
 
 /* ---------- State ---------- */
-let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [];
+let cfgLoaded = false, cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [], logs = [], sisaDocs = [];
 let col = null, cfgDoc = null, admin = false, dbOk = null, note = null;
-const B = {loginRole:'', tab:'lap', f1:tday(), f2:tday(), f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
-const P = {period:'day', date:wibDate(), from:wibDate(), to:wibDate(), alloy:'', machine:'', shift:''};  // laporan produksi
+const B = {loginRole:'', tab:'lap', f1:'', f2:'', f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
+const P = {period:'day', date:'', from:'', to:'', alloy:'', machine:'', shift:''};  // laporan produksi
 const M = {period:'day', date:wibDate(), from:wibDate(), to:wibDate(), machine:'', shift:''};            // laporan performa
 
 /* ---------- Penerjemah data <-> Google Sheets ---------- */
@@ -425,10 +430,19 @@ function periodFilters(S, key, extra) {
 /* =====================================================================
    DASHBOARD
    ===================================================================== */
+/* Tanggal shift sekarang: Shift 2 lewat tengah malam tetap ikut tanggal kemarin (sama seperti HP operator) */
+const shiftDate = () => shiftNow().tgl;
+let dateInit = false;
+function initDates() {
+  if (dateInit || !cfgLoaded) return; dateInit = true;
+  const d = shiftDate();
+  B.f1 = B.f1 || d; B.f2 = B.f2 || d; P.date = P.date || d; P.from = P.from || d; P.to = P.to || d;
+}
 function overview() {
-  const day = rows.filter(r => r.tgl === tday() && r.js), i = day.reduce((s, r) => s + inputOf(r), 0), o = day.reduce((s, r) => s + (+r.out || 0), 0);
-  return '<div class="hero"><h2>Production Overview</h2><p>' + dmy(tday()) + ' · ringkasan hari ini · semua tungku</p></div>' +
-    '<div class="sum">' + [['Input hari ini', fmt(i) + ' kg'], ['Output hari ini', fmt(o) + ' kg'], ['Recovery', pct(i ? o / i : 0)], ['Charging aktif', cfg.tungku.filter(activeOn).length + ' / ' + cfg.tungku.length]]
+  const td = shiftDate();
+  const day = rows.filter(r => r.tgl === td && r.js), i = day.reduce((s, r) => s + inputOf(r), 0), o = day.reduce((s, r) => s + (+r.out || 0), 0);
+  return '<div class="hero"><h2>Production Overview</h2><p>' + dmy(td) + ' · Shift ' + shiftNow().shift + ' sedang berjalan · ringkasan tanggal shift ini · semua tungku</p></div>' +
+    '<div class="sum">' + [['Input tgl shift ini', fmt(i) + ' kg'], ['Output tgl shift ini', fmt(o) + ' kg'], ['Recovery', pct(i ? o / i : 0)], ['Charging aktif', cfg.tungku.filter(activeOn).length + ' / ' + cfg.tungku.length]]
       .map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
     '<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Status tungku · klik untuk detail / ubah status</h2><button class="s d noprint" data-a="allstop">Set semua STOP</button></div><div class="machines">' + cfg.tungku.map(t => {
       const s = furnaceState(t), r = activeOn(t);
@@ -458,7 +472,7 @@ function livePanel() {
         '<h3 class="t">Material masuk</h3><div class="tw">' + detail(r.mat) + '</div>' +
         '<h3 class="t">Tambahan</h3><div class="tw">' + detail(r.add) + '</div>' +
         '<h3 class="t">Dross / abu</h3><div class="tw">' + tb([['Jenis'], ['Kg', 1]], DR.filter(x => d[x[0]] !== undefined && d[x[0]] !== '').map(x => '<tr><td>' + x[1] + '</td><td class="n">' + fmt(d[x[0]]) + '</td></tr>').join('') || '<tr><td colspan="2">Belum ada data</td></tr>') + '</div>' +
-        '<p class="mut">Keterangan: ' + esc(r.ket || '-') + ' · Sisa cairan: awal ' + fmt(sisaOf(r.tgl, r.shift, r.tungku).awal) + ' kg → akhir ' + fmt(sisaOf(r.tgl, r.shift, r.tungku).v) + ' kg</p>';
+        (can('edit') ? '<button class="s" data-a="edit" data-v="' + esc(r.id) + '">✏️ Edit lot ini</button>' : '') + lotHistory(r) + '<p class="mut">Keterangan: ' + esc(r.ket || '-') + ' · Sisa cairan: awal ' + fmt(sisaOf(r.tgl, r.shift, r.tungku).awal) + ' kg → akhir ' + fmt(sisaOf(r.tgl, r.shift, r.tungku).v) + ' kg</p>';
     }).join('<hr>') || '<p>Tidak ada charging aktif di tungku ini.</p>') + '</div>';
 }
 
@@ -467,7 +481,7 @@ const detailRow = (r, actions) => '<tr><td>' + dmy(r.tgl) + '</td><td>' + esc(r.
   '<td class="n">' + fmt(inputOf(r)) + '</td><td class="n">' + (r.js ? fmt(r.out) : '') + '</td><td class="n">' + (r.js ? pct(recOf(r)) : '—') + '</td>' +
   '<td>' + stageBadge(r) + '</td><td>' + stageTimer(r) + '</td><td>' + esc(r.jm) + '</td><td>' + esc(r.js) + '</td><td>' + durOf(r) + '</td>' +
   '<td class="n">' + (gasOf(r) ? fmt(gasOf(r)) : '') + '</td><td class="n">' + (gtOf(r) ? fmt(gtOf(r)) : '') + '</td><td class="n">' + (r.sc ? fmt(r.sc) : '') + '</td><td>' + esc(r.ket) + '</td>' +
-  (actions ? '<td><button class="s" data-a="live" data-v="' + esc(r.id) + '">Detail</button>' + (can('del') ? ' <button class="s d" data-a="del" data-v="' + esc(r.id) + '">' + (B.sure === r.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td>' : '') + '</tr>';
+  (actions ? '<td><button class="s" data-a="live" data-v="' + esc(r.id) + '">Detail</button>' + (can('edit') ? ' <button class="s" data-a="edit" data-v="' + esc(r.id) + '">Edit</button>' : '') + (can('del') ? ' <button class="s d" data-a="del" data-v="' + esc(r.id) + '">' + (B.sure === r.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td>' : '') + '</tr>';
 
 const filt = () => rows.filter(r => isN(r) && (!B.f1 || r.tgl >= B.f1) && (!B.f2 || r.tgl <= B.f2) && (!B.f3 || r.tungku === B.f3) && (!B.f4 || r.shift === B.f4)).sort((a, b) => b.ts - a.ts);
 
@@ -530,6 +544,140 @@ function prodCsv() {
    PERFORMA MESIN (running / downtime)
    Tanggal shift mengikuti jam mulai shift. Waktu sebelum status pertama tidak dihitung.
    ===================================================================== */
+/* =====================================================================
+   RIWAYAT TRANSAKSI (siapa input apa, kapan, dari perangkat mana)
+   Sumber: log di dalam tiap lot (dr.log), status tungku, kuras, koreksi sisa cairan, dan log hapus dari Backoffice.
+   Lot lama (sebelum ada log) direkonstruksi dari jam timbang & tahapan proses, ditandai "(data lama)".
+   ===================================================================== */
+function histEntries() {
+  const out = [], tm = ts => +ts || 0;
+  rows.filter(isN).forEach(r => {
+    const base = {t:r.tungku, lot:r.lot, alloy:r.alloy, id:r.id, tgl:r.tgl, shift:r.shift};
+    const lg = Array.isArray(r.dr?.log) ? r.dr.log : [];
+    if (lg.length) lg.forEach(l => out.push({...base, ts:tm(l[0]), by:l[1], act:l[2], det:l[3], dev:l[4] || ''}));
+    else {
+      const by = (r.crew || []).join(', ') + ' (data lama)';
+      out.push({...base, ts:tm(r.ts), by, act:'MULAI CHARGING', det:r.tungku + ' · ' + r.alloy + ' · Lot ' + (r.lot || '-'), dev:''});
+      (r.mat || []).forEach(x => tm(x[2]) && out.push({...base, ts:tm(x[2]), by, act:'TAMBAH MATERIAL', det:x[0] + ' ' + fmt(x[1]) + ' kg', dev:''}));
+      (r.add || []).forEach(x => tm(x[2]) && out.push({...base, ts:tm(x[2]), by, act:'TAMBAH TAMBAHAN', det:x[0] + ' ' + fmt(x[1]) + ' kg', dev:''}));
+      procLog(r).slice(1).forEach((p, i) => out.push({...base, ts:tm(p[1]), by, act:'PROSES', det:procLog(r)[i][0] + ' → ' + p[0], dev:''}));
+      if (r.js) { const lp = procLog(r).slice(-1)[0]; out.push({...base, ts:tm(lp && lp[2]) || tm(r.ts), by, act:'FINISH', det:'Output ' + fmt(r.out) + ' kg · input ' + fmt(inputOf(r)) + ' kg · rec ' + pct(recOf(r)), dev:''}); }
+    }
+  });
+  const crewTxt = c => Array.isArray(c) ? c.join(', ') : String(c || '');
+  events.forEach(e => out.push({ts:tm(e.ts), t:e.tungku, lot:'', alloy:'', by:crewTxt(e.crew) || '-', act:'STATUS ' + e.jenis, det:(e.ket || '') + (e.foto ? ' 📷' : ''), dev:'', foto:e.foto || ''}));
+  kuras.forEach(k => out.push({ts:tm(k.ts), t:k.tungku, lot:'', alloy:'', by:crewTxt(k.crew) || '-', act:'KURAS', det:(k.ket || '') + (+k.kg ? ' · ' + fmt(k.kg) + ' kg' : ''), dev:''}));
+  sisaDocs.forEach(x => { const [d, sh, t] = String(x.key || '').split('|'); out.push({ts:tm(x.ts), t, lot:'', alloy:'', by:crewTxt(x.crew) || '-', act:'KOREKSI SISA', det:'Shift ' + sh + ' ' + dmy(d) + ': ' + (+x.v < 0 ? 'kembali otomatis' : fmt(x.v) + ' kg'), dev:''}); });
+  logs.forEach(l => out.push({ts:tm(l.ts), t:l.tungku, lot:l.lot, alloy:l.alloy, by:crewTxt(l.crew) || '-', act:l.jenis, det:l.ket || '', dev:''}));
+  return out.filter(x => x.ts).sort((a, b) => b.ts - a.ts);
+}
+const H = {f1:wibDate(), f2:wibDate(), t:'', act:'', q:''};
+const ACT_COLOR = a => /HAPUS/.test(a) ? '#dc2626' : /FINISH/.test(a) ? '#15803d' : /MULAI/.test(a) ? '#0e7490' : /PROSES/.test(a) ? '#2563eb' : /STATUS|KURAS/.test(a) ? '#a16207' : /KOREKSI|DROSS/.test(a) ? '#7c3aed' : '#475569';
+function histFiltered() {
+  const a = Date.parse((H.f1 || '2000-01-01') + 'T00:00:00+07:00'), b = Date.parse((H.f2 || '2999-12-31') + 'T23:59:59+07:00'), q = H.q.trim().toLowerCase();
+  return histEntries().filter(x => x.ts >= a && x.ts <= b && (!H.t || x.t === H.t) && (!H.act || x.act.startsWith(H.act)) &&
+    (!q || [x.by, x.det, x.lot, x.alloy, x.dev].join(' ').toLowerCase().includes(q)));
+}
+function histPanel() {
+  const l = histFiltered(), opt = (a, v) => a.map(([k, n]) => '<option value="' + esc(k) + '"' + (k === v ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+  const acts = [['','Semua aksi'],['MULAI','Mulai charging'],['TAMBAH','Tambah material/tambahan'],['HAPUS','Hapus'],['PROSES','Ganti tahap proses'],['DROSS','Catatan dross'],['FINISH','Finish'],['STATUS','Status tungku'],['KURAS','Kuras'],['KOREKSI','Koreksi sisa']];
+  const byPerson = {}; l.forEach(x => { const k = x.by || '-'; byPerson[k] = (byPerson[k] || 0) + 1; });
+  return '<div class="hero"><h2>Riwayat Transaksi</h2><p>Siapa input apa, kapan, dan dari perangkat mana · WIB</p></div>' +
+    '<div class="card noprint"><div class="row">' +
+      '<div><label>Dari</label><input type="date" data-h="f1" value="' + esc(H.f1) + '"></div><div><label>Sampai</label><input type="date" data-h="f2" value="' + esc(H.f2) + '"></div>' +
+      '<div><label>Tungku</label><select data-h="t">' + opt([['','Semua'], ...cfg.tungku.map(t => [t, t])], H.t) + '</select></div>' +
+      '<div><label>Aksi</label><select data-h="act">' + opt(acts, H.act) + '</select></div>' +
+      '<div style="flex:1 1 200px"><label>Cari (nama, lot, material, perangkat)</label><input data-h="q" data-keep id="hq" value="' + esc(H.q) + '" placeholder="mis. Budi / CHIP / HP-" style="width:100%"></div></div>' +
+      '<button class="s" data-a="histcsv">Unduh CSV</button></div>' +
+    '<div class="sum">' + [['Transaksi', l.length], ['Orang / sumber', Object.keys(byPerson).length], ['Hapus baris', l.filter(x => x.act === 'HAPUS BARIS').length], ['Hapus lot', l.filter(x => /HAPUS LOT/.test(x.act)).length]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    '<div class="card"><div class="tw">' + tb([['Waktu WIB'], ['Tungku'], ['Lot'], ['Aksi'], ['Detail'], ['Oleh'], ['Perangkat']],
+      l.slice(0, 1000).map(x => '<tr><td>' + wib(x.ts) + '</td><td>' + esc(x.t || '') + '</td><td>' + (x.id ? '<a href="#" data-a="live" data-v="' + esc(x.id) + '">' + esc(x.lot || '-') + '</a>' : esc(x.lot || '')) + '</td>' +
+        '<td><span class="badge" style="background:' + ACT_COLOR(x.act) + '">' + esc(x.act) + '</span></td><td style="white-space:normal;min-width:220px">' + esc(x.det) +
+        (x.foto ? ' <button class="s" data-a="foto" data-v="' + esc(x.foto) + '">📷</button>' : '') + '</td><td><b>' + esc(x.by) + '</b></td><td>' + esc(x.dev) + '</td></tr>').join('') ||
+      '<tr><td colspan="7">Tidak ada transaksi pada filter ini.</td></tr>') + '</div>' + (l.length > 1000 ? '<p class="mut">Menampilkan 1000 terbaru. Persempit tanggal atau unduh CSV.</p>' : '') + '</div>';
+}
+function lotHistory(r) {
+  const l = histEntries().filter(x => x.id === r.id).sort((a, b) => a.ts - b.ts);
+  if (!l.length) return '';
+  return '<h3 class="t">Riwayat input lot ini</h3><div class="tw">' + tb([['Waktu WIB'], ['Aksi'], ['Detail'], ['Oleh'], ['Perangkat']],
+    l.map(x => '<tr><td>' + wib(x.ts) + '</td><td><span class="badge" style="background:' + ACT_COLOR(x.act) + '">' + esc(x.act) + '</span></td><td style="white-space:normal">' + esc(x.det) + '</td><td>' + esc(x.by) + '</td><td>' + esc(x.dev) + '</td></tr>').join('')) + '</div>';
+}
+async function writeLog(jenis, ket, r) {
+  const sh = shiftNow(), ts = Date.now();
+  const doc = {kind:'log', jenis, ket, ts, tgl:sh.tgl, shift:sh.shift, tungku:r?.tungku || '', lot:r?.lot || '', alloy:r?.alloy || '', crew:['Backoffice · ' + roleName(role)], dr:{ref:r?.id || ''}};
+  try { await col.doc('log-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc); logs = logs.concat(doc); } catch (e) {}
+}
+
+/* =====================================================================
+   EDIT LOT (Manager, Factory Manager, Admin)
+   Semua perubahan wajib beralasan dan tercatat di Riwayat: nilai lama → nilai baru.
+   ===================================================================== */
+function editLot(id) {
+  const r = rows.find(x => x.id === id); if (!r) return say('Data tidak ditemukan.', 'er');
+  const d = r.dr || {};
+  const opts = (list, v) => [...new Set([...(v ? [v] : []), ...list])].map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+  const num = (id2, label, v, step) => '<div><label>' + label + '</label><input id="' + id2 + '" type="number" step="' + (step || 'any') + '" value="' + esc(v ?? '') + '" style="width:100%"></div>';
+  const line = (k, x) => '<div class="erow" data-k="' + k + '" data-ts="' + esc(x[2] || '') + '"><input list="dl-' + k + '" value="' + esc(x[0]) + '" class="en"><input type="number" step="any" value="' + esc(x[1]) + '" class="ek"><span class="mut">kg</span><button class="s d" data-er="rm" type="button">×</button></div>';
+  const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = '<div class="modal edit"><h3>Edit lot · ' + esc(r.tungku) + ' · Lot ' + esc(r.lot || '-') + '</h3>' +
+    '<p class="mut" style="margin-top:0">Data operator: ' + esc((r.crew || []).join(', ')) + ' · ' + dmy(r.tgl) + ' shift ' + esc(r.shift) + '. Semua perubahan tercatat di Riwayat Transaksi.</p>' +
+    '<datalist id="dl-mat">' + cfg.material.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist><datalist id="dl-add">' + cfg.tambah.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' +
+    '<div class="eg">' +
+      '<div><label>Tanggal shift</label><input id="e-tgl" type="date" value="' + esc(r.tgl) + '" style="width:100%"></div>' +
+      '<div><label>Shift</label><select id="e-shift" style="width:100%">' + opts(SHIFTS, r.shift) + '</select></div>' +
+      '<div><label>Tungku</label><select id="e-tungku" style="width:100%">' + opts(cfg.tungku, r.tungku) + '</select></div>' +
+      '<div><label>Produk</label><select id="e-alloy" style="width:100%">' + opts(cfg.alloy, r.alloy) + '</select></div>' +
+      '<div><label>No Lot</label><input id="e-lot" value="' + esc(r.lot) + '" style="width:100%"></div>' +
+      '<div><label>Keterangan</label><select id="e-ket" style="width:100%"><option value=""></option>' + opts(cfg.ket, r.ket) + '</select></div>' +
+      '<div><label>Jam mulai</label><input id="e-jm" type="time" value="' + esc(r.jm) + '" style="width:100%"></div>' +
+      '<div><label>Jam selesai</label><input id="e-js" type="time" value="' + esc(r.js) + '" style="width:100%" ' + (r.js ? '' : 'disabled title="Lot belum selesai"') + '></div>' +
+    '</div>' +
+    '<h3 class="t" style="margin-top:14px">Material</h3><div class="elist" id="e-mat">' + (r.mat || []).map(x => line('mat', x)).join('') + '</div><button class="s" type="button" data-er="add" data-k="mat">+ Baris material</button>' +
+    '<h3 class="t" style="margin-top:14px">Tambahan</h3><div class="elist" id="e-add">' + (r.add || []).map(x => line('add', x)).join('') + '</div><button class="s" type="button" data-er="add" data-k="add">+ Baris tambahan</button>' +
+    '<h3 class="t" style="margin-top:14px">Hasil</h3><div class="eg">' +
+      num('e-out', 'Output (kg)', r.js ? r.out : '') + num('e-pcs', 'Ingot (PCS)', r.pcs, 1) + num('e-g0', 'Gas awal', r.g0) + num('e-g1', 'Gas akhir', r.g1) + num('e-sr', 'Suhu ruang', r.sr) + num('e-sc', 'Suhu cairan', r.sc) +
+    '</div><h3 class="t" style="margin-top:14px">Dross / abu (kg)</h3><div class="eg">' +
+      num('e-dross', 'Dross', d.dross) + num('e-lel', 'Lelehan', d.lel) + num('e-slud', 'Sludge', d.slud) + num('e-rem', 'Remahan', d.rem) + num('e-abu', 'Abu', d.abu) + num('e-fe', 'FE', d.fe) +
+    '</div><label style="margin-top:14px">Alasan perubahan (wajib)</label><textarea id="e-why" style="width:100%;min-height:60px;border:1.5px solid var(--bd2);border-radius:9px;padding:8px;font:inherit" placeholder="mis. salah ketik output, sesuai form kertas"></textarea>' +
+    '<div class="two"><button class="s" data-er="no" type="button">Batal</button><button class="p" data-er="ok" type="button">Simpan perubahan</button></div></div>';
+  const close = () => o.remove();
+  o.onclick = async e => {
+    if (e.target === o) return close();
+    const b = e.target.closest('[data-er]'); if (!b) return;
+    const k = b.dataset.er;
+    if (k === 'no') return close();
+    if (k === 'rm') return b.closest('.erow').remove();
+    if (k === 'add') { o.querySelector('#e-' + b.dataset.k).insertAdjacentHTML('beforeend', line(b.dataset.k, ['', ''])); return; }
+    if (k === 'ok') {
+      const why = o.querySelector('#e-why').value.trim();
+      if (!why) { o.querySelector('#e-why').style.borderColor = 'var(--bad)'; o.querySelector('#e-why').focus(); return; }
+      const v = id2 => o.querySelector('#' + id2).value;
+      const n = id2 => { const x = v(id2); return x === '' ? 0 : +x; };
+      const list = key => [...o.querySelectorAll('#e-' + key + ' .erow')].map(el => [el.querySelector('.en').value.trim(), +el.querySelector('.ek').value || 0, +el.dataset.ts || Date.now()]).filter(x => x[0] && x[1] > 0);
+      const nw = {...r, tgl:v('e-tgl'), shift:v('e-shift'), tungku:v('e-tungku'), alloy:v('e-alloy'), lot:v('e-lot').trim(), ket:v('e-ket'), jm:v('e-jm'),
+        mat:list('mat'), add:list('add'), g0:n('e-g0'), g1:n('e-g1'), sr:n('e-sr'), sc:n('e-sc')};
+      if (r.js) { nw.js = v('e-js') || r.js; nw.out = n('e-out'); nw.pcs = n('e-pcs'); }
+      if (nw.g1 && nw.g1 <= nw.g0) return alert('Gas akhir harus lebih besar dari gas awal (atau kosongkan gas akhir).');
+      const drn = {...d}; [['dross','e-dross'],['lel','e-lel'],['slud','e-slud'],['rem','e-rem'],['abu','e-abu'],['fe','e-fe']].forEach(([k2, id2]) => { if (v(id2) !== '' || d[k2] !== undefined) drn[k2] = n(id2); });
+      // daftar perubahan
+      const L = [['tgl','Tanggal',dmy],['shift','Shift'],['tungku','Tungku'],['alloy','Produk'],['lot','No Lot'],['ket','Ket'],['jm','Jam mulai'],['js','Jam selesai'],['out','Output',fmt],['pcs','PCS',fmt],['g0','Gas awal',fmt],['g1','Gas akhir',fmt],['sr','Suhu ruang',fmt],['sc','Suhu cairan',fmt]];
+      const ch = L.filter(([k2]) => String(r[k2] ?? '') !== String(nw[k2] ?? '') && !(!r[k2] && !nw[k2])).map(([k2, lb, f]) => lb + ' ' + (f ? f(r[k2]) : (r[k2] || '-')) + ' → ' + (f ? f(nw[k2]) : (nw[k2] || '-')));
+      if (matTxt(r.mat) !== matTxt(nw.mat)) ch.push('Material [' + (matTxt(r.mat) || '-') + '] → [' + (matTxt(nw.mat) || '-') + ']');
+      if (matTxt(r.add) !== matTxt(nw.add)) ch.push('Tambahan [' + (matTxt(r.add) || '-') + '] → [' + (matTxt(nw.add) || '-') + ']');
+      [['dross','Dross'],['lel','Lelehan'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']].forEach(([k2, lb]) => { if ((+d[k2] || 0) !== (+drn[k2] || 0)) ch.push(lb + ' ' + fmt(d[k2]) + ' → ' + fmt(drn[k2])); });
+      if (!ch.length) return alert('Tidak ada perubahan.');
+      if (inputOf(r) !== inputOf(nw)) ch.push('(Input ' + fmt(inputOf(r)) + ' → ' + fmt(inputOf(nw)) + ' kg)');
+      const ts = Date.now();
+      nw.dr = {...drn, rv:ts, log:[...(d.log || []), [ts, 'Backoffice · ' + roleName(role), 'EDIT', ch.join(' · ') + ' · Alasan: ' + why, 'Backoffice']]};
+      const full = {...nw, v:2}; delete full.id;
+      b.disabled = true; b.textContent = 'Menyimpan…';
+      try { await col.doc(id).set(full); rows = rows.map(x => x.id === id ? {id, ...full} : x); close(); say('Lot diperbarui (' + ch.length + ' perubahan, tercatat di Riwayat).', 'ok'); }
+      catch (err) { b.disabled = false; b.textContent = 'Simpan perubahan'; alert('Gagal menyimpan: ' + (err.message || err.code)); }
+    }
+  };
+  document.body.appendChild(o);
+}
+
 const PERF_TABS = {mp:'Ringkasan Performa', mpmachine:'Laporan Mesin', mpshift:'Laporan Shift', mpdown:'Laporan Downtime', mptrouble:'Riwayat Trouble'};
 function perfRows(now = Date.now()) {
   let [a, b] = periodRange(M);
@@ -618,9 +766,11 @@ function navHtml() {
   return '<aside class="nav"><strong>SWM PRODUCTION</strong>' + b('lap', 'Dashboard / Charging') +
     '<small>LAPORAN PRODUKSI</small><div class="sub">' + Object.entries(PROD_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' +
     '<small>PERFORMA MESIN</small><div class="sub">' + Object.entries(PERF_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' +
+    '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
     '<small>ADMINISTRASI</small>' + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') + '<button data-a="logout">Keluar</button></aside>';
 }
 function render() {
+  initDates();
   const app = $('app');
   // Simpan isi input PIN supaya tidak hilang saat layar digambar ulang
   const keep = {}, focus = document.activeElement?.dataset?.keep !== undefined ? document.activeElement.id : '';
@@ -638,6 +788,7 @@ function render() {
     if (B.tab === 'lap') h = dashboard();
     else if (PROD_TABS[B.tab]) h = prodPanel();
     else if (PERF_TABS[B.tab]) h = perfPanel();
+    else if (B.tab === 'hist') h = histPanel();
     else if (B.tab === 'settings') h = shiftPanel();
     else if (B.tab === 'pin') h = pinPanel();
     else h = masterPanel();
@@ -648,7 +799,7 @@ function render() {
   // HP: geser menu supaya tab yang aktif terlihat
   const nav = app.querySelector('.nav'), on = nav?.querySelector('button.on');
   if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
-  if (focus && $(focus)) $(focus).focus();
+  if (focus && $(focus)) { const f = $(focus); f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} }
   $('dg').textContent = 'Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung') + ' · data: ' + rows.length + ' · ' + (loggedIn() ? roleName(role) : 'belum login');
   if (note) { const n = note; clearTimeout(render.t); render.t = setTimeout(() => { if (note === n) { note = null; document.querySelector('.toast')?.remove(); } }, 3500); }
 }
@@ -657,13 +808,13 @@ const say = (t, k) => { note = [t, k]; render(); };
 
 /* ---------- Jabatan & hak akses (satu PIN, hak akses bertingkat) ----------
    Supervisor (1): lihat semua laporan + ubah status tungku
-   Manager (2): + hapus data & Data Master
+   Manager (2): + edit lot, hapus data & Data Master
    Factory Manager (3): + Jam Shift
    Admin (4): akses penuh + atur PIN jabatan lain
    Semua jabatan awalnya memakai PIN yang sama; tiap jabatan bisa mengganti PIN-nya sendiri.
    PIN dikirim ke server sebagai "JABATAN:PIN" supaya Code.gs tahu PIN jabatan mana yang dicek. */
 const ROLES = [['ADM','Admin',4], ['SPV','Supervisor',1], ['MGR','Manager',2], ['FM','Factory Manager',3]];
-const PERM = {status:1, pin:1, del:2, master:2, settings:3, pinall:4};
+const PERM = {status:1, pin:1, del:2, edit:2, master:2, settings:3, pinall:4};
 let role = (() => { try { return sessionStorage.getItem('swmRole') || ''; } catch (e) { return ''; } })();
 const roleName = id => (ROLES.find(r => r[0] === id) || [, '-'])[1];
 const lvl = () => (ROLES.find(r => r[0] === role) || [, , 0])[2];
@@ -758,7 +909,7 @@ async function saveCfg(okMsg) { try { await cfgDoc.set(cfg); if (okMsg) note = [
 
 async function act(a, v, k) {
   if (a !== 'del' && a !== 'delbad') B.sure = null;
-  const need = {del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
+  const need = {edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
             || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
   if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
   switch (a) {
@@ -773,6 +924,7 @@ async function act(a, v, k) {
     }
     case 'logout': Auth.logout(); admin = false; role = ''; B.loginRole = ''; try { sessionStorage.removeItem('swmRole'); } catch (e) {} B.tab = 'lap'; return render();
     case 'foto': return viewPhoto(v);
+    case 'edit': return editLot(v);
     case 'photo': {
       if (!loggedIn()) return;
       const f = await pickFile(); if (!f) return;
@@ -780,7 +932,7 @@ async function act(a, v, k) {
       catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
     }
     case 'tab': B.tab = v; window.scrollTo(0, 0); return render();
-    case 'live': B.liveId = v; B.liveMachine = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
+    case 'live': B.liveId = v; B.liveMachine = null; B.tab = 'lap'; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'livem': B.liveMachine = v; B.liveId = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'liveclose': B.liveId = B.liveMachine = null; return render();
     case 'setstatus': {
@@ -805,6 +957,7 @@ async function act(a, v, k) {
     case 'rpt': return printForm();
     case 'prodcsv': return prodCsv();
     case 'mpcsv': return perfCsv();
+    case 'histcsv': return downloadCsv('riwayat-transaksi-' + H.f1 + '_' + H.f2 + '.csv', [['Waktu WIB','Tanggal shift','Shift','Tungku','Lot','Produk','Aksi','Detail','Oleh','Perangkat'], ...histFiltered().map(x => [wib(x.ts), x.tgl || '', x.shift || '', x.t || '', x.lot || '', x.alloy || '', x.act, x.det, x.by, x.dev])]);
     case 'csv': {
       const head = ['Tanggal','Shift','Tungku','No Lot','Alloy','Operator','Material','Tambahan','Input Kg','Output Kg','PCS','Recovery %','Jam Mulai','Jam Selesai','Gas Awal','Gas Akhir','Gas m3','m3/ton','Suhu Ruang','Suhu Cairan','Dross','Lelehan Dross','Sludge','Remahan','Abu','FE','Keterangan'];
       return downloadCsv('charging-' + tday() + '.csv', [head, ...filt().reverse().map(r => { const d = r.dr || {}; return [r.tgl, r.shift, r.tungku, r.lot, r.alloy, (r.crew || []).join(', '), matTxt(r.mat), matTxt(r.add), inputOf(r), r.out, r.pcs, r.js ? (recOf(r) * 100).toFixed(1) : '', r.jm, r.js, r.g0, r.g1, gasOf(r) || '', gtOf(r) ? gtOf(r).toFixed(1) : '', r.sr, r.sc, d.dross, d.lel, d.slud, d.rem, d.abu, d.fe, r.ket]; })]);
@@ -812,7 +965,8 @@ async function act(a, v, k) {
     case 'del': {
       if (B.sure !== v) { B.sure = v; return say('Klik "Yakin hapus?" sekali lagi untuk menghapus.', 'er'); }
       B.sure = null;
-      try { await col.doc(v).delete(); rows = rows.filter(r => r.id !== v); say('Data dihapus.', 'ok'); } catch (e) { say('Gagal menghapus: ' + (e.message || e.code), 'er'); }
+      const dr0 = rows.find(r => r.id === v);
+      try { await col.doc(v).delete(); if (dr0) await writeLog('HAPUS LOT', dmy(dr0.tgl) + ' shift ' + dr0.shift + ' · input ' + fmt(inputOf(dr0)) + ' kg · output ' + fmt(dr0.out) + ' kg · operator ' + (dr0.crew || []).join(', '), dr0); rows = rows.filter(r => r.id !== v); say('Data dihapus (tercatat di Riwayat).', 'ok'); } catch (e) { say('Gagal menghapus: ' + (e.message || e.code), 'er'); }
       return;
     }
     case 'delbad': {
@@ -820,6 +974,7 @@ async function act(a, v, k) {
       if (B.sure !== 'bad') { B.sure = 'bad'; return render(); }
       B.sure = null; let n = 0;
       for (const r of bad) { try { await col.doc(r.id).delete(); n++; } catch (e) {} }
+      if (n) await writeLog('HAPUS LOT', n + ' data tidak lengkap dihapus', null);
       rows = rows.filter(r => r.tgl && r.tungku);
       return say(n + ' data tidak lengkap dihapus.', 'ok');
     }
@@ -912,14 +1067,22 @@ function printForm() {
    EVENT & KONEKSI
    ===================================================================== */
 $('who').addEventListener('click', () => act('photo'));
-$('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b.dataset.v, b.dataset.k); });
+$('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName === 'A') e.preventDefault(); if (b) act(b.dataset.a, b.dataset.v, b.dataset.k); });
 $('app').addEventListener('change', e => {
   const d = e.target.dataset;
   if (d.mp) { M[d.mp] = e.target.value; return render(); }
+  if (d.h) { H[d.h] = e.target.value; return render(); }
   if (d.prod) { P[d.prod] = e.target.value; return render(); }
   if (d.f) { B[d.f] = e.target.value; render(); }
 });
-$('app').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.keep !== undefined) { e.preventDefault(); act(e.target.id === 'lp' ? 'login' : 'cpin'); } });
+$('app').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.dataset.keep === undefined) return;
+  e.preventDefault();
+  if (e.target.id === 'hq') { H.q = e.target.value; return render(); }
+  act(e.target.id === 'lp' ? 'login' : 'cpin');
+});
+// Pencarian riwayat langsung saat mengetik
+$('app').addEventListener('input', e => { if (e.target.id === 'hq') { clearTimeout(H.tm); H.tm = setTimeout(() => { H.q = e.target.value; render(); }, 350); } });
 
 // Timer berjalan (tanpa menggambar ulang seluruh halaman)
 setInterval(() => document.querySelectorAll('[data-since]').forEach(el => { const s = +el.dataset.since; if (s) el.textContent = hms(Date.now() - s); }), 1000);
@@ -938,13 +1101,13 @@ render();
     if (db) {
       col = db.collection('charging'); cfgDoc = db.doc('master/config');
       let cfgSig = '', dataSig = '';
-      cfgDoc.onSnapshot(s => { const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig; cfg = {...DEF, ...d}; migrateLists(); render(); });
+      cfgDoc.onSnapshot(s => { const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig; cfg = {...DEF, ...d}; cfgLoaded = true; migrateLists(); render(); });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
         const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;  // data sama → tidak perlu gambar ulang
         events = all.filter(r => r.kind === 'furnace_status');
-        kuras = all.filter(r => r.kind === 'kuras');
-        rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status' && r.kind !== 'kuras').map(dec);
+        kuras = all.filter(r => r.kind === 'kuras'); logs = all.filter(r => r.kind === 'log'); sisaDocs = all.filter(r => r.kind === 'sisa');
+        rows = all.filter(r => !['sisa','furnace_status','kuras','log'].includes(r.kind)).map(dec);
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
         if (!['INPUT','SELECT'].includes(document.activeElement?.tagName)) render();
       });
