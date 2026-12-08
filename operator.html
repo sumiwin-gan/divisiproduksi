@@ -10,91 +10,156 @@
 <title>Charging - Operator</title>
 <style>
 :root{
-  --bg:#eef2f0; --card:#fff; --tx:#17231c; --mut:#5f6f66; --bd:#d9e1dc;
-  --pri:#176b36; --pri2:#0f5228; --soft:#e5f2ea; --bad:#c62832; --badsoft:#fdeeee;
+  --bg:#eef2f1; --card:#fff; --tx:#122019; --mut:#64748b; --bd:#e2e8e5; --bd2:#cfd8d3;
+  --pri:#15803d; --pri2:#0f5f2e; --soft:#ecf7f0; --nav:#0d2418; --nav2:#163d29;
+  --bad:#dc2626; --badsoft:#fef2f2; --warn:#b45309; --info:#2563eb;
+  --r:14px; --sh:0 1px 2px rgba(16,24,20,.05),0 6px 20px rgba(16,24,20,.06);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
-/* Header */
-header{position:sticky;top:0;z-index:5;background:var(--pri);color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;display:flex;align-items:center;gap:10px}
-header h1{margin:0;font-size:18px;line-height:1.2}
-header small{display:block;font-size:13px;opacity:.85}
-.shiftbtn{margin-left:auto;background:#ffffff22;border:1px solid #ffffff55;border-radius:10px;padding:8px 12px;color:#fff;font-weight:700;white-space:nowrap}
-.dot{width:10px;height:10px;border-radius:50%;background:#bbb;flex:none}
-.dot.ok{background:#4ade80}.dot.bad{background:#f87171}
+/* ---------- Top bar ---------- */
+.top{position:sticky;top:0;z-index:10;background:linear-gradient(120deg,var(--nav),var(--nav2));color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.top .logo{background:#fff;border-radius:10px;padding:4px 8px;display:flex;align-items:center}
+.top .logo img{height:26px;display:block}
+.top .tt{line-height:1.15}.top .tt b{display:block;font-size:15px;letter-spacing:.01em}.top .tt small{font-size:12px;opacity:.7}
+.top .sp{margin-left:auto;display:flex;align-items:center;gap:8px}
+.conn{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:6px 10px;border-radius:999px;background:#ffffff14}
+.dot{width:8px;height:8px;border-radius:50%;background:#94a3b8}.dot.ok{background:#4ade80;box-shadow:0 0 0 3px #4ade8033}.dot.bad{background:#f87171}
+.shiftbtn{background:#ffffff1f;border:1px solid #ffffff33;border-radius:10px;padding:7px 12px;color:#fff;font-weight:700;font-size:14px;white-space:nowrap}
 
-main{max-width:640px;margin:0 auto;padding:14px 12px 40px}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:12px}
-.lbl{font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px}
-.mut{color:var(--mut);font-size:14px}
+/* ---------- Context bar ---------- */
+.ctx{background:var(--card);border-bottom:1px solid var(--bd);padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ctx .sel{flex:1 1 260px;position:relative}
+.ctx select{width:100%;appearance:none;-webkit-appearance:none;min-height:48px;padding:8px 40px 8px 14px;border:1.5px solid var(--bd2);border-radius:12px;background:#f8faf9;font-size:17px;font-weight:700}
+.ctx .sel::after{content:"";position:absolute;right:16px;top:50%;width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+.ctx .meta{display:flex;gap:16px;font-size:13px;color:var(--mut)}
+.ctx .meta b{display:block;color:var(--tx);font-size:14px}
 
-select.big{width:100%;min-height:56px;padding:10px 14px;border:2px solid var(--bd);border-radius:12px;background:#fff;font-size:19px;font-weight:700}
+/* ---------- Layout ---------- */
+main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
+.layout{display:flex;flex-direction:column;gap:14px}
+.col{display:contents}
+.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}
+@media(min-width:900px){
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;align-items:start}
+  .col{display:flex;flex-direction:column;gap:14px}
+}
+
+/* ---------- Card ---------- */
+.card{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--bd)}
+.ch .ic{width:32px;height:32px;border-radius:9px;background:var(--soft);color:var(--pri);display:grid;place-items:center;flex:none}
+.ch h2{margin:0;font-size:14px;font-weight:700;letter-spacing:.01em}
+.ch small{display:block;color:var(--mut);font-size:12px;font-weight:500}
+.ch .act{margin-left:auto}
+.cb{padding:16px}
+.mut{color:var(--mut);font-size:13px}
+.gap{height:12px}
+
+/* ---------- Controls ---------- */
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{min-height:48px;padding:10px 16px;border:2px solid var(--bd);border-radius:12px;background:#fff;font-weight:600}
-.chip.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.chip{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 14px 8px 8px;border:1.5px solid var(--bd2);border-radius:999px;background:#fff;font-weight:600;font-size:14px}
+.chip .av{width:28px;height:28px;border-radius:50%;background:#e2e8f0;color:#334155;display:grid;place-items:center;font-size:12px;font-weight:800}
+.chip.on{border-color:var(--pri);background:var(--soft);color:var(--pri2)}
+.chip.on .av{background:var(--pri);color:#fff}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button{min-height:44px;padding:8px 16px;border:1.5px solid var(--bd2);border-radius:10px;background:#fff;font-weight:600}
+.seg button.on{background:var(--pri);border-color:var(--pri);color:#fff}
 
-.btn{display:block;width:100%;min-height:56px;padding:14px;border:0;border-radius:14px;background:var(--pri);color:#fff;font-size:18px;font-weight:800;letter-spacing:.02em}
-.btn:active{filter:brightness(.9)}
-.btn.huge{min-height:88px;font-size:22px}
-.btn.line{background:#fff;color:var(--tx);border:2px solid var(--bd);font-weight:700;font-size:16px;min-height:52px}
+.btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;padding:12px 16px;border:0;border-radius:12px;background:linear-gradient(180deg,#18924a,var(--pri));color:#fff;font-size:16px;font-weight:700;letter-spacing:.01em;box-shadow:0 2px 8px rgba(21,128,61,.28)}
+.btn:active{transform:translateY(1px);filter:brightness(.95)}
 .btn:disabled{opacity:.5}
-.gap{height:10px}
+.btn.lg{min-height:68px;font-size:18px}
+.btn.sec{background:#fff;color:var(--tx);border:1.5px solid var(--bd2);box-shadow:none}
+.btn.ghost{background:transparent;color:var(--pri);border:1.5px solid transparent;box-shadow:none;min-height:40px;width:auto;padding:6px 12px;font-size:14px}
+.btn.ghost:hover{background:var(--soft)}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 
-.field{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:56px;padding:10px 14px;border:2px solid var(--bd);border-radius:12px;background:#fff;font-size:17px}
-.field b{color:var(--pri)}
+.field{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:56px;padding:10px 14px;border:1.5px solid var(--bd2);border-radius:12px;background:#f8faf9;text-align:left}
+.field span{color:var(--mut);font-size:13px;font-weight:600}
+.field b{font-size:16px}
+.field b.ph{color:var(--pri)}
 
-/* Charging aktif */
-.stage{text-align:center;border-radius:16px;padding:16px;color:#fff;margin-bottom:12px}
-.stage .nm{font-size:26px;font-weight:900;letter-spacing:.04em}
-.stage .tm{font-size:40px;font-weight:800;margin-top:2px}
-.stage .info{font-size:14px;opacity:.9;margin-top:4px}
-.total{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;color:var(--mut)}
-.total b{font-size:30px;color:var(--tx)}
-.wl{border-top:1px solid var(--bd);margin-top:10px}
-.wl div{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--bd)}
-.wl button{border:0;background:var(--badsoft);color:var(--bad);border-radius:8px;width:36px;height:36px;font-size:18px;margin-left:10px}
+/* ---------- Process ---------- */
+.proc-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.04em;color:#fff}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:#fff;opacity:.9}
+.timer{font-size:46px;font-weight:800;letter-spacing:.02em;line-height:1;margin:14px 0 4px}
+.steps{display:flex;gap:4px;margin:16px 0 6px}
+.steps div{flex:1;text-align:center;font-size:10px;font-weight:700;color:var(--mut);letter-spacing:.03em}
+.steps div i{display:block;height:6px;border-radius:3px;background:var(--bd);margin-bottom:6px}
+.steps div.done i{background:var(--pri)}
+.steps div.cur{color:var(--tx)}
+.steps div.cur i{background:var(--c,#2563eb);box-shadow:0 0 0 3px color-mix(in srgb,var(--c,#2563eb) 25%,transparent)}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--bd);border:1px solid var(--bd);border-radius:12px;overflow:hidden;margin-top:14px}
+.kv div{background:#f8faf9;padding:10px 12px}
+.kv span{display:block;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.kv b{font-size:15px;overflow-wrap:anywhere}
+@media(max-width:520px){.kv{grid-template-columns:1fr 1fr}.timer{font-size:40px}}
+.next{display:grid;gap:10px;margin-top:16px}
 
-.msg{padding:12px 14px;border-radius:12px;margin-bottom:12px;font-weight:600}
-.msg.er{background:var(--badsoft);color:var(--bad)}
-.toast{position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:600px;margin:0 auto;z-index:50;padding:16px;border-radius:14px;font-weight:700;box-shadow:0 8px 28px #0003}
-.toast.ok{background:#e8f5ec;color:var(--pri)}.toast.er{background:var(--badsoft);color:var(--bad)}
+/* ---------- KPI ---------- */
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.kpi div{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;background:#f8faf9}
+.kpi span{display:block;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.kpi b{font-size:20px}.kpi div.main{background:var(--soft);border-color:#bfe3cc}.kpi div.main b{color:var(--pri2)}
+.wl{margin-top:14px;border:1px solid var(--bd);border-radius:12px;overflow:hidden}
+.wl .r{display:grid;grid-template-columns:52px 1fr auto 40px;align-items:center;gap:8px;padding:9px 10px;border-top:1px solid var(--bd);font-size:14px}
+.wl .r:first-child{border-top:0}
+.wl .r:nth-child(even){background:#fafcfb}
+.wl .t{color:var(--mut);font-size:12px}
+.wl .tag{font-size:10px;font-weight:800;color:#7c3aed;background:#f3e8ff;border-radius:5px;padding:1px 5px;margin-right:6px}
+.wl button{border:0;background:var(--badsoft);color:var(--bad);border-radius:8px;width:32px;height:32px;font-size:16px}
+.empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px;color:var(--mut);font-size:13px;border:1.5px dashed var(--bd2);border-radius:12px;margin-top:14px}
 
-.st{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.badge{display:inline-block;padding:6px 12px;border-radius:999px;color:#fff;font-weight:800;font-size:14px}
+/* ---------- Side ---------- */
+.stat{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.big{font-size:30px;font-weight:800;line-height:1.1}
+.calc{margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8faf9;border:1px solid var(--bd);font-size:13px;color:var(--mut)}
+.hist{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--bd);font-size:13px}
+.hist:first-child{border-top:0}
+.hist b{font-size:14px;color:var(--tx)}
+.rec{font-weight:800;color:var(--pri2)}
 
-details.card summary{font-weight:700;cursor:pointer;list-style:none}
-details.card summary::after{content:" ▾";color:var(--mut)}
-.hist{padding:10px 0;border-bottom:1px solid var(--bd);font-size:14px}
-.hist b{font-size:15px}
+.msg{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:12px;font-weight:600;font-size:14px;border:1px solid}
+.msg.er{background:var(--badsoft);color:#991b1b;border-color:#fecaca}
+.toast{position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:520px;margin:0 auto;z-index:50;padding:14px 16px;border-radius:12px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.2);display:flex;gap:10px;align-items:center}
+.toast.ok{background:#0f5f2e;color:#fff}.toast.er{background:#991b1b;color:#fff}
 
-/* Lembar bawah (numpad / pilihan / konfirmasi) */
-.ov{position:fixed;inset:0;z-index:40;background:#0f1914aa;display:flex;align-items:flex-end}
-.sh{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;margin:0 auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px))}
-.sh h3{margin:0 0 12px;font-size:19px}
-.sh p{margin:0 0 14px;font-size:16px}
-.fb{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:2px solid var(--bd);border-radius:12px;margin-bottom:8px;color:var(--mut)}
+/* ---------- Bottom sheet ---------- */
+.ov{position:fixed;inset:0;z-index:40;background:rgba(10,20,15,.55);backdrop-filter:blur(3px);display:flex;align-items:flex-end;animation:fd .15s}
+@keyframes fd{from{opacity:0}}
+@keyframes up{from{transform:translateY(30px)}}
+.sh{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;margin:0 auto;border-radius:20px 20px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom,0px));animation:up .18s ease-out}
+.sh::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--bd2);margin:0 auto 12px}
+@media(min-width:700px){.ov{align-items:center}.sh{border-radius:18px}}
+.sh h3{margin:0 0 12px;font-size:18px}
+.sh p{margin:0 0 14px}
+.fb{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1.5px solid var(--bd);border-radius:12px;margin-bottom:8px;color:var(--mut);font-size:14px}
 .fb.on{border-color:var(--pri);background:var(--soft);color:var(--tx)}
-.fb b{font-size:28px;color:var(--tx)}
+.fb b{font-size:26px;color:var(--tx)}
 .np{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
-.np button{padding:16px 0;font-size:24px;font-weight:700;border:1px solid var(--bd);border-radius:12px;background:#f3f6f4}
+.np button{padding:15px 0;font-size:23px;font-weight:700;border:1px solid var(--bd);border-radius:12px;background:#f4f7f5}
 .np button:active{background:var(--soft)}
 .two{display:grid;grid-template-columns:1fr 2fr;gap:8px}
 .pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
-.pick button{min-height:60px;padding:8px;border:2px solid var(--bd);border-radius:12px;background:#fff;font-weight:700;font-size:15px}
-.sh textarea{width:100%;min-height:90px;border:2px solid var(--bd);border-radius:12px;padding:12px;font:inherit;margin-bottom:12px}
+.pick button{min-height:56px;padding:8px;border:1.5px solid var(--bd);border-radius:12px;background:#fff;font-weight:700;font-size:14px}
+.pick button:active{border-color:var(--pri);background:var(--soft)}
+.sh textarea{width:100%;min-height:90px;border:1.5px solid var(--bd2);border-radius:12px;padding:12px;font:inherit;margin-bottom:12px}
 footer{text-align:center;color:var(--mut);font-size:12px;padding:0 12px 24px}
 </style>
 </head>
 <body>
-<header>
-  <span class="dot" id="dbdot"></span>
-  <div><h1 id="ht">Charging</h1><small id="hs"></small></div>
-  <button class="shiftbtn" id="shiftbtn" data-a="shift"></button>
+<header class="top">
+  <div class="logo"><img alt="SWM" src="data:image/png;base64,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"></div>
+  <div class="tt"><b>Production Workspace</b><small>Operator Charging</small></div>
+  <div class="sp"><span class="conn"><span class="dot" id="dbdot"></span><span id="dbtxt">…</span></span><button class="shiftbtn" id="shiftbtn" data-a="shift"></button></div>
 </header>
+<div class="ctx" id="ctx"></div>
 <main id="app"></main>
 <footer>Departemen Produksi · FR-SWM-Prod-01 · <span id="dg"></span></footer>
 
@@ -373,103 +438,127 @@ function numpad(title, fs, check) {
 /* =====================================================================
    TAMPILAN
    ===================================================================== */
+/* Ikon garis sederhana */
+const IC = {
+  user:'<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  flame:'<path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/>',
+  box:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  play:'<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
+  flag:'<path d="M4 22V4"/><path d="M4 4h12l-2 4 2 4H4"/>',
+  gauge:'<path d="M12 14l4-4"/><path d="M3.5 18a10 10 0 1 1 17 0"/>',
+  drop:'<path d="M12 2.7l5.7 5.6a8 8 0 1 1-11.4 0z"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  alert:'<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  check:'<path d="M20 6L9 17l-5-5"/>'
+};
+const ic = n => '<svg class="i" viewBox="0 0 24 24">' + IC[n] + '</svg>';
+const cardHead = (icon, title, sub, action) => '<div class="ch"><span class="ic">' + ic(icon) + '</span><div><h2>' + title + '</h2>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + (action ? '<div class="act">' + action + '</div>' : '') + '</div>';
+const initials = n => String(n).trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const STEPS = ['CHARGING','MELTING','DROSSING','TEST SPEC','CASTING'];
+
 function render() {
   if (!O.tungku || !cfg.tungku.includes(O.tungku)) { O.tungku = cfg.tungku[0] || ''; O.crew = null; }
   if (!O.crew) O.crew = getCrew(O.tungku);
   const sh = curShift(), act = getAct();
 
-  $('ht').textContent = 'Charging · ' + O.tungku;
-  $('hs').textContent = dmy(sh.tgl);
   $('shiftbtn').textContent = 'Shift ' + sh.shift + (O.shiftManual ? ' ✎' : '');
   $('dbdot').className = 'dot' + (dbOk ? ' ok' : dbOk === false ? ' bad' : '');
+  $('dbtxt').textContent = dbOk === null ? 'Memuat' : dbOk ? 'Online' : 'Offline';
   $('dg').textContent = 'Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung');
 
+  /* Bar konteks: pilih tungku */
+  const opts = cfg.tungku.map(t => {
+    const r = rows.filter(q => isN(q) && !q.js && q.tungku === t).sort((p, q) => q.ts - p.ts)[0] || (t === O.tungku ? act : null);
+    const fs0 = furnaceState(t).state, mark = r ? '🟢 ' + stageOf(r) : fs0 === 'TROUBLE' ? '🟡 TROUBLE' : fs0 === 'PLANNED' ? '🔵 PLANNED' : '⚪ kosong';
+    return '<option value="' + esc(t) + '"' + (t === O.tungku ? ' selected' : '') + '>' + esc(t) + ' · ' + mark + '</option>';
+  }).join('');
+  const ctxHtml = '<div class="sel"><select id="selTungku" aria-label="Tungku">' + opts + '</select></div>' +
+    '<div class="meta"><div>Tanggal<b>' + dmy(sh.tgl) + '</b></div><div>Shift<b>' + sh.shift + '</b></div></div>';
+  if ($('ctx').innerHTML !== ctxHtml && document.activeElement?.id !== 'selTungku') $('ctx').innerHTML = ctxHtml;
+
   let h = '';
-  if (dbOk === false) h += '<div class="msg er">Database tidak tersambung. Cek internet.</div>';
-  if (notSynced()) h += '<div class="msg er">Charging ini belum masuk server. Cek internet — data tetap tersimpan di HP ini.</div>';
+  if (dbOk === false) h += '<div class="msg er">' + ic('alert') + 'Database tidak tersambung. Cek koneksi internet.</div>';
+  if (notSynced()) h += '<div class="msg er">' + ic('alert') + 'Charging ini belum masuk server. Data tetap aman di HP ini — cek internet.</div>';
 
-  /* 1. Tungku & crew */
+  let main = '', side = '';
+
+  /* --- Crew --- */
   const em = cfg.karyawan.filter(k => (k.tungku || []).includes(O.tungku));
-  h += '<div class="card"><p class="lbl">Tungku</p><select class="big" id="selTungku">' +
-       cfg.tungku.map(t => {
-         const r = rows.filter(q => isN(q) && !q.js && q.tungku === t).sort((p, q) => q.ts - p.ts)[0] || (t === O.tungku ? act : null);
-         const fs0 = furnaceState(t).state, mark = r ? '🟢 ' + stageOf(r) : fs0 === 'TROUBLE' ? '🟡 TROUBLE' : fs0 === 'PLANNED' ? '🔵 PLANNED' : '⚪ kosong';
-         return '<option value="' + esc(t) + '"' + (t === O.tungku ? ' selected' : '') + '>' + esc(t) + ' · ' + mark + '</option>';
-       }).join('') + '</select>' +
-       '<div class="gap"></div><p class="lbl">Yang bertugas</p>' +
-       (em.length ? '<div class="chips">' + em.map(k => '<button class="chip' + (O.crew.includes(k.nama) ? ' on' : '') + '" data-a="crew" data-v="' + esc(k.nama) + '">' + esc(k.nama) + '</button>').join('') + '</div>'
-                  : '<p class="mut">Belum ada karyawan untuk tungku ini. Minta admin isi di Backoffice.</p>') +
-       '</div>';
+  side += '<div class="card o1">' + cardHead('user', 'Tim bertugas', O.crew.length ? O.crew.length + ' orang dipilih' : 'Ketuk nama untuk memilih') + '<div class="cb">' +
+    (em.length ? '<div class="chips">' + em.map(k => '<button class="chip' + (O.crew.includes(k.nama) ? ' on' : '') + '" data-a="crew" data-v="' + esc(k.nama) + '"><span class="av">' + esc(initials(k.nama)) + '</span>' + esc(k.nama) + '</button>').join('') + '</div>'
+               : '<p class="mut" style="margin:0">Belum ada karyawan untuk tungku ini. Minta admin mengisi di Backoffice → Data Master.</p>') + '</div></div>';
 
-  /* 2. Mulai baru ATAU charging berjalan */
   if (!act) {
-    h += '<div class="card"><p class="lbl">Charging baru</p>' +
-         '<button class="field" data-a="alloy"><span>Alloy / produk</span><b>' + (O.alloy ? esc(O.alloy) : 'pilih ›') + '</b></button><div class="gap"></div>' +
-         '<button class="field" data-a="lot"><span>No Lot</span><b>' + (O.lot ? esc(O.lot) : 'isi ›') + '</b></button><div class="gap"></div>' +
-         '<p class="mut" style="margin:4px 0 10px">Masukkan bahan pertama — charging otomatis dimulai.</p>' +
-         '<div class="row2"><button class="btn huge" data-a="mat">+ Material</button><button class="btn line huge" data-a="tmb">+ Tambahan</button></div></div>';
+    /* --- Charging baru --- */
+    main += '<div class="card o2">' + cardHead('play', 'Charging baru', 'Pilih produk, lalu masukkan bahan pertama') + '<div class="cb">' +
+      '<button class="field" data-a="alloy"><span>Alloy / produk</span><b class="' + (O.alloy ? '' : 'ph') + '">' + (O.alloy ? esc(O.alloy) : 'Pilih ›') + '</b></button><div class="gap"></div>' +
+      '<button class="field" data-a="lot"><span>No Lot (opsional)</span><b class="' + (O.lot ? '' : 'ph') + '">' + (O.lot ? esc(O.lot) : 'Isi ›') + '</b></button><div class="gap"></div>' +
+      '<div class="row2"><button class="btn lg" data-a="mat">' + ic('plus') + 'Material</button><button class="btn sec lg" data-a="tmb">' + ic('plus') + 'Tambahan</button></div>' +
+      '<p class="mut" style="margin:10px 0 0;text-align:center">Charging otomatis dimulai saat bahan pertama disimpan.</p></div></div>';
   } else {
-    const st = stageOf(act), last = procLog(act).slice(-1)[0];
-    const since = st !== 'CHARGING' && last ? +last[1] : (act.ts || 0);
-    h += '<div class="stage" style="background:' + (STAGE_COLOR[st] || '#475569') + '">' +
-         '<div class="nm">' + esc(st) + '</div>' +
-         '<div class="tm" data-since="' + since + '">' + (since ? hms(Date.now() - since) : '--:--:--') + '</div>' +
-         '<div class="info">Lot ' + esc(act.lot || '-') + ' · ' + esc(act.alloy) + ' · mulai ' + esc(act.jm) + ' · Shift ' + esc(act.shift) + '</div></div>';
-
-    // Tombol tahap berikutnya
+    /* --- Proses aktif --- */
+    const st = stageOf(act), last = procLog(act).slice(-1)[0], col = STAGE_COLOR[st] || '#475569';
+    const since = st !== 'CHARGING' && last ? +last[1] : (act.ts || 0), idx = STEPS.indexOf(st);
     const nx = NEXT[st] || [];
-    if (nx.length) h += nx.map(([v, t, c]) => '<button class="btn huge" style="background:' + c + ';margin-bottom:10px" data-a="proc" data-v="' + esc(v) + '"' + (busy ? ' disabled' : '') + '>' + esc(t) + '</button>').join('');
+    main += '<div class="card o2">' + cardHead('flame', 'Proses aktif', 'Lot ' + esc(act.lot || '-') + ' · ' + esc(act.alloy)) + '<div class="cb">' +
+      '<div class="proc-top"><span class="pill" style="background:' + col + '">' + esc(st) + '</span><span class="mut">Durasi tahap ini</span></div>' +
+      '<div class="timer" data-since="' + since + '">' + (since ? hms(Date.now() - since) : '--:--:--') + '</div>' +
+      '<div class="steps">' + STEPS.map((s, i) => '<div class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" style="--c:' + (STAGE_COLOR[s] || '#2563eb') + '"><i></i>' + s + '</div>').join('') + '</div>' +
+      '<div class="kv"><div><span>Lot</span><b>' + esc(act.lot || '-') + '</b></div><div><span>Produk</span><b>' + esc(act.alloy) + '</b></div><div><span>Mulai</span><b>' + esc(act.jm) + '</b></div><div><span>Shift</span><b>' + esc(act.shift) + ' · ' + dmy(act.tgl).slice(0, 5) + '</b></div></div>' +
+      (nx.length ? '<div class="next">' + nx.map(([v, t, c]) => '<button class="btn lg" style="background:' + c + ';box-shadow:none" data-a="proc" data-v="' + esc(v) + '"' + (busy ? ' disabled' : '') + '>' + esc(t) + '</button>').join('') + '</div>' : '') +
+      '</div></div>';
 
-    // Material & tambahan
-    h += '<div class="card"><div class="total"><span>Total input (tanpa flux)</span><b>' + fmt(inputOf(act)) + ' kg</b></div><div class="gap"></div>' +
-         '<div class="row2"><button class="btn" data-a="mat">+ Material</button><button class="btn line" data-a="tmb">+ Tambahan</button></div>' +
-         weighList(act) + '</div>';
-
-    // Selesai
-    if (st === 'CASTING') {
-      h += '<div class="card"><p class="lbl">Keterangan</p><div class="chips">' +
-           cfg.ket.map(k => '<button class="chip' + (O.ket === k ? ' on' : '') + '" data-a="ket" data-v="' + esc(k) + '">' + esc(k) + '</button>').join('') +
-           '</div><div class="gap"></div><button class="btn huge" data-a="fin">■ FINISH PRODUKSI</button></div>';
-    }
+    /* --- Bahan --- */
     const d = act.dr || {}, drOk = ['dross','lel','slud','rem','abu','fe'].some(k => +d[k] > 0);
-    h += '<button class="btn line" data-a="dr">Catatan dross / abu' + (drOk ? ' ✓' : '') + '</button><div class="gap"></div>';
+    const nW = (act.mat || []).length + (act.add || []).length;
+    main += '<div class="card o3">' + cardHead('box', 'Bahan masuk', nW + ' kali timbang', '<button class="btn ghost" data-a="dr">' + (drOk ? ic('check') : '') + 'Dross / abu</button>') + '<div class="cb">' +
+      '<div class="kpi"><div class="main"><span>Total input</span><b>' + fmt(inputOf(act)) + '</b> kg</div><div><span>Material</span><b>' + fmt(wsum(act.mat)) + '</b> kg</div><div><span>Tambahan</span><b>' + fmt(wsum(act.add)) + '</b> kg</div></div>' +
+      '<div class="row2"><button class="btn" data-a="mat">' + ic('plus') + 'Material</button><button class="btn sec" data-a="tmb">' + ic('plus') + 'Tambahan</button></div>' +
+      weighList(act) + '<p class="mut" style="margin:10px 0 0">Flux tidak dihitung ke total input.</p></div></div>';
+
+    /* --- Finish --- */
+    if (st === 'CASTING') {
+      main += '<div class="card o4">' + cardHead('flag', 'Selesaikan produksi', 'Isi output ingot, PCS, gas & suhu') + '<div class="cb">' +
+        '<p class="mut" style="margin:0 0 8px">Keterangan</p><div class="seg">' + cfg.ket.map(k => '<button class="' + (O.ket === k ? 'on' : '') + '" data-a="ket" data-v="' + esc(k) + '">' + esc(k) + '</button>').join('') + '</div>' +
+        '<div class="gap"></div><button class="btn lg" data-a="fin">' + ic('flag') + 'FINISH PRODUKSI</button></div></div>';
+    }
   }
 
-  /* 3. Status tungku */
+  /* --- Status tungku --- */
   const fs = furnaceState(O.tungku), sc = (STATUS.find(s => s[0] === fs.state) || [, '#64748b'])[1];
-  h += '<div class="card"><div class="st"><div><p class="lbl" style="margin:0 0 4px">Status tungku</p>' +
-       '<span class="badge" style="background:' + sc + '">' + esc(fs.state) + '</span>' +
-       (fs.ts ? ' <span class="mut" data-since="' + fs.ts + '">' + hms(Date.now() - fs.ts) + '</span>' : '') +
-       (fs.reason ? '<div class="mut">' + esc(fs.reason) + '</div>' : '') +
-       '</div><button class="btn line" style="width:auto;padding:10px 16px" data-a="status">Ubah</button></div></div>';
+  side += '<div class="card o5">' + cardHead('gauge', 'Status tungku', esc(O.tungku), '<button class="btn ghost" data-a="status">Ubah</button>') + '<div class="cb">' +
+    '<div class="stat"><span class="pill" style="background:' + sc + '">' + esc(fs.state) + '</span>' +
+    (fs.ts ? '<span class="mut">sejak <b data-since="' + fs.ts + '">' + hms(Date.now() - fs.ts) + '</b></span>' : '<span class="mut">waktu belum tercatat</span>') + '</div>' +
+    (fs.reason ? '<div class="calc">' + esc(fs.reason) + '</div>' : '') + '</div></div>';
 
-  /* 4. Riwayat shift ini */
-  const hist = rows.filter(r => isN(r) && r.js && r.tgl === sh.tgl && r.shift === sh.shift && r.tungku === O.tungku).sort((a, b) => a.ts - b.ts);
-  h += '<details class="card"><summary>Selesai shift ini (' + hist.length + ')</summary>' +
-       (hist.map(r => '<div class="hist"><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b> <span class="mut">' + esc(r.jm) + '–' + esc(r.js) + '</span><br>' +
-         'Input ' + fmt(inputOf(r)) + ' kg · Output ' + fmt(r.out) + ' kg · Rec ' + pct(recOf(r)) + (gasOf(r) ? ' · Gas ' + fmt(gasOf(r)) + ' m³' : '') + '</div>').join('') || '<p class="mut">Belum ada.</p>') +
-       (hist.length ? '<p class="mut">Total input <b>' + fmt(hist.reduce((a, r) => a + inputOf(r), 0)) + ' kg</b> · output <b>' + fmt(hist.reduce((a, r) => a + (+r.out || 0), 0)) + ' kg</b></p>' : '') +
-       '</details>';
+  /* --- Sisa cairan --- */
   const so = sisaOf(sh.tgl, sh.shift, O.tungku), hm = ts => { const x = new Date(+ts); return p2(x.getHours()) + ':' + p2(x.getMinutes()); };
-  h += '<div class="card"><p class="lbl">Sisa cairan shift ini</p><b style="font-size:28px">' + fmt(so.v) + ' kg</b> <span class="mut">' + (so.manual ? '(diisi manual)' : '(otomatis)') + '</span>' +
-       '<div class="mut">' + (so.kuras
-          ? 'Sisa awal ' + fmt(so.awal) + ' → <b>dikuras jam ' + hm(so.kuras.ts) + '</b> (' + esc(so.kuras.ket || '-') + (+so.kuras.kg > 0 ? ', ' + fmt(so.kuras.kg) + ' kg' : '') + ') → + input ' + fmt(so.i) + ' − output ' + fmt(so.o)
-          : 'Sisa awal ' + fmt(so.awal) + ' + input ' + fmt(so.i) + ' − output ' + fmt(so.o)) +
-       (so.manual ? ' = ' + fmt(so.auto) + ' kg hitungan sistem' : '') + '</div><div class="gap"></div>' +
-       '<div class="row2"><button class="btn line" data-a="kuras">Kuras tungku</button><button class="btn line" data-a="sisa">Koreksi</button></div></div>';
+  side += '<div class="card o6">' + cardHead('drop', 'Sisa cairan', 'Shift ' + sh.shift + ' · ' + (so.manual ? 'diisi manual' : 'dihitung otomatis')) + '<div class="cb">' +
+    '<div class="big">' + fmt(so.v) + ' <span style="font-size:16px;color:var(--mut)">kg</span></div>' +
+    '<div class="calc">' + (so.kuras
+      ? 'Awal ' + fmt(so.awal) + ' → <b>dikuras ' + hm(so.kuras.ts) + '</b> (' + esc(so.kuras.ket || '-') + (+so.kuras.kg > 0 ? ', ' + fmt(so.kuras.kg) + ' kg' : '') + ')<br>+ input ' + fmt(so.i) + ' − output ' + fmt(so.o)
+      : 'Awal ' + fmt(so.awal) + ' + input ' + fmt(so.i) + ' − output ' + fmt(so.o)) +
+    (so.manual ? '<br>Hitungan sistem: ' + fmt(so.auto) + ' kg' : '') + '</div><div class="gap"></div>' +
+    '<div class="row2"><button class="btn sec" data-a="kuras">Kuras</button><button class="btn sec" data-a="sisa">Koreksi</button></div></div></div>';
 
-  if (toast) h += '<div class="toast ' + toast[1] + '">' + esc(toast[0]) + '</div>';
+  /* --- Riwayat shift --- */
+  const hist = rows.filter(r => isN(r) && r.js && r.tgl === sh.tgl && r.shift === sh.shift && r.tungku === O.tungku).sort((a, b) => b.ts - a.ts);
+  const ti = hist.reduce((a, r) => a + inputOf(r), 0), to = hist.reduce((a, r) => a + (+r.out || 0), 0);
+  side += '<div class="card o7">' + cardHead('list', 'Selesai shift ini', hist.length ? hist.length + ' lot · rec ' + pct(ti ? to / ti : 0) : 'Belum ada lot selesai') + '<div class="cb">' +
+    (hist.map(r => '<div class="hist"><div><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b><br>' + esc(r.jm) + '–' + esc(r.js) + ' · in ' + fmt(inputOf(r)) + ' / out ' + fmt(r.out) + ' kg</div><div class="rec">' + pct(recOf(r)) + '</div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
+    '</div></div>';
 
-  const open = document.querySelector('details.card')?.open;
+  h += '<div class="layout"><div class="col">' + main + '</div><div class="col">' + side + '</div></div>';
+  if (toast) h += '<div class="toast ' + toast[1] + '">' + ic(toast[1] === 'ok' ? 'check' : 'alert') + esc(toast[0]) + '</div>';
   $('app').innerHTML = h;
-  if (open) { const d = document.querySelector('details.card'); if (d) d.open = true; }
 }
 
 function weighList(act) {
-  const line = (x, i, k, tag) => '<div><span>' + (tag ? '<span class="mut">' + tag + '</span> ' : '') + esc(x[0]) + '</span><span><b>' + fmt(x[1]) + '</b> kg<button data-a="rm" data-v="' + k + ':' + i + '" aria-label="Hapus">×</button></span></div>';
-  const m = (act.mat || []).map((x, i) => line(x, i, 'm', ''));
-  const a = (act.add || []).map((x, i) => line(x, i, 'a', '+'));
-  return m.length || a.length ? '<div class="wl">' + m.join('') + a.join('') + '</div>' : '<p class="mut" style="margin:12px 0 0">Belum ada material.</p>';
+  const tm = ts => { if (!+ts) return ''; const x = new Date(+ts); return p2(x.getHours()) + ':' + p2(x.getMinutes()); };
+  const rowsW = [...(act.mat || []).map((x, i) => ({x, i, k:'m'})), ...(act.add || []).map((x, i) => ({x, i, k:'a'}))].sort((p, q) => (+q.x[2] || 0) - (+p.x[2] || 0));
+  if (!rowsW.length) return '<div class="empty">' + ic('box') + 'Belum ada bahan. Ketuk “+ Material”.</div>';
+  return '<div class="wl">' + rowsW.map(({x, i, k}) => '<div class="r"><span class="t">' + tm(x[2]) + '</span><span>' + (k === 'a' ? '<span class="tag">TAMBAHAN</span>' : '') + esc(x[0]) + '</span><b>' + fmt(x[1]) + ' kg</b><button data-a="rm" data-v="' + k + ':' + i + '" aria-label="Hapus">×</button></div>').join('') + '</div>';
 }
 
 /* =====================================================================
@@ -612,7 +701,7 @@ async function act(a, v) {
 
 /* ---------- Event ---------- */
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.closest('.ov')) act(b.dataset.a, b.dataset.v); });
-$('app').addEventListener('change', e => {
+document.addEventListener('change', e => {
   if (e.target.id === 'selTungku') { O.tungku = e.target.value; O.crew = null; try { localStorage.setItem('op:tungku', O.tungku); } catch (_) {} render(); }
 });
 // Timer berjalan
