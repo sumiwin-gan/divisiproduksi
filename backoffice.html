@@ -134,7 +134,7 @@ const DEF = {
   tungku:['TUNGKU 1','TUNGKU 2','TUNGKU 3','TUNGKU 4','TUNGKU 5','TUNGKU 6','TUNGKU 7','TUNGKU 8','TUNGKU 9','RGF 1','RGF 2'],
   material:['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN'],
   tambah:['SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover'],
-  alloy:['ALSI 11-W','A356 Si-7','A356 D SWM','A356 D','A356 (CHN)','A356 KONTAM','A356 BATAVIA','A356 CMWI','AC2B (CHN)','AC2B FIM C5','AC2B FIM C','AC4B (MCH)','AC4B GDC','ADC12 (CHN)','ADC12 FS','HD2 FS','A380 FS','ALSI 11 PIN GATE','BM STARMAS'],
+  alloy:['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN','SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover','A356 Si-7','A356 D SWM','A356 D','A356 (CHN)','A356 KONTAM','A356 BATAVIA','A356 CMWI','AC2B (CHN)','AC2B FIM C5','AC2B FIM C','AC4B (MCH)','AC4B GDC','ADC12 (CHN)','ADC12 FS','HD2 FS','A380 FS','ALSI 11 PIN GATE','BM STARMAS'],
   ket:['Awalan','Lanjutan','Tambahan'],
   karyawan:[],
   shiftHours:['08:00','20:00']
@@ -142,7 +142,7 @@ const DEF = {
 const shiftHours = () => cfg.shiftHours || DEF.shiftHours;
 
 /* ---------- State ---------- */
-let cfg = {...DEF}, rows = [], events = [], sisa = {};
+let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [];
 let col = null, cfgDoc = null, admin = false, dbOk = null, note = null;
 const B = {tab:'lap', f1:tday(), f2:tday(), f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
 const P = {period:'day', date:wibDate(), from:wibDate(), to:wibDate(), alloy:'', machine:'', shift:''};  // laporan produksi
@@ -193,25 +193,29 @@ const gtOf = r => (r.out && gasOf(r)) ? gasOf(r) / r.out * 1000 : 0;
    v = -1 di data sisa berarti kembali ke otomatis. */
 function sisaOf(tgl, sh, t) {
   const manualOf = (d, s) => { const m = sisa[d + '|' + s + '|' + t]; return (m != null && m !== '' && +m >= 0) ? +m : null; };
-  if (sh !== '1' && sh !== '2') { const m = manualOf(tgl, sh); return {v:m || 0, awal:0, i:0, o:0, auto:0, manual:m != null}; }
-  const g = {}; let first = null;
+  const empty = {v:0, awal:0, i:0, o:0, auto:0, manual:false, kuras:null};
+  if (sh !== '1' && sh !== '2') { const m = manualOf(tgl, sh); return {...empty, v:m || 0, manual:m != null}; }
+  const g = {}, kg = {}; let first = null;
+  const seen = d => { if (d && (!first || d < first)) first = d; };
   rows.forEach(r => {
     if (!isN(r) || r.tungku !== t || !r.tgl || (r.shift !== '1' && r.shift !== '2')) return;
-    const x = g[r.tgl + '|' + r.shift] || (g[r.tgl + '|' + r.shift] = {i:0, o:0});
-    x.i += inputOf(r); x.o += +r.out || 0;
-    if (!first || r.tgl < first) first = r.tgl;
+    (g[r.tgl + '|' + r.shift] = g[r.tgl + '|' + r.shift] || []).push(r); seen(r.tgl);
   });
-  Object.keys(sisa).forEach(k => { const [d, , tt] = k.split('|'); if (tt === t && +sisa[k] >= 0 && (!first || d < first)) first = d; });
-  if (!first || first > tgl) return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+  // Kuras terakhir di tiap shift: lot yang mulai sebelum kuras tidak dihitung lagi
+  kuras.forEach(k => { if (k.tungku !== t) return; const key = k.tgl + '|' + String(k.shift); if (!kg[key] || +k.ts > +kg[key].ts) kg[key] = k; seen(k.tgl); });
+  Object.keys(sisa).forEach(k => { const [d, , tt] = k.split('|'); if (tt === t && +sisa[k] >= 0) seen(d); });
+  if (!first || first > tgl) return empty;
   let d = first, s = '1', carry = 0;
   for (let n = 0; n < 20000; n++) {
-    const x = g[d + '|' + s] || {i:0, o:0}, auto = Math.max(0, carry + x.i - x.o), m = manualOf(d, s);
-    const v = m != null ? m : auto;
-    if (d === tgl && s === sh) return {v, awal:carry, i:x.i, o:x.o, auto, manual:m != null};
+    const key = d + '|' + s, K = kg[key] || null;
+    const L = (g[key] || []).filter(r => !K || +r.ts > +K.ts);
+    const i = L.reduce((a, r) => a + inputOf(r), 0), o = L.reduce((a, r) => a + (+r.out || 0), 0);
+    const auto = Math.max(0, (K ? 0 : carry) + i - o), m = manualOf(d, s), v = m != null ? m : auto;
+    if (d === tgl && s === sh) return {v, awal:carry, i, o, auto, manual:m != null, kuras:K};
     carry = v;
     if (s === '1') s = '2'; else { const nx = new Date(d + 'T00:00'); nx.setDate(nx.getDate() + 1); d = ymd(nx); s = '1'; }
   }
-  return {v:0, awal:0, i:0, o:0, auto:0, manual:false};
+  return empty;
 }
 const durOf = r => { if (!r.jm || !r.js) return ''; let d = mins(r.js) - mins(r.jm); if (d < 0) d += 1440; return Math.floor(d / 60) + ':' + p2(d % 60); };
 const matTxt = a => { const g = {}; (a || []).forEach(x => g[x[0]] = (g[x[0]] || 0) + (+x[1] || 0)); return Object.keys(g).map(k => k + ' ' + fmt(g[k])).join('; '); };
@@ -338,6 +342,9 @@ function dashboard() {
     '<div class="sum">' + [['Charging selesai', fin.length], ['Input (kg)', fmt(ti)], ['Output (kg)', fmt(to)], ['Recovery', pct(ti ? to / ti : 0)], ['Gas (m³/ton)', tgo ? fmt(tg / tgo * 1000) : '-']].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
     '<div class="card"><h2>Per tungku</h2><div class="tw">' + tb([['Tungku'], ['Charging', 1], ['Input kg', 1], ['Output kg', 1], ['Rec', 1], ['m³/ton', 1]],
       Object.keys(g).sort().map(k => '<tr><td>' + esc(k) + '</td><td class="n">' + g[k].n + '</td><td class="n">' + fmt(g[k].i) + '</td><td class="n">' + fmt(g[k].o) + '</td><td class="n">' + pct(g[k].i ? g[k].o / g[k].i : 0) + '</td><td class="n">' + (g[k].go ? fmt(g[k].gas / g[k].go * 1000) : '-') + '</td></tr>').join('') || '<tr><td colspan="6">Tidak ada data</td></tr>') + '</div></div>' +
+    (() => { const kl = kuras.filter(k => (!B.f1 || k.tgl >= B.f1) && (!B.f2 || k.tgl <= B.f2) && (!B.f3 || k.tungku === B.f3) && (!B.f4 || String(k.shift) === B.f4)).sort((a, b) => b.ts - a.ts);
+      return kl.length ? '<div class="card"><h2>Riwayat kuras tungku</h2><div class="tw">' + tb([['Waktu WIB'], ['Tgl shift'], ['Shift'], ['Tungku'], ['Alasan'], ['Hasil kuras kg', 1], ['Operator']],
+        kl.map(k => '<tr><td>' + wib(k.ts) + '</td><td>' + dmy(k.tgl) + '</td><td>' + esc(k.shift) + '</td><td>' + esc(k.tungku) + '</td><td>' + esc(k.ket) + '</td><td class="n">' + (+k.kg ? fmt(k.kg) : '-') + '</td><td>' + esc(Array.isArray(k.crew) ? k.crew.join(', ') : k.crew) + '</td></tr>').join('')) + '</div></div>' : ''; })() +
     '<div class="card"><h2>Detail</h2><div class="tw">' + tb(DETAIL_HEAD.concat([['']]), l.map(r => detailRow(r, true)).join('') || '<tr><td colspan="19">Tidak ada data</td></tr>') + '</div></div>';
   return h;
 }
@@ -492,6 +499,21 @@ const say = (t, k) => { note = [t, k]; render(); };
 /* =====================================================================
    AKSI
    ===================================================================== */
+
+/* Sekali saja: masukkan daftar bahan standar (termasuk tambahan) ke daftar Produk & Bahan di Data Master yang sudah tersimpan */
+const STD_ITEMS = ['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN','SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover'];
+const LIST_VER = 2;
+function migrateLists() {
+  if (!admin || !cfgDoc || (cfg.listVer || 0) >= LIST_VER) return;
+  const add = (a, b) => [...a, ...b.filter(x => !a.includes(x))];
+  const tambahSet = DEF.tambah;
+  cfg = {...cfg,
+    alloy: add(STD_ITEMS, cfg.alloy || []),
+    material: add(cfg.material || [], STD_ITEMS.filter(x => !tambahSet.includes(x))),
+    tambah: add(cfg.tambah || [], tambahSet),
+    listVer: LIST_VER};
+  saveCfg('Daftar produk & bahan diperbarui.');
+}
 async function saveCfg(okMsg) { try { await cfgDoc.set(cfg); if (okMsg) note = [okMsg, 'ok']; } catch (e) { note = ['Gagal menyimpan: ' + (e.message || e.code), 'er']; } render(); }
 
 async function act(a, v, k) {
@@ -500,7 +522,7 @@ async function act(a, v, k) {
     case 'login': {
       const p = $('lp').value; if (!p) return say('Isi PIN.', 'er');
       let ok = false; try { ok = await Auth.login(p); } catch (e) {}
-      if (ok) { admin = true; render(); } else say('PIN salah atau koneksi gagal.', 'er');
+      if (ok) { admin = true; migrateLists(); render(); } else say('PIN salah atau koneksi gagal.', 'er');
       return;
     }
     case 'logout': Auth.logout(); admin = false; B.tab = 'lap'; return render();
@@ -581,7 +603,7 @@ function printForm() {
     });
     for (let i = count; i < 12; i++) tr += '<tr>' + '<td></td>'.repeat(19) + '</tr>';
     const fin = l.filter(r => r.js), ti = fin.reduce((a, r) => a + inputOf(r), 0), to = fin.reduce((a, r) => a + (+r.out || 0), 0);
-    const sv = cfg.tungku.map(t => [t, sisaOf(d, sh, t)]).filter(([t, s]) => s.v > 0 || s.awal > 0 || s.manual).map(([t, s]) => t + ': awal ' + fmt(s.awal) + ' → akhir ' + fmt(s.v) + ' kg' + (s.manual ? ' (manual)' : '')).join(' · ');
+    const sv = cfg.tungku.map(t => [t, sisaOf(d, sh, t)]).filter(([t, s]) => s.v > 0 || s.awal > 0 || s.manual || s.kuras).map(([t, s]) => t + ': awal ' + fmt(s.awal) + (s.kuras ? ' → dikuras ' + clock(s.kuras.ts).slice(0, 5) + ' (' + esc(s.kuras.ket || '-') + (+s.kuras.kg > 0 ? ', ' + fmt(s.kuras.kg) + ' kg' : '') + ')' : '') + ' → akhir ' + fmt(s.v) + ' kg' + (s.manual ? ' (manual)' : '')).join(' · ');
     return '<table><thead><tr><th>No</th><th>Tungku</th><th>No Lot</th><th>Alloy</th><th>Jenis</th><th>Material</th><th>KG</th><th>Jam Charging (WIB)</th><th>Input</th><th>Output (kg)</th><th>Ingot (PCS)</th><th>Rec</th><th>Mulai</th><th>Selesai</th><th>Gas m³</th><th>m³/ton</th><th>Suhu</th><th>Ket</th><th>Operator</th></tr></thead><tbody>' + tr +
       '<tr class="tt"><td colspan="8">Total</td><td>' + (ti ? fmt(ti) : '') + '</td><td>' + (to ? fmt(to) : '') + '</td><td>' + (fin.some(r => +r.pcs > 0) ? fmt(fin.reduce((a, r) => a + (+r.pcs || 0), 0)) : '') + '</td><td>' + (ti && to ? pct(to / ti) : '') + '</td><td colspan="7"></td></tr>' +
       '<tr class="tt"><td colspan="8">Sisa cairan</td><td colspan="11" style="text-align:left">' + esc(sv) + '</td></tr></tbody></table>' +
@@ -626,11 +648,12 @@ render();
     const db = await claude.use('db'); dbOk = !!db;
     if (db) {
       col = db.collection('charging'); cfgDoc = db.doc('master/config');
-      cfgDoc.onSnapshot(s => { cfg = {...DEF, ...(s.data() || {})}; render(); });
+      cfgDoc.onSnapshot(s => { cfg = {...DEF, ...(s.data() || {})}; migrateLists(); render(); });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
         events = all.filter(r => r.kind === 'furnace_status');
-        rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status').map(dec);
+        kuras = all.filter(r => r.kind === 'kuras');
+        rows = all.filter(r => r.kind !== 'sisa' && r.kind !== 'furnace_status' && r.kind !== 'kuras').map(dec);
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
         if (!['INPUT','SELECT'].includes(document.activeElement?.tagName)) render();
       });
