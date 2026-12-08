@@ -389,6 +389,41 @@ function confirmBox(title, text, okLabel = 'YA, LANJUTKAN', color = '') {
     '<div class="two"><button class="btn line" data-k="no">Batal</button><button class="btn" data-k="ok"' + (color ? ' style="background:' + color + '"' : '') + '>' + esc(okLabel) + '</button></div>',
     (e, done) => { const b = e.target.closest('[data-k]'); if (b) done(b.dataset.k === 'ok'); }).then(v => !!v);
 }
+/* Kecilkan foto sebelum dikirim (supaya cepat & muat di Google Sheets) */
+async function compressImage(file, maxDim, maxChars) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  let scale = Math.min(1, maxDim / Math.max(img.width, img.height)), q = 0.8, url = '';
+  const c = document.createElement('canvas');
+  for (let k = 0; k < 12; k++) {
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    url = c.toDataURL('image/jpeg', q);
+    if (url.length <= maxChars) break;
+    if (q > 0.45) q -= 0.12; else scale *= 0.8;
+  }
+  URL.revokeObjectURL(img.src);
+  return url;
+}
+/* Isian penyebab status + foto bukti (opsional, bisa kamera atau galeri) */
+function statusBox(title) {
+  let foto = '';
+  return sheet('<h3>' + esc(title) + '</h3><textarea placeholder="Tulis penyebabnya"></textarea>' +
+    '<label class="btn sec" style="margin-bottom:10px">📷 Foto bukti (opsional)<input type="file" accept="image/*" hidden></label>' +
+    '<img class="prev" hidden style="width:100%;max-height:220px;object-fit:contain;border-radius:12px;margin-bottom:12px;background:#f4f7f5">' +
+    '<div class="two"><button class="btn sec" data-k="no">Batal</button><button class="btn" data-k="ok">Simpan</button></div>',
+    (e, done, o) => {
+      const inp = o.querySelector('input[type=file]');
+      if (!inp.onchange) inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        const pv = o.querySelector('.prev'); pv.hidden = false;
+        try { foto = await compressImage(f, 1024, 45000); pv.src = foto; } catch (err) { foto = ''; pv.hidden = true; }
+      };
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      if (b.dataset.k === 'no') return done(null);
+      const t = o.querySelector('textarea'); if (!t.value.trim()) { t.style.borderColor = 'var(--bad)'; t.focus(); return; }
+      done({reason: t.value.trim(), foto});
+    });
+}
 function textBox(title) {
   return sheet('<h3>' + esc(title) + '</h3><textarea placeholder="Tulis penyebabnya"></textarea><div class="two"><button class="btn line" data-k="no">Batal</button><button class="btn" data-k="ok">Lanjut</button></div>',
     (e, done, o) => {
@@ -655,13 +690,15 @@ async function act(a, v) {
     const cur = furnaceState(O.tungku).state;
     const v2 = await pickBox('Status ' + O.tungku + ' (sekarang: ' + cur + ')', STATUS.map(s => s[0]).filter(s => s !== cur || !furnaceState(O.tungku).ts));
     if (v2 && col) {
-      let reason = '';
-      if (v2 !== 'RUNNING') { reason = await textBox('Penyebab ' + v2); if (!reason) return render(); }
+      let reason = '', foto = '';
+      if (v2 !== 'RUNNING') { const r = await statusBox('Penyebab ' + v2); if (!r) return render(); reason = r.reason; foto = r.foto; }
       const sh = curShift(), ts = Math.max(Date.now(), events.filter(e => e.tungku === O.tungku).reduce((m, e) => Math.max(m, +e.ts || 0), 0) + 1);
       try {
-        await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set({kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:O.crew || []});
-        events = events.concat({kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts});
-        say('Status ' + v2 + ' tersimpan.', 'ok');
+        const doc = {kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:O.crew || []};
+        if (foto) doc.foto = foto;
+        await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
+        events = events.concat(doc);
+        say('Status ' + v2 + ' tersimpan' + (foto ? ' dengan foto.' : '.'), 'ok');
       } catch (e) { say('Gagal simpan status: ' + e.message, 'er'); }
     }
   }
