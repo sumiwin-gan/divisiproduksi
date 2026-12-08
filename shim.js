@@ -8,13 +8,16 @@
   const snap = () => ({ docs: rows.map(d => ({ id: d.id, data: () => { const { id, ...x } = d; return x; } })) });
   const cfgSnap = () => ({ data: () => cfg });
   const fire = () => { cs.forEach(f => f(snap())); ds.forEach(f => f(cfgSnap())); };
-  let pending = 0, wseq = 0; // penyimpanan yang sedang berjalan & penanda urutan
+  let pending = 0, wseq = 0, last = ''; // penyimpanan yang sedang berjalan & penanda urutan
   async function pull() {
     if (pending > 0) return; // jangan ambil data saat ada simpan berjalan (cegah data lama menimpa)
     const my = wseq;
     try {
       const r = await fetch(API).then(r => r.json());
       if (pending > 0 || my !== wseq) return; // hasil ini basi: ada perubahan sejak diminta
+      const sig = JSON.stringify([r.rows, r.config]);
+      if (sig === last) return;
+      last = sig;
       rows = r.rows || [];
       cfg = r.config && Object.keys(r.config).length ? r.config : undefined;
       fire();
@@ -29,7 +32,7 @@
     let r;
     try { r = await post(Object.assign({ pin }, b)); }
     catch (e) { r = { ok: false, error: 'Koneksi gagal' }; }
-    finally { pending--; wseq++; }
+    finally { pending--; wseq++; last = ''; }
     pull(); // sinkron ulang setelah simpan (berhasil atau gagal)
     if (!r.ok) throw new Error(r.error || 'Gagal menyimpan');
   }
@@ -48,16 +51,27 @@
       onSnapshot: fn => { ds.push(fn); start(); fn(cfgSnap()); return () => {}; }
     })
   };
+  // Login: PIN dicek ke server, lalu disimpan di browser supaya tidak minta ulang
   async function ensureAdmin() {
-    if (!ADMIN_PAGE) return false;
-    for (let i = 0; i < 3; i++) {
-      if (!pin) { pin = prompt('Masukkan PIN admin:') || ''; if (!pin) return false; }
-      try { const r = await post({ action: 'check', pin }); if (r.ok) { try { localStorage.setItem('pin', pin); } catch (e) {} return true; } } catch (e) { return false; }
-      pin = ''; try { localStorage.removeItem('pin'); } catch (e) {}
-      alert('PIN salah.');
-    }
+    if (!ADMIN_PAGE || !pin) return false;
+    try { const r = await post({ action: 'check', pin }); if (r.ok) return true; } catch (e) { return false; }
+    pin = ''; try { localStorage.removeItem('pin'); } catch (e) {}
     return false;
   }
+  window.Auth = {
+    login: async p => {
+      const r = await post({ action: 'check', pin: p });
+      if (!r.ok) return false;
+      pin = p; try { localStorage.setItem('pin', p); } catch (e) {}
+      return true;
+    },
+    logout: () => { pin = ''; try { localStorage.removeItem('pin'); } catch (e) {} },
+    changePin: async (oldPin, newPin) => {
+      const r = await post({ action: 'changepin', pin: oldPin, newPin });
+      if (r.ok) { pin = newPin; try { localStorage.setItem('pin', newPin); } catch (e) {} }
+      return r;
+    }
+  };
   window.claude = {
     use: async n => n === 'user' ? { canEdit: async () => ensureAdmin(), isOwner: async () => false }
       : n === 'db' ? DB
