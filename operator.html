@@ -186,13 +186,12 @@ function num(title,fs,val){return new Promise(res=>{
 /* ---------- OPERATOR ---------- */
 function weighLines(arr,k){return (arr||[]).map((x,i)=>'<div class="wt"><span>'+esc(x[0])+'</span><span><b>'+fmt(x[1])+'</b> kg <button class="s d" data-a="rm" data-v="'+k+':'+i+'">×</button></span></div>').join('')||'<p class="mut">Belum ada.</p>'}
 /* Simpan dokumen: coba format teks-JSON dulu; kalau shim menolak (TypeError, mis. .join pada crew), pakai format array biasa */
-let encMode='json';try{encMode=localStorage.getItem('encmode')||'json'}catch(e){}
 async function put(id,full){
-  if(encMode==='json'){
-    try{await col.doc(id).set(enc(full));return}
-    catch(e){if(e instanceof TypeError){encMode='raw';try{localStorage.setItem('encmode','raw')}catch(_){}}else throw e}
-  }
-  await col.doc(id).set(full);
+  const data=dec(full);
+  if(!Array.isArray(data.crew)) data.crew=[];
+  if(!Array.isArray(data.mat)) data.mat=[];
+  if(!Array.isArray(data.add)) data.add=[];
+  await col.doc(id).set(data);
 }
 const lostWarn=()=>{const a=getAct();return !!(a&&!rows.some(r=>r.id===a.id)&&Date.now()-(a.ts||0)>15000)};
 function enterprisePanel(operator){const day=rows.filter(r=>r.tgl===tday()&&r.js), i=day.reduce((s,r)=>s+inputOf(r),0),o=day.reduce((s,r)=>s+(+r.out||0),0);const active=t=>rows.some(r=>r.tungku===t&&isN(r)&&!r.js);return '<div class="hero"><h2>'+ (operator?'Production Workspace':'Production Overview')+'</h2><p>'+dmy(tday())+' · Ringkasan hari ini · Semua tungku</p></div><div class="sum">'+[['Input hari ini',fmt(i)+' kg'],['Output hari ini',fmt(o)+' kg'],['Recovery',pct(i?o/i:0)],['Charging aktif',cfg.tungku.filter(active).length+' / '+cfg.tungku.length]].map(x=>'<div><b>'+x[1]+'</b><span>'+x[0]+'</span></div>').join('')+'</div><div class="card machine-panel"><h2>Monitoring tungku · berdasarkan catatan charging</h2><div class="machine-grid">'+cfg.tungku.map(t=>'<button class="machine '+(active(t)?'active':'')+'" '+(operator?'data-a="tungku" data-v="'+esc(t)+'"':'data-enterprise-machine="'+esc(t)+'"')+'><b>'+esc(t)+'</b><small>'+(active(t)?'● Charging aktif':'○ Tidak ada charging aktif')+'</small></button>').join('')+'</div></div>'}
