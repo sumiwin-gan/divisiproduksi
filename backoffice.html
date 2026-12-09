@@ -905,7 +905,27 @@ function migrateLists() {
     listVer: LIST_VER};
   saveCfg('Daftar produk & bahan diperbarui.');
 }
-async function saveCfg(okMsg) { try { await cfgDoc.set(cfg); if (okMsg) note = [okMsg, 'ok']; } catch (e) { note = ['Gagal menyimpan: ' + (e.message || e.code), 'er']; } render(); }
+/* Simpan Data Master + pastikan benar-benar masuk server.
+   Semua Data Master tersimpan di satu sel (master!A1, batas 50.000 karakter). Kalau server menolak / belum berubah,
+   layar tidak lagi diam-diam kembali ke data lama: muncul peringatan. */
+const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours'];
+const cfgCore = c => JSON.stringify(CFG_KEYS.map(k => c[k] || null));
+let cfgPending = null;   // {core, until}
+async function saveCfg(okMsg) {
+  const size = JSON.stringify(cfg).length;
+  if (size > 48000) { note = ['Data Master terlalu besar (' + size.toLocaleString('id-ID') + ' karakter, batas 48.000). Hapus foto profil lalu coba lagi.', 'er']; return render(); }
+  cfgPending = {core: cfgCore(cfg), until: Date.now() + 20000};
+  try { await cfgDoc.set(cfg); if (okMsg) note = [okMsg, 'ok']; }
+  catch (e) { cfgPending = null; note = ['Gagal menyimpan: ' + (e.message || e.code), 'er']; }
+  render();
+  setTimeout(() => {
+    if (cfgPending && Date.now() >= cfgPending.until) {
+      cfgPending = null;
+      note = ['Perubahan Data Master BELUM masuk server. Cek: Code.gs versi terbaru sudah di-deploy (New version) & login ulang. Muat ulang halaman untuk melihat data di server.', 'er'];
+      render();
+    }
+  }, 20500);
+}
 
 async function act(a, v, k) {
   if (a !== 'del' && a !== 'delbad') B.sure = null;
@@ -928,7 +948,7 @@ async function act(a, v, k) {
     case 'photo': {
       if (!loggedIn()) return;
       const f = await pickFile(); if (!f) return;
-      try { const url = await compressImage(f, 256, 30000); cfg = {...cfg, rolePhotos:{...(cfg.rolePhotos || {}), [role]:url}}; return saveCfg('Foto profil ' + roleName(role) + ' tersimpan.'); }
+      try { const url = await compressImage(f, 160, 9000); cfg = {...cfg, rolePhotos:{...(cfg.rolePhotos || {}), [role]:url}}; return saveCfg('Foto profil ' + roleName(role) + ' tersimpan.'); }
       catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
     }
     case 'tab': B.tab = v; window.scrollTo(0, 0); return render();
@@ -1101,7 +1121,15 @@ render();
     if (db) {
       col = db.collection('charging'); cfgDoc = db.doc('master/config');
       let cfgSig = '', dataSig = '';
-      cfgDoc.onSnapshot(s => { const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig; cfg = {...DEF, ...d}; cfgLoaded = true; migrateLists(); render(); });
+      cfgDoc.onSnapshot(s => {
+        const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig;
+        const next = {...DEF, ...d};
+        if (cfgPending) {
+          if (cfgCore(next) === cfgPending.core) cfgPending = null;                 // server sudah sama → tersimpan
+          else if (Date.now() < cfgPending.until) { cfgSig = ''; return; }           // data server masih lama: jangan timpa layar dulu
+        }
+        cfg = next; cfgLoaded = true; migrateLists(); render();
+      });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
         const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;  // data sama → tidak perlu gambar ulang
