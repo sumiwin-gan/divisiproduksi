@@ -1021,6 +1021,7 @@ function listEd(k, title) {
     '</div><div class="row"><input id="in-' + k + '" placeholder="Tambah…"><button class="s" data-a="al" data-k="' + k + '">Tambah</button></div></div>';
 }
 function masterPanel() {
+  if (!cfgLoaded) return '<div class="msg er">Memuat Data Master dari server… Data Master baru bisa diubah setelah termuat (supaya data lama tidak tertimpa). Kalau lama, muat ulang halaman.</div>';
   const tk = (on, a, v, k) => '<button class="c' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + esc(v) + '"' + (k !== undefined ? ' data-k="' + esc(k) + '"' : '') + '>' + esc(k ?? v) + '</button>';
   return '<div class="card"><h2>Karyawan & tungku (klik tungku untuk atur)</h2>' +
     (cfg.karyawan.map((k, i) => '<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin:0 0 8px"><b>' + esc(k.nama) + '</b><button class="s d" data-a="dk" data-v="' + i + '">Hapus</button></div><div class="chips">' +
@@ -1220,23 +1221,47 @@ function migrateLists() {
    Semua Data Master tersimpan di satu sel (master!A1, batas 50.000 karakter). Kalau server menolak / belum berubah,
    layar tidak lagi diam-diam kembali ke data lama: muncul peringatan. */
 const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm'];
-const cfgCore = c => JSON.stringify(CFG_KEYS.map(k => c[k] || null));
-let cfgPending = null;   // {core, until}
+const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl'];
+const jc = v => JSON.stringify(v === undefined ? null : v);
+const clone = v => JSON.parse(JSON.stringify(v));
+const iKey = x => (x && typeof x === 'object' ? String(x.nama || '') : String(x)).trim().toUpperCase();
+let cfgBase = null;       // Data Master terakhir dari server (pembanding: bagian mana yang diubah)
+let cfgPending = null;    // {chg, val, base, until}
+/* Apakah perubahan yang dikirim sudah terlihat di data server? (daftar: yang ditambah ada, yang dihapus hilang) */
+function cfgApplied(next, p) {
+  return p.chg.every(k => {
+    if (!LIST_KEYS.includes(k)) return jc(next[k]) === jc(p.val[k]);
+    const srv = new Map((next[k] || []).map(x => [iKey(x), jc(x)])), base = new Set((p.base[k] || []).map(iKey)), val = new Set((p.val[k] || []).map(iKey));
+    return (p.val[k] || []).every(x => srv.get(iKey(x)) === jc(x)) && [...base].every(x => val.has(x) || !srv.has(x));
+  });
+}
+/* Simpan Data Master. Aman untuk banyak PC/tab:
+   hanya bagian yang diubah yang dikirim (+ kondisi sebelum diubah), server menggabungkannya ke data terbaru.
+   Tidak pernah menyimpan kalau Data Master dari server belum termuat (penyebab lama karyawan/produk hilang). */
 async function saveCfg(okMsg) {
-  const size = JSON.stringify(cfg).length;
+  if (!cfgLoaded || !cfgBase) { note = ['Data Master belum termuat dari server, jadi BELUM disimpan (supaya data lama tidak tertimpa). Tunggu sebentar / muat ulang halaman lalu ulangi.', 'er']; return render(); }
+  const keys = [...new Set([...Object.keys(cfg), ...Object.keys(cfgBase)])].filter(k => k[0] !== '_');
+  const chg = keys.filter(k => jc(cfg[k]) !== jc(cfgBase[k]));
+  if (!chg.length) { if (okMsg) note = [okMsg, 'ok']; return render(); }
+  const val = {}, base = {}; chg.forEach(k => { val[k] = clone(cfg[k] === undefined ? null : cfg[k]); if (LIST_KEYS.includes(k)) base[k] = clone(cfgBase[k] || []); });
+  const payload = {...clone(cfgBase), ...val, _chg:chg, _base:base};
+  const size = JSON.stringify(payload).length;
   if (size > 48000) { note = ['Data Master terlalu besar (' + size.toLocaleString('id-ID') + ' karakter, batas 48.000). Hapus foto profil lalu coba lagi.', 'er']; return render(); }
-  cfgPending = {core: cfgCore(cfg), until: Date.now() + 20000};
+  cfgPending = {chg, val, base, until: Date.now() + 20000};
   try {
-    const res = await cfgDoc.set(cfg);
+    const res = await cfgDoc.set(payload);
     if (res && typeof res === 'object' && res.ok === false) throw new Error(res.error || 'ditolak server');   // jawaban server dari Code.gs
+    if (res && typeof res === 'object' && res.config && typeof res.config === 'object') {   // Code.gs baru: kirim balik hasil gabungan
+      cfg = {...DEF, ...res.config}; cfgBase = clone(cfg); cfgPending = null;
+    } else cfgBase = {...cfgBase, ...clone(val)};
     if (okMsg) note = [okMsg, 'ok'];
   }
-  catch (e) { cfgPending = null; note = ['Data Master GAGAL disimpan: ' + (e.message || e.code) + '. Pastikan Code.gs terbaru sudah di-deploy (New version), lalu logout & login lagi.', 'er']; }
+  catch (e) { cfgPending = null; cfg = {...clone(cfgBase)}; note = ['Data Master GAGAL disimpan: ' + (e.message || e.code) + '. Pastikan Code.gs terbaru sudah di-deploy (New version), lalu logout & login lagi.', 'er']; }
   render();
   setTimeout(() => {
     if (cfgPending && Date.now() >= cfgPending.until) {
       cfgPending = null;
-      note = ['Perubahan Data Master BELUM masuk server. Cek: Code.gs versi terbaru sudah di-deploy (New version) & login ulang. Muat ulang halaman untuk melihat data di server.', 'er'];
+      note = ['Perubahan Data Master BELUM terlihat di server. Muat ulang halaman untuk cek; kalau hilang, pastikan Code.gs terbaru sudah di-deploy (New version).', 'er'];
       render();
     }
   }, 20500);
@@ -1498,12 +1523,15 @@ render();
       let cfgSig = '', dataSig = '';
       cfgDoc.onSnapshot(s => {
         const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig;
+        if (d._error) { note = ['Data Master di server rusak: ' + d._error, 'er']; return render(); }
+        // Data kosong = belum termuat / gagal baca. JANGAN dipakai & jangan pernah disimpan balik ke server.
+        if (!['tungku','karyawan','material','alloy'].some(k => Array.isArray(d[k]) && d[k].length)) { if (!cfgLoaded) render(); return; }
         const next = {...DEF, ...d};
         if (cfgPending) {
-          if (cfgCore(next) === cfgPending.core) cfgPending = null;                 // server sudah sama → tersimpan
+          if (cfgApplied(next, cfgPending)) cfgPending = null;                       // server sudah berisi perubahan → tersimpan
           else if (Date.now() < cfgPending.until) { cfgSig = ''; return; }           // data server masih lama: jangan timpa layar dulu
         }
-        cfg = next; cfgLoaded = true; migrateLists(); render();
+        cfg = next; cfgBase = clone(next); cfgLoaded = true; migrateLists(); render();
       });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
