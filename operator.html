@@ -151,6 +151,20 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
 .pick button:active{border-color:var(--pri);background:var(--soft)}
 .sh textarea{width:100%;min-height:90px;border:1.5px solid var(--bd2);border-radius:12px;padding:12px;font:inherit;margin-bottom:12px}
 footer{text-align:center;color:var(--mut);font-size:12px;padding:0 12px 24px}
+/* Tablet bersama */
+.ctx .back{width:auto;min-height:48px;padding:8px 14px;font-size:14px}
+.ctx .gt{flex:1 1 auto;line-height:1.2}.ctx .gt b{display:block;font-size:18px}.ctx .gt small{color:var(--mut);font-size:13px}
+.uchip{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 14px 6px 6px;border:1.5px solid var(--bd2);border-radius:999px;background:#fff;text-align:left;line-height:1.15}
+.uchip small{display:block;font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}.uchip b{font-size:15px}
+.uchip .av{width:34px;height:34px;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px;border-radius:16px;border:1px solid var(--bd);border-top:5px solid var(--sc);background:var(--card);box-shadow:var(--sh);text-align:left;min-height:210px}
+.tile:active{transform:scale(.98)}
+.tile .tn{font-size:18px}
+.tile .tst{display:flex;align-items:center;gap:6px;font-size:15px}
+.tile .tmeta{font-size:13px;color:var(--mut);line-height:1.4}.tile .tmeta b{color:var(--tx)}
+.pill.sm{padding:3px 9px;font-size:11px}
+@media(max-width:520px){.tgrid{grid-template-columns:1fr 1fr;gap:8px}.tile{min-height:180px;padding:10px}.tile .tn{font-size:15px}.ctx .back{padding:8px 10px}}
 @media(max-width:430px){.top{gap:8px;padding-left:10px;padding-right:10px}.top .tt b{font-size:13px}.top .tt small{display:none}.conn{padding:5px 8px}}
 /* Gambar tungku / RGF */
 .fur{display:block;overflow:visible}
@@ -241,7 +255,9 @@ const O = {
   tungku: localStorage.getItem('op:tungku') || '',
   crew: null,
   shiftManual: null,          // null = otomatis dari jam
-  alloy: '', lot: '', ket: ''
+  alloy: '', lot: '', ket: '',
+  view: 'grid',               // 'grid' = semua tungku (tablet bersama) · 'tungku' = input satu tungku
+  user: ''                    // operator yang sedang memegang tablet (dipilih dari nama)
 };
 
 /* ---------- Shift (2 shift, jam dari Backoffice > Pengaturan Shift) ----------
@@ -433,17 +449,17 @@ function setLocal(t, v) {
    jadi HP otomatis memakai versi server (hasil edit tidak tertimpa). */
 const rvOf = r => +(r && r.dr && r.dr.rv) || 0;
 const freshest = (a, b) => !a ? b : !b ? a : (rvOf(b) > rvOf(a) ? b : a);
-function getAct() {
-  const srv = rows.filter(r => isN(r) && !r.js && r.tungku === O.tungku).sort((a, b) => b.ts - a.ts)[0];
-  const loc = getLocal(O.tungku);
-  if (loc && cfg.resetAt && +loc.ts < +cfg.resetAt) { setLocal(O.tungku, null); return srv; } // data sudah di-reset dari GS
-  if (loc && deletedIds.has(loc.id)) { setLocal(O.tungku, null); return srv; }                // lot dihapus dari Backoffice
+function getAct(t = O.tungku) {
+  const srv = rows.filter(r => isN(r) && !r.js && r.tungku === t).sort((a, b) => b.ts - a.ts)[0];
+  const loc = getLocal(t);
+  if (loc && cfg.resetAt && +loc.ts < +cfg.resetAt) { setLocal(t, null); return srv; } // data sudah di-reset dari GS
+  if (loc && deletedIds.has(loc.id)) { setLocal(t, null); return srv; }                // lot dihapus dari Backoffice
   if (loc && !loc.js) {
     const s = rows.find(r => r.id === loc.id);
-    if (s && s.js) { setLocal(O.tungku, null); return srv; }   // sudah selesai di server
+    if (s && s.js) { setLocal(t, null); return srv; }   // sudah selesai di server
     const f = freshest(loc, s);
-    if (f !== loc) setLocal(O.tungku, f);                      // versi server lebih baru (diedit Backoffice)
-    return f.tungku === O.tungku ? f : srv;
+    if (f !== loc) setLocal(t, f);                      // versi server lebih baru (diedit Backoffice)
+    return f.tungku === t ? f : srv;
   }
   return srv;
 }
@@ -463,7 +479,7 @@ async function put(id, full) {
    Setiap perubahan lot dicatat di dalam lot itu sendiri: dr.log = [[waktu, oleh, aksi, detail, perangkat], ...]
    "Oleh" = nama yang dipilih di "Tim bertugas"; "perangkat" = kode HP ini. */
 const DEV = (() => { try { let d = localStorage.getItem('swmDev'); if (!d) { d = 'HP-' + Math.random().toString(36).slice(2, 6).toUpperCase(); localStorage.setItem('swmDev', d); } return d; } catch (e) { return 'HP-?'; } })();
-const who = () => (O.crew && O.crew.length ? O.crew.join(', ') : '(tanpa nama)');
+const who = () => O.user || (O.crew && O.crew.length ? O.crew.join(', ') : '(tanpa nama)');
 const logEntry = (aksi, detail) => [Date.now(), who(), aksi, detail, DEV];
 
 async function upd(id, patch, okMsg, log) {
@@ -613,6 +629,7 @@ const STEPS = ['CHARGING','MELTING','DROSSING','TEST SPEC','CASTING'];
 
 function render() {
   if (!O.tungku || !cfg.tungku.includes(O.tungku)) { O.tungku = cfg.tungku[0] || ''; O.crew = null; }
+  if (O.view === 'grid' || !O.user) return renderGrid();
   if (!O.crew) O.crew = getCrew(O.tungku);
   const sh = curShift(), act = getAct();
 
@@ -627,7 +644,7 @@ function render() {
     const fs0 = furnaceState(t).state, mark = r ? '🟢 ' + stageOf(r) : fs0 === 'TROUBLE' ? '🟡 TROUBLE' : fs0 === 'PLANNED' ? '🔵 PLANNED' : '⚪ kosong';
     return '<option value="' + esc(t) + '"' + (t === O.tungku ? ' selected' : '') + '>' + esc(t) + ' · ' + mark + '</option>';
   }).join('');
-  const ctxHtml = '<div class="sel"><select id="selTungku" aria-label="Tungku">' + opts + '</select></div>' +
+  const ctxHtml = '<button class="btn sec back" data-a="grid">‹ Semua tungku</button><div class="sel"><select id="selTungku" aria-label="Tungku">' + opts + '</select></div>' + userChip() +
     '<div class="meta"><div>Tanggal<b>' + dmy(sh.tgl) + '</b></div><div>Shift<b>' + sh.shift + '</b></div></div>';
   if ($('ctx').innerHTML !== ctxHtml && document.activeElement?.id !== 'selTungku') $('ctx').innerHTML = ctxHtml;
 
@@ -638,10 +655,11 @@ function render() {
   let main = '', side = '';
 
   /* --- Crew --- */
-  const em = cfg.karyawan.filter(k => (k.tungku || []).includes(O.tungku));
+  const emT = cfg.karyawan.filter(k => (k.tungku || []).includes(O.tungku));
+  const em = emT.length ? emT : cfg.karyawan;   // belum diatur per tungku → tampilkan semua karyawan
   side += '<div class="card o1">' + cardHead('user', 'Tim bertugas', O.crew.length ? O.crew.length + ' orang dipilih' : 'Ketuk nama untuk memilih') + '<div class="cb">' +
     (em.length ? '<div class="chips">' + em.map(k => '<button class="chip' + (O.crew.includes(k.nama) ? ' on' : '') + '" data-a="crew" data-v="' + esc(k.nama) + '"><span class="av">' + esc(initials(k.nama)) + '</span>' + esc(k.nama) + '</button>').join('') + '</div>'
-               : '<p class="mut" style="margin:0">Belum ada karyawan untuk tungku ini. Minta admin mengisi di Backoffice → Data Master.</p>') + '</div></div>';
+               : '<p class="mut" style="margin:0">Daftar karyawan masih kosong. Minta admin mengisi di Backoffice → Data Master → Karyawan.</p>') + (em.length && !emT.length ? '<p class="mut" style="margin:10px 0 0">Belum ada karyawan yang ditugaskan ke ' + esc(O.tungku) + ', jadi semua karyawan ditampilkan.</p>' : '') + '</div></div>';
 
   if (!act) {
     /* --- Charging baru --- */
@@ -669,7 +687,7 @@ function render() {
     main += '<div class="card o3">' + cardHead('box', 'Bahan masuk', nW + ' kali timbang', '<button class="btn ghost" data-a="dr">' + (drOk ? ic('check') : '') + 'Dross / abu</button>') + '<div class="cb">' +
       '<div class="kpi"><div class="main"><span>Total input</span><b>' + fmt(inputOf(act)) + '</b> kg</div><div><span>Material</span><b>' + fmt(wsum(act.mat)) + '</b> kg</div><div><span>Tambahan</span><b>' + fmt(wsum(act.add)) + '</b> kg</div></div>' +
       '<div class="row2"><button class="btn" data-a="mat">' + ic('plus') + 'Material</button><button class="btn sec" data-a="tmb">' + ic('plus') + 'Tambahan</button></div>' +
-      weighList(act) + '<p class="mut" style="margin:10px 0 0">Flux tidak dihitung ke total input.</p></div></div>';
+      weighList(act) + '<p class="mut" style="margin:10px 0 0">Flux tidak dihitung ke total input.' + (+d.dross ? ' · Dross ' + fmt(d.dross) + ' kg' + (+d.lel ? ' → lelehan MRM ' + fmt(d.lel) + ' kg (rec dross ' + pct(d.lel / d.dross) + ')' : '') : '') + '</p></div></div>';
 
     /* --- Finish --- */
     if (st === 'CASTING') {
@@ -708,6 +726,42 @@ function render() {
   $('app').innerHTML = h;
 }
 
+/* ---------- Tablet bersama: layar semua tungku + pilih nama ---------- */
+const userChip = () => '<button class="uchip" data-a="user">' + (O.user ? '<span class="av">' + esc(initials(O.user)) + '</span><span><small>Operator</small><b>' + esc(O.user) + '</b></span>' : '<span class="av">?</span><span><small>Operator</small><b>Pilih nama</b></span>') + '</button>';
+function renderGrid() {
+  const sh = curShift();
+  $('shiftbtn').textContent = 'Shift ' + sh.shift + (O.shiftManual ? ' ✎' : '');
+  $('dbdot').className = 'dot' + (dbOk ? ' ok' : dbOk === false ? ' bad' : '');
+  $('dbtxt').textContent = dbOk === null ? 'Memuat' : dbOk ? 'Online' : 'Offline';
+  $('dg').textContent = 'Perangkat ' + DEV + ' · Database: ' + (dbOk === null ? 'memuat…' : dbOk ? 'tersambung' : 'TIDAK tersambung');
+  const ctxHtml = '<div class="gt"><b>Pilih tungku</b><small>Ketuk tungku untuk input · ' + dmy(sh.tgl) + ' · Shift ' + sh.shift + '</small></div>' + userChip();
+  if ($('ctx').innerHTML !== ctxHtml) $('ctx').innerHTML = ctxHtml;
+  let h = '';
+  if (dbOk === false) h += '<div class="msg er">' + ic('alert') + 'Database tidak tersambung. Cek koneksi internet.</div>';
+  h += '<div class="tgrid">' + cfg.tungku.map(t => {
+    const r = getAct(t), fs = furnaceState(t), sc = (STATUS.find(x => x[0] === fs.state) || [, '#64748b'])[1];
+    const st = r ? stageOf(r) : '', last = r ? procLog(r).slice(-1)[0] : null, since = r ? (st !== 'CHARGING' && last ? +last[1] : (r.ts || 0)) : 0;
+    return '<button class="tile" data-a="open" data-v="' + esc(t) + '" style="--sc:' + sc + '">' +
+      '<span class="tf" style="color:' + sc + '">' + furnaceSvg(t, fs.state, 78, st) + '</span>' +
+      '<b class="tn">' + esc(t) + '</b>' +
+      '<span class="pill sm" style="background:' + sc + '">' + esc(fs.state) + '</span>' +
+      (r ? '<span class="tst"><span class="pill sm" style="background:' + (STAGE_COLOR[st] || '#475569') + '">' + esc(st) + '</span> <b data-since="' + since + '">' + (since ? hms(Date.now() - since) : '') + '</b></span>' +
+           '<span class="tmeta">' + (r.lot ? 'Lot ' + esc(r.lot) : 'Lot menunggu QC') + ' · ' + esc(r.alloy) + '<br>Input <b>' + fmt(inputOf(r)) + ' kg</b>' + ((r.crew || []).length ? ' · ' + esc(r.crew.join(', ')) : '') + '</span>'
+         : '<span class="tmeta">Tidak ada charging<br><b>Ketuk untuk mulai</b></span>') +
+      '</button>';
+  }).join('') + '</div>';
+  h += '<p class="mut" style="text-align:center;margin-top:16px">Tablet kembali ke layar ini & nama operator dilepas otomatis setelah ' + LOCK_MIN + ' menit tidak dipakai.</p>';
+  if (toast) h += '<div class="toast ' + toast[1] + '">' + ic(toast[1] === 'ok' ? 'check' : 'alert') + esc(toast[0]) + '</div>';
+  $('app').innerHTML = h;
+}
+async function pickUser(t) {
+  const names = cfg.karyawan.map(k => k.nama);
+  if (!names.length) { say('Daftar karyawan kosong. Minta admin mengisi di Backoffice → Data Master.', 'er'); return ''; }
+  const mine = cfg.karyawan.filter(k => (k.tungku || []).includes(t)).map(k => k.nama);
+  const list = [...mine, ...names.filter(n => !mine.includes(n))];
+  return (await pickBox('Siapa yang input?' + (t ? ' · ' + t : ''), list)) || '';
+}
+
 function weighList(act) {
   const tm = ts => { if (!+ts) return ''; const x = new Date(+ts); return p2(x.getHours()) + ':' + p2(x.getMinutes()); };
   const rowsW = [...(act.mat || []).map((x, i) => ({x, i, k:'m'})), ...(act.add || []).map((x, i) => ({x, i, k:'a'}))].sort((p, q) => (+q.x[2] || 0) - (+p.x[2] || 0));
@@ -722,6 +776,16 @@ async function act(a, v) {
   if (busy) return;
   const x = getAct();
 
+  if (a === 'grid') { O.view = 'grid'; return render(); }
+  if (a === 'user') { const u = await pickUser(O.view === 'tungku' ? O.tungku : ''); if (u) { O.user = u; say('Operator: ' + u, 'ok'); } return render(); }
+  if (a === 'open') {
+    if (!O.user) { const u = await pickUser(v); if (!u) return render(); O.user = u; }
+    O.tungku = v; O.crew = null; O.view = 'tungku';
+    try { localStorage.setItem('op:tungku', v); } catch (_) {}
+    O.crew = getCrew(v);
+    if (!getAct(v) && !O.crew.includes(O.user)) { O.crew = [O.user]; setCrew(); }   // tim default = operator yang memegang tablet
+    window.scrollTo(0, 0); return render();
+  }
   if (a === 'shift') {
     const auto = autoShift().shift;
     const r = await pickBox('Pilih shift (otomatis sekarang: Shift ' + auto + ')', ['Otomatis', 'Shift 1', 'Shift 2']);
@@ -835,7 +899,7 @@ async function act(a, v) {
       if (v2 !== 'RUNNING') { const r = await statusBox('Penyebab ' + v2); if (!r) return render(); reason = r.reason; foto = r.foto; }
       const sh = curShift(), ts = Math.max(Date.now(), events.filter(e => e.tungku === O.tungku).reduce((m, e) => Math.max(m, +e.ts || 0), 0) + 1);
       try {
-        const doc = {kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:(O.crew || []).concat(DEV)};
+        const doc = {kind:'furnace_status', tungku:O.tungku, jenis:v2, ket:reason, ts, tgl:sh.tgl, shift:sh.shift, crew:[who(), DEV]};
         if (foto) doc.foto = foto;
         await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
         events = events.concat(doc);
@@ -855,7 +919,7 @@ async function act(a, v) {
     if (!(await confirmBox('Kuras ' + O.tungku + ' sekarang?', extra + 'Sisa cairan akan kembali 0 mulai sekarang.', 'YA, KURAS', '#a16207'))) return render();
     const sh = curShift(), ts = Date.now();
     try {
-      const doc = {kind:'kuras', tungku:O.tungku, tgl:sh.tgl, shift:sh.shift, kg:r[0], ket, ts, crew:(O.crew || []).concat(DEV)};
+      const doc = {kind:'kuras', tungku:O.tungku, tgl:sh.tgl, shift:sh.shift, kg:r[0], ket, ts, crew:[who(), DEV]};
       await col.doc('kuras-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
       kuras = kuras.concat(doc);
       say('Kuras tercatat jam ' + tnow() + '. Sisa cairan kembali 0.', 'ok');
@@ -886,6 +950,19 @@ document.addEventListener('change', e => {
 setInterval(() => document.querySelectorAll('[data-since]').forEach(el => { const s = +el.dataset.since; if (s) el.textContent = hms(Date.now() - s); }), 1000);
 // Gambar ulang berkala (ganti shift otomatis, peringatan sinkron) — tidak saat ada lembar terbuka / dropdown dipakai
 setInterval(() => { if (!document.querySelector('.ov') && document.activeElement?.tagName !== 'SELECT') render(); }, 15000);
+
+/* ---------- Kunci otomatis (tablet bersama) ---------- */
+const LOCK_MIN = 2;
+let lastTouch = Date.now();
+['pointerdown','keydown','touchstart'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, {passive:true}));
+setInterval(() => {
+  if (busy || (O.view === 'grid' && !O.user)) return;
+  if (Date.now() - lastTouch < LOCK_MIN * 60000) return;
+  document.querySelectorAll('.ov').forEach(o => o.remove());
+  O.view = 'grid'; O.user = ''; O.alloy = ''; O.ket = '';
+  say('Tablet dikunci otomatis. Pilih tungku & nama lagi untuk input.', 'ok');
+  render();
+}, 5000);
 
 /* ---------- Koneksi database ---------- */
 render();
