@@ -491,7 +491,8 @@ async function upd(id, patch, okMsg, log) {
   try {
     await put(id, full);
     rows = rows.filter(r => r.id !== id).concat({id, ...full});
-    setLocal(full.tungku, full.js ? null : {id, ...full});
+    if (!full.js) setLocal(full.tungku, {id, ...full});
+    else if ((getLocal(full.tungku) || {}).id === id) setLocal(full.tungku, null);
     if (okMsg) say(okMsg, 'ok');
     return true;
   } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); return false; }
@@ -717,8 +718,12 @@ function render() {
   /* --- Riwayat shift --- */
   const hist = rows.filter(r => isN(r) && r.js && r.tgl === sh.tgl && r.shift === sh.shift && r.tungku === O.tungku).sort((a, b) => b.ts - a.ts);
   const ti = hist.reduce((a, r) => a + inputOf(r), 0), to = hist.reduce((a, r) => a + (+r.out || 0), 0);
+  const drBtn = r => '<button class="btn ghost" style="padding:4px 10px;min-height:34px" data-a="dr" data-v="' + esc(r.id) + '">' + (+(r.dr || {}).dross ? '✓ Dross ' + fmt(r.dr.dross) : '+ Dross') + '</button>';
+  const pend = rows.filter(r => isN(r) && r.js && r.tungku === O.tungku && !+(r.dr || {}).dross && Date.now() - (r.ts || 0) < 3 * 86400000 && !(r.tgl === sh.tgl && r.shift === sh.shift)).sort((a, b) => b.ts - a.ts);
   side += '<div class="card o7">' + cardHead('list', 'Selesai shift ini', hist.length ? hist.length + ' lot · rec ' + pct(ti ? to / ti : 0) : 'Belum ada lot selesai') + '<div class="cb">' +
-    (hist.map(r => '<div class="hist"><div><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b><br>' + esc(r.jm) + '–' + esc(r.js) + ' · in ' + fmt(inputOf(r)) + ' / out ' + fmt(r.out) + ' kg</div><div class="rec">' + pct(recOf(r)) + '</div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
+    (hist.map(r => '<div class="hist"><div><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b><br>' + esc(r.jm) + '–' + esc(r.js) + ' · in ' + fmt(inputOf(r)) + ' / out ' + fmt(r.out) + ' kg' +
+      (+(r.dr || {}).dross ? '<br>Dross ' + fmt(r.dr.dross) + ' kg' + (+r.dr.lel ? ' · MRM ' + fmt(r.dr.lel) + ' kg<br>Rec dross <b>' + pct(r.dr.lel / r.dr.dross) + '</b> · Rec total <b>' + pct(((+r.out || 0) + (+r.dr.lel)) / inputOf(r)) + '</b>' : '') : '') + '</div><div style="text-align:right"><div class="rec">' + pct(recOf(r)) + '</div>' + drBtn(r) + '</div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
+    (pend.length ? '<div class="calc" style="margin-top:12px"><b>Belum isi dross</b> (3 hari terakhir)' + pend.map(r => '<div class="hist"><div>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '<br>' + dmy(r.tgl) + ' shift ' + esc(r.shift) + '</div>' + drBtn(r) + '</div>').join('') + '</div>' : '') +
     '</div></div>';
 
   h += '<div class="layout"><div class="col">' + main + '</div><div class="col">' + side + '</div></div>';
@@ -855,15 +860,17 @@ async function act(a, v) {
       await upd(x.id, {[key]: (x[key] || []).filter((_, j) => j !== +i)}, 'Baris dihapus.', ['HAPUS BARIS', it[0] + ' ' + fmt(it[1]) + ' kg (' + (key === 'mat' ? 'material' : 'tambahan') + ')']);
   }
 
-  else if (a === 'dr' && x) {
-    const d = x.dr || {};
-    const r = await numpad('Catatan dross / abu (kg)', [
+  else if (a === 'dr' && (x || v)) {
+    const tgt = v ? rows.find(r => r.id === v) : x;
+    if (!tgt) return render();
+    const d = tgt.dr || {};
+    const r = await numpad('Catatan dross / abu (kg)' + (tgt.js ? ' · Lot ' + (tgt.lot || '-') + ' (sudah selesai)' : ''), [
       {l:'Dross (sebelum MRM)', v:d.dross}, {l:'Lelehan dross (MRM)', v:d.lel}, {l:'Sludge layer', v:d.slud},
       {l:'Remahan', v:d.rem}, {l:'Abu', v:d.abu}, {l:'FE', v:d.fe}]);
     if (r) {
       const L = [['dross','Dross'],['lel','Lelehan'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']];
       const diff = L.map(([k2, n], j) => (+d[k2] || 0) !== r[j] ? n + ' ' + fmt(d[k2]) + '→' + fmt(r[j]) : '').filter(Boolean).join(', ') || 'tidak ada perubahan';
-      await upd(x.id, {dr: {...d, dross:r[0], lel:r[1], slud:r[2], rem:r[3], abu:r[4], fe:r[5]}}, 'Catatan dross tersimpan.', ['DROSS', diff]);
+      await upd(tgt.id, {dr: {...d, dross:r[0], lel:r[1], slud:r[2], rem:r[3], abu:r[4], fe:r[5]}}, 'Catatan dross' + (tgt.js ? ' Lot ' + (tgt.lot || '-') : '') + ' tersimpan.', ['DROSS', diff + (tgt.js ? ' (setelah finish)' : '')]);
     }
   }
 
