@@ -148,6 +148,8 @@ main{max-width:1180px;margin:0 auto;padding:16px 14px 40px}
 .two{display:grid;grid-template-columns:1fr 2fr;gap:8px}
 .pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
 .pick button{min-height:56px;padding:8px;border:1.5px solid var(--bd);border-radius:12px;background:#fff;font-weight:700;font-size:14px}
+.pick button small.stk{display:block;font-weight:600;font-size:11.5px;color:#15803d;margin-top:3px}
+.pick button small.stk.neg{color:#dc2626}
 .pick button:active{border-color:var(--pri);background:var(--soft)}
 .sh textarea{width:100%;min-height:90px;border:1.5px solid var(--bd2);border-radius:12px;padding:12px;font:inherit;margin-bottom:12px}
 footer{text-align:center;color:var(--mut);font-size:12px;padding:0 12px 24px}
@@ -164,6 +166,9 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:0 12px 24px}
 .tile .tst{display:flex;align-items:center;gap:6px;font-size:15px}
 .tile .tmeta{font-size:13px;color:var(--mut);line-height:1.4}.tile .tmeta b{color:var(--tx)}
 .pill.sm{padding:3px 9px;font-size:11px}
+.qg{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:6px 0 12px}
+.qg label{display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:700;color:var(--mut)}
+.qg input{min-height:44px;border:1.5px solid var(--bd2);border-radius:10px;padding:6px 8px;font-size:16px;width:100%}
 @media(max-width:520px){.tgrid{grid-template-columns:1fr 1fr;gap:8px}.tile{min-height:180px;padding:10px}.tile .tn{font-size:15px}.ctx .back{padding:8px 10px}}
 @media(max-width:430px){.top{gap:8px;padding-left:10px;padding-right:10px}.top .tt b{font-size:13px}.top .tt small{display:none}.conn{padding:5px 8px}}
 /* Gambar tungku / RGF */
@@ -245,11 +250,14 @@ const DEF = {
   alloy:['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN','SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover','A356 Si-7','A356 D SWM','A356 D','A356 (CHN)','A356 KONTAM','A356 BATAVIA','A356 CMWI','AC2B (CHN)','AC2B FIM C5','AC2B FIM C','AC4B (MCH)','AC4B GDC','ADC12 (CHN)','ADC12 FS','HD2 FS','A380 FS','ALSI 11 PIN GATE','BM STARMAS'],
   ket:['Awalan','Lanjutan','Tambahan'],
   karyawan:[],
-  shiftHours:['08:00','20:00']
+  shiftHours:['08:00','20:00'],
+  qcEl:['Si','Fe','Cu','Mn','Mg','Zn','Ni','Ti','Pb','Sn'],
+  qcForm:false,               // form hasil QC (nama QC + komposisi). Nyalakan di Backoffice → Data Master
+  waNumber:''
 };
 
 /* ---------- State ---------- */
-let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [], deletedIds = new Set();
+let cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [], plans = [], deletedIds = new Set();
 let col = null, dbOk = null, busy = false, toast = null;
 const O = {
   tungku: localStorage.getItem('op:tungku') || '',
@@ -309,10 +317,27 @@ function dec(r) {
 
 /* ---------- Perhitungan (sama dengan rumus Excel) ---------- */
 const isN = r => !!(r.mat || r.v === 2);
+/* Stok bahan (diinput di Backoffice → Stok Bahan): opname terakhir + masuk − pemakaian */
+let stoks = [];
+const stDr = d => (d.dr && typeof d.dr === 'object') ? d.dr : {};
+function stokOf(name) {
+  const docs = stoks.filter(d => stDr(d).bahan === name);
+  if (!docs.length) return null;
+  const opn = docs.filter(d => d.jenis === 'OPNAME').sort((a, b) => b.ts - a.ts)[0], bts = opn ? +opn.ts : 0;
+  let saldo = (opn ? +opn.kg || 0 : 0) + docs.filter(d => d.jenis === 'MASUK' && +d.ts > bts).reduce((a, d) => a + (+d.kg || 0), 0);
+  rows.filter(isN).forEach(r => ['mat','add'].forEach(k => (r[k] || []).forEach(e => { if (e && e[0] === name && (+e[2] || +r.ts || 0) > bts) saldo -= +e[1] || 0; })));
+  return saldo;
+}
+const stokSub = list => list.map(n => { const v = stokOf(n); return v === null ? null : ['Stok ' + fmt(v) + ' kg', v <= 0]; });
 const wsum = a => (a || []).reduce((s, x) => s + (+x[1] || 0), 0);
 // Input = material + tambahan, KECUALI flux
 const inputOf = r => isN(r) ? wsum(r.mat) + wsum((r.add || []).filter(x => !/^FLUX/i.test(x[0]))) : (+r.kg || 0);
-const recOf = r => { const i = inputOf(r); return i && r.out ? r.out / i : 0; };
+/* Sisa cairan per lot: sw = sisa awal (terbawa dari lot sebelumnya di tungku yang sama), sa = sisa akhir (tertinggal saat FINISH).
+   Recovery = Output ÷ (Input + sisa awal − sisa akhir), supaya tidak ada lot yang "untung" >100% karena cairan lot sebelumnya. */
+const swOf = r => +(r && r.dr && r.dr.sw) || 0;
+const saOf = r => +(r && r.dr && r.dr.sa) || 0;
+const netInOf = r => inputOf(r) + swOf(r) - saOf(r);
+const recOf = r => { const i = netInOf(r); return i > 0 && r.out ? r.out / i : 0; };
 const gasOf = r => (r.g1 > r.g0) ? r.g1 - r.g0 : 0;
 
 /* Sisa cairan per tungku per shift (berantai antar shift):
@@ -475,6 +500,35 @@ async function put(id, full) {
   ['crew','mat','add'].forEach(k => { if (!Array.isArray(data[k])) data[k] = []; });
   await col.doc(id).set(data);
 }
+function prevSisa(t) {
+  const last = rows.filter(r => isN(r) && r.js && r.tungku === t).sort((a, b) => b.ts - a.ts)[0];
+  if (!last || !saOf(last)) return 0;
+  const endTs = (procLog(last).slice(-1)[0] || [])[2] || last.ts;
+  if (kuras.some(k => k.tungku === t && +k.ts > +endTs)) return 0;   // sudah dikuras setelah lot itu selesai
+  return saOf(last);
+}
+const planOf = (tgl, sh, t) => plans.filter(p => p.tgl === tgl && String(p.shift) === String(sh) && p.tungku === t).sort((a, b) => b.ts - a.ts)[0];
+const planDr = p => { try { return typeof p.dr === 'string' ? JSON.parse(p.dr) : (p.dr || {}); } catch (e) { return {}; } };
+
+/* ---------- WhatsApp: pesan disiapkan, pengguna yang menekan kirim ---------- */
+function waOpen(text) {
+  const num = String(cfg.waNumber || '').replace(/\D/g, '').replace(/^0/, '62');
+  const a = document.createElement('a'); a.href = 'https://wa.me/' + num + '?text=' + encodeURIComponent(text); a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+const qcTxt = q => q && q.el ? Object.entries(q.el).filter(([, v]) => v !== '' && v != null).map(([k, v]) => k + ' ' + v).join(' · ') : '';
+function waLot(r) {
+  const d = r.dr || {}, q = d.qc;
+  return '*[SWM] ' + (r.js ? 'Lot ' + (r.lot || '-') + ' SELESAI' : 'Progres ' + stageOf(r)) + ' – ' + r.tungku + '*\n' +
+    'Produk: ' + r.alloy + (r.lot ? ' · Lot ' + r.lot : '') + '\n' +
+    'Tgl: ' + dmy(r.tgl) + ' shift ' + r.shift + ' · mulai ' + r.jm + (r.js ? ' · selesai ' + r.js : '') + '\n' +
+    'Input: ' + fmt(inputOf(r)) + ' kg' + (swOf(r) ? ' (+sisa awal ' + fmt(swOf(r)) + ')' : '') + (saOf(r) ? ' (−sisa akhir ' + fmt(saOf(r)) + ')' : '') + '\n' +
+    (r.js ? 'Output: ' + fmt(r.out) + ' kg · ' + (r.pcs || 0) + ' pcs\n*Recovery: ' + pct(recOf(r)) + '*\n' : '') +
+    (+d.dross ? 'Dross: ' + fmt(d.dross) + ' kg' + (+d.lel ? ' · MRM ' + fmt(d.lel) + ' kg (rec ' + pct(d.lel / d.dross) + ')' : '') + '\n' : '') +
+    (q ? 'QC: ' + q.res + ' oleh ' + q.by + (qcTxt(q) ? '\n' + qcTxt(q) : '') + '\n' : '') +
+    'Operator: ' + ((r.crew || []).join(', ') || who());
+}
+
 /* ---------- Riwayat transaksi (siapa input apa) ----------
    Setiap perubahan lot dicatat di dalam lot itu sendiri: dr.log = [[waktu, oleh, aksi, detail, perangkat], ...]
    "Oleh" = nama yang dipilih di "Tim bertugas"; "perangkat" = kode HP ini. */
@@ -556,6 +610,26 @@ function statusBox(title) {
       done({reason: t.value.trim(), foto});
     });
 }
+/* Form hasil QC: nama QC + komposisi (%) + alasan (wajib untuk NG) */
+function qcBox(res, x) {
+  const els = cfg.qcEl && cfg.qcEl.length ? cfg.qcEl : DEF.qcEl, last = (() => { try { return localStorage.getItem('qcName') || ''; } catch (e) { return ''; } })();
+  const prev = (x.dr && x.dr.qcHist || []).slice(-1)[0];
+  return sheet('<h3>' + (res === 'OK' ? '✅ SPEC OK' : '❌ SPEC NG') + ' · hasil QC</h3>' +
+    '<label class="mut">Nama QC</label><input class="qi" id="qc-by" value="' + esc(last) + '" placeholder="Nama petugas QC" style="width:100%;min-height:48px;border:1.5px solid var(--bd2);border-radius:12px;padding:10px;margin:4px 0 12px;font-size:16px">' +
+    '<label class="mut">Komposisi (%) — isi yang diuji saja</label><div class="qg">' + els.map(e => '<label><span>' + esc(e) + '</span><input type="number" step="any" inputmode="decimal" data-el="' + esc(e) + '" value="' + esc(prev && prev.el && prev.el[e] != null ? prev.el[e] : '') + '"></label>').join('') + '</div>' +
+    (res === 'NG' ? '<label class="mut">Alasan NG (wajib)</label><textarea id="qc-why" placeholder="mis. Si rendah, Fe tinggi"></textarea>' : '') +
+    '<div class="two"><button class="btn sec" data-k="no">Batal</button><button class="btn" data-k="ok"' + (res === 'NG' ? ' style="background:#2563eb"' : '') + '>Simpan' + (res === 'OK' ? ' & isi No Lot' : '') + '</button></div>',
+    (e, done, o) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      if (b.dataset.k === 'no') return done(null);
+      const by = o.querySelector('#qc-by').value.trim(), why = (o.querySelector('#qc-why') || {}).value;
+      if (!by) { o.querySelector('#qc-by').style.borderColor = 'var(--bad)'; return o.querySelector('#qc-by').focus(); }
+      if (res === 'NG' && !String(why || '').trim()) { o.querySelector('#qc-why').style.borderColor = 'var(--bad)'; return o.querySelector('#qc-why').focus(); }
+      const el = {}; o.querySelectorAll('[data-el]').forEach(i => { if (i.value !== '') el[i.dataset.el] = +i.value; });
+      try { localStorage.setItem('qcName', by); } catch (_) {}
+      done({res, by, el, reason: res === 'NG' ? why.trim() : '', ts: Date.now()});
+    });
+}
 function textBox(title) {
   return sheet('<h3>' + esc(title) + '</h3><textarea placeholder="Tulis penyebabnya"></textarea><div class="two"><button class="btn line" data-k="no">Batal</button><button class="btn" data-k="ok">Lanjut</button></div>',
     (e, done, o) => {
@@ -565,8 +639,8 @@ function textBox(title) {
       done(t.value.trim());
     });
 }
-function pickBox(title, items) {
-  return sheet('<h3>' + esc(title) + '</h3><div class="pick">' + items.map((x, i) => '<button data-i="' + i + '">' + esc(x) + '</button>').join('') +
+function pickBox(title, items, subs) {
+  return sheet('<h3>' + esc(title) + '</h3><div class="pick">' + items.map((x, i) => '<button data-i="' + i + '">' + esc(x) + (subs && subs[i] ? '<small class="stk' + (subs[i][1] ? ' neg' : '') + '">' + esc(subs[i][0]) + '</small>' : '') + '</button>').join('') +
     '</div><div class="gap"></div><button class="btn line" data-k="no">Batal</button>',
     (e, done) => { const b = e.target.closest('[data-i],[data-k]'); if (!b) return; done(b.dataset.k ? null : items[+b.dataset.i]); });
 }
@@ -664,7 +738,11 @@ function render() {
 
   if (!act) {
     /* --- Charging baru --- */
+    const pl = planOf(sh.tgl, sh.shift, O.tungku), pd = pl ? planDr(pl) : null, sw0 = prevSisa(O.tungku);
+    if (pl && pl.alloy && !O.alloy && cfg.alloy.includes(pl.alloy)) O.alloy = pl.alloy;
     main += '<div class="card o2">' + cardHead('play', 'Charging baru', 'Pilih produk, lalu masukkan bahan pertama') + '<div class="cb">' +
+      (pl ? '<div class="calc" style="margin:0 0 12px">📋 <b>Rencana shift ini:</b> ' + esc(pl.alloy || '-') + ' · input ' + fmt(pd.ip) + ' kg · output ' + fmt(pd.op) + ' kg' + (pd.rt ? ' · target rec ' + pd.rt + '%' : '') + '</div>' : '') +
+      (sw0 ? '<div class="calc" style="margin:0 0 12px">💧 Sisa cairan dari lot sebelumnya: <b>' + fmt(sw0) + ' kg</b> (otomatis jadi sisa awal lot baru)</div>' : '') +
       '<button class="field" data-a="alloy"><span>Alloy / produk</span><b class="' + (O.alloy ? '' : 'ph') + '">' + (O.alloy ? esc(O.alloy) : 'Pilih ›') + '</b></button><div class="gap"></div>' +
       '<p class="mut" style="margin:0 0 12px">No Lot diisi nanti setelah QC menyatakan <b>SPEC OK</b>.</p>' +
       '<div class="row2"><button class="btn lg" data-a="mat">' + ic('plus') + 'Material</button><button class="btn sec lg" data-a="tmb">' + ic('plus') + 'Tambahan</button></div>' +
@@ -674,7 +752,7 @@ function render() {
     const st = stageOf(act), last = procLog(act).slice(-1)[0], col = STAGE_COLOR[st] || '#475569';
     const since = st !== 'CHARGING' && last ? +last[1] : (act.ts || 0), idx = STEPS.indexOf(st);
     const nx = NEXT[st] || [];
-    main += '<div class="card o2">' + cardHead('flame', 'Proses aktif', (act.lot ? 'Lot ' + esc(act.lot) : 'Lot menunggu QC') + ' · ' + esc(act.alloy)) + '<div class="cb">' +
+    main += '<div class="card o2">' + cardHead('flame', 'Proses aktif', (act.lot ? 'Lot ' + esc(act.lot) : 'Lot menunggu QC') + ' · ' + esc(act.alloy), '<button class="btn ghost" data-a="walot" data-v="' + esc(act.id) + '">WA</button>') + '<div class="cb">' +
       '<div class="proc-top"><span class="pill" style="background:' + col + '">' + esc(st) + '</span><span class="mut">Durasi tahap ini</span></div>' +
       '<div class="timer" data-since="' + since + '">' + (since ? hms(Date.now() - since) : '--:--:--') + '</div>' +
       '<div class="steps">' + STEPS.map((s, i) => '<div class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" style="--c:' + (STAGE_COLOR[s] || '#2563eb') + '"><i></i>' + s + '</div>').join('') + '</div>' +
@@ -688,7 +766,7 @@ function render() {
     main += '<div class="card o3">' + cardHead('box', 'Bahan masuk', nW + ' kali timbang', '<button class="btn ghost" data-a="dr">' + (drOk ? ic('check') : '') + 'Dross / abu</button>') + '<div class="cb">' +
       '<div class="kpi"><div class="main"><span>Total input</span><b>' + fmt(inputOf(act)) + '</b> kg</div><div><span>Material</span><b>' + fmt(wsum(act.mat)) + '</b> kg</div><div><span>Tambahan</span><b>' + fmt(wsum(act.add)) + '</b> kg</div></div>' +
       '<div class="row2"><button class="btn" data-a="mat">' + ic('plus') + 'Material</button><button class="btn sec" data-a="tmb">' + ic('plus') + 'Tambahan</button></div>' +
-      weighList(act) + '<p class="mut" style="margin:10px 0 0">Flux tidak dihitung ke total input.' + (+d.dross ? ' · Dross ' + fmt(d.dross) + ' kg' + (+d.lel ? ' → lelehan MRM ' + fmt(d.lel) + ' kg (rec dross ' + pct(d.lel / d.dross) + ')' : '') : '') + '</p></div></div>';
+      (swOf(act) || prevSisa(O.tungku) ? '' : '') + '<div class="calc" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span>💧 Sisa cairan awal (dari lot sebelumnya): <b>' + fmt(swOf(act)) + ' kg</b></span><button class="btn ghost" data-a="sw">Koreksi</button></div>' + weighList(act) + '<p class="mut" style="margin:10px 0 0">Flux tidak dihitung ke total input.' + (+d.dross ? ' · Dross ' + fmt(d.dross) + ' kg' + (+d.lel ? ' → lelehan MRM ' + fmt(d.lel) + ' kg (rec dross ' + pct(d.lel / d.dross) + ')' : '') : '') + '</p></div></div>';
 
     /* --- Finish --- */
     if (st === 'CASTING') {
@@ -700,7 +778,7 @@ function render() {
 
   /* --- Status tungku --- */
   const fs = furnaceState(O.tungku), sc = (STATUS.find(s => s[0] === fs.state) || [, '#64748b'])[1];
-  side += '<div class="card o5">' + cardHead('gauge', 'Status tungku', esc(O.tungku), '<button class="btn ghost" data-a="status">Ubah</button>') + '<div class="cb">' +
+  side += '<div class="card o5">' + cardHead('gauge', 'Status tungku', esc(O.tungku), '<button class="btn ghost" data-a="wastat">WA</button><button class="btn ghost" data-a="status">Ubah</button>') + '<div class="cb">' +
     '<div class="stat"><span style="color:' + sc + '">' + furnaceSvg(O.tungku, fs.state, 72, act ? stageOf(act) : '') + '</span><span class="pill" style="background:' + sc + '">' + esc(fs.state) + '</span>' +
     (fs.ts ? '<span class="mut">sejak <b data-since="' + fs.ts + '">' + hms(Date.now() - fs.ts) + '</b></span>' : '<span class="mut">waktu belum tercatat</span>') + '</div>' +
     (fs.reason ? '<div class="calc">' + esc(fs.reason) + '</div>' : '') + '</div></div>';
@@ -720,9 +798,11 @@ function render() {
   const ti = hist.reduce((a, r) => a + inputOf(r), 0), to = hist.reduce((a, r) => a + (+r.out || 0), 0);
   const drBtn = r => '<button class="btn ghost" style="padding:4px 10px;min-height:34px" data-a="dr" data-v="' + esc(r.id) + '">' + (+(r.dr || {}).dross ? '✓ Dross ' + fmt(r.dr.dross) : '+ Dross') + '</button>';
   const pend = rows.filter(r => isN(r) && r.js && r.tungku === O.tungku && !+(r.dr || {}).dross && Date.now() - (r.ts || 0) < 3 * 86400000 && !(r.tgl === sh.tgl && r.shift === sh.shift)).sort((a, b) => b.ts - a.ts);
+  const plS = planOf(sh.tgl, sh.shift, O.tungku), pdS = plS ? planDr(plS) : null;
   side += '<div class="card o7">' + cardHead('list', 'Selesai shift ini', hist.length ? hist.length + ' lot · rec ' + pct(ti ? to / ti : 0) : 'Belum ada lot selesai') + '<div class="cb">' +
+    (pdS && +pdS.op ? '<div class="calc" style="margin:0 0 10px">📋 Output <b>' + fmt(to) + '</b> / rencana ' + fmt(pdS.op) + ' kg · <b>' + Math.round(100 * to / pdS.op) + '%</b><div style="height:6px;background:var(--bd);border-radius:3px;margin-top:6px"><div style="height:6px;border-radius:3px;background:var(--pri);width:' + Math.min(100, 100 * to / pdS.op) + '%"></div></div></div>' : '') +
     (hist.map(r => '<div class="hist"><div><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b><br>' + esc(r.jm) + '–' + esc(r.js) + ' · in ' + fmt(inputOf(r)) + ' / out ' + fmt(r.out) + ' kg' +
-      (+(r.dr || {}).dross ? '<br>Dross ' + fmt(r.dr.dross) + ' kg' + (+r.dr.lel ? ' · MRM ' + fmt(r.dr.lel) + ' kg<br>Rec dross <b>' + pct(r.dr.lel / r.dr.dross) + '</b> · Rec total <b>' + pct(((+r.out || 0) + (+r.dr.lel)) / inputOf(r)) + '</b>' : '') : '') + '</div><div style="text-align:right"><div class="rec">' + pct(recOf(r)) + '</div>' + drBtn(r) + '</div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
+      (+(r.dr || {}).dross ? '<br>Dross ' + fmt(r.dr.dross) + ' kg' + (+r.dr.lel ? ' · MRM ' + fmt(r.dr.lel) + ' kg<br>Rec dross <b>' + pct(r.dr.lel / r.dr.dross) + '</b> · Rec total <b>' + pct(((+r.out || 0) + (+r.dr.lel)) / inputOf(r)) + '</b>' : '') : '') + '</div><div style="text-align:right"><div class="rec">' + pct(recOf(r)) + '</div>' + drBtn(r) + '<button class="btn ghost" style="padding:4px 10px;min-height:34px" data-a="walot" data-v="' + esc(r.id) + '">WA</button></div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
     (pend.length ? '<div class="calc" style="margin-top:12px"><b>Belum isi dross</b> (3 hari terakhir)' + pend.map(r => '<div class="hist"><div>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '<br>' + dmy(r.tgl) + ' shift ' + esc(r.shift) + '</div>' + drBtn(r) + '</div>').join('') + '</div>' : '') +
     '</div></div>';
 
@@ -808,16 +888,26 @@ async function act(a, v) {
     if (!(NEXT[st] || []).some(n => n[0] === v)) return;
     if (!inputOf(x)) say('Isi material dulu.', 'er');
     else if (st === 'TEST SPEC' && v === 'CASTING') {
-      // No Lot hanya keluar setelah QC menyatakan SPEC OK
+      // No Lot hanya keluar setelah QC menyatakan SPEC OK (hasil QC dicatat dulu)
+      let q = null;
+      if (cfg.qcForm) { q = await qcBox('OK', x); if (!q) return render(); }
       const r = await numpad('SPEC OK dari QC — isi No Lot', [{l:'No Lot', v:x.lot}], w => w[0] > 0 ? '' : 'No Lot wajib diisi setelah SPEC OK.');
       if (r) {
         const lot = String(r[0]);
         const dup = rows.find(q => q.id !== x.id && isN(q) && String(q.lot) === lot);
         if (dup && !(await confirmBox('No Lot ' + lot + ' sudah dipakai', 'Lot ' + lot + ' sudah ada di ' + dup.tungku + ' (' + dmy(dup.tgl) + '). Tetap pakai nomor ini?', 'TETAP PAKAI', '#a16207'))) return render();
         busy = true; render();
-        await upd(x.id, {dr: procNext(x, v), lot}, 'SPEC OK · Lot ' + lot + ' · CASTING dimulai.', ['QC SPEC OK', 'No Lot ' + lot + ' · TEST SPEC → CASTING']);
+        const nd = procNext(x, v); if (q) { nd.qc = q; nd.qcHist = [...(x.dr && x.dr.qcHist || []), q]; }
+        await upd(x.id, {dr: nd, lot}, 'SPEC OK · Lot ' + lot + ' · CASTING dimulai.', ['QC SPEC OK', 'No Lot ' + lot + (q ? ' · QC ' + q.by + (qcTxt(q) ? ' · ' + qcTxt(q) : '') : '') + ' · TEST SPEC → CASTING']);
         busy = false;
       }
+    }
+    else if (st === 'TEST SPEC' && v === 'MELTING' && cfg.qcForm) {
+      const q = await qcBox('NG', x); if (!q) return render();
+      busy = true; render();
+      const nd = procNext(x, v); nd.qcHist = [...(x.dr && x.dr.qcHist || []), q];
+      await upd(x.id, {dr: nd}, 'SPEC NG dicatat · kembali MELTING.', ['QC SPEC NG', q.reason + ' · QC ' + q.by + (qcTxt(q) ? ' · ' + qcTxt(q) : '')]);
+      busy = false;
     }
     else if (await confirmBox('Selesai ' + st + ', mulai ' + v + '?', 'Jam dicatat saat Anda menekan YA.', 'YA')) {
       busy = true; render();
@@ -834,20 +924,24 @@ async function act(a, v) {
       if (!O.alloy) { say('Pilih alloy / produk dulu.', 'er'); return render(); }
     }
     const k = a === 'mat' ? 'mat' : 'add';
-    const name = await pickBox(a === 'mat' ? 'Pilih material' : 'Pilih tambahan', a === 'mat' ? cfg.material : cfg.tambah);
+    const list = a === 'mat' ? cfg.material : cfg.tambah;
+    const name = await pickBox(a === 'mat' ? 'Pilih material' : 'Pilih tambahan', list, stokSub(list));
     if (name) {
-      const r = await numpad(name + ' (kg)', [{l:'Berat (kg)'}], w => w[0] > 0 ? '' : 'Isi berat lebih dari 0.');
+      const sk = stokOf(name);
+      const r = await numpad(name + ' (kg)' + (sk !== null ? ' · stok ' + fmt(sk) + ' kg' : ''), [{l:'Berat (kg)'}], w => w[0] > 0 ? '' : 'Isi berat lebih dari 0.');
+      const over = r && sk !== null && r[0] > sk;
       const y = getAct();
-      if (r && y) await upd(y.id, {[k]: (y[k] || []).concat([[name, r[0], Date.now()]])}, name + ' ' + fmt(r[0]) + ' kg tersimpan.', [a === 'mat' ? 'TAMBAH MATERIAL' : 'TAMBAH TAMBAHAN', name + ' ' + fmt(r[0]) + ' kg']);
+      if (r && y) await upd(y.id, {[k]: (y[k] || []).concat([[name, r[0], Date.now()]])}, name + ' ' + fmt(r[0]) + ' kg tersimpan.' + (over ? ' ⚠ Melebihi stok sistem — lapor gudang/admin.' : ''), [a === 'mat' ? 'TAMBAH MATERIAL' : 'TAMBAH TAMBAHAN', name + ' ' + fmt(r[0]) + ' kg']);
       else if (r && !y) {
         const sh = curShift(), ts = Date.now(), id = 'c' + ts;
         const rec = {tgl:sh.tgl, shift:sh.shift, tungku:O.tungku, crew:O.crew, lot:'', alloy:O.alloy, mat:[], add:[],
                      dr:{process:[['CHARGING', ts, 0]]}, jm:tnow(), js:'', out:0, g0:0, g1:0, sr:0, sc:0, ket:'', ts, v:2};
         rec[k] = [[name, r[0], ts]];
         rec.dr.rv = ts;
+        const sw0 = prevSisa(O.tungku); if (sw0) rec.dr.sw = sw0;
         rec.dr.log = [logEntry('MULAI CHARGING', O.tungku + ' · ' + O.alloy + ' · ' + name + ' ' + fmt(r[0]) + ' kg')];
         busy = true;
-        try { await put(id, rec); rows = rows.filter(q => q.id !== id).concat({id, ...rec}); setLocal(rec.tungku, {id, ...rec}); O.lot = ''; O.alloy = ''; say('Charging dimulai jam ' + rec.jm + ' · ' + name + ' ' + fmt(r[0]) + ' kg.', 'ok'); }
+        try { await put(id, rec); rows = rows.filter(q => q.id !== id).concat({id, ...rec}); setLocal(rec.tungku, {id, ...rec}); O.lot = ''; O.alloy = ''; say('Charging dimulai jam ' + rec.jm + ' · ' + name + ' ' + fmt(r[0]) + ' kg.' + (over ? ' ⚠ Melebihi stok sistem — lapor gudang/admin.' : ''), 'ok'); }
         catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
         busy = false;
       }
@@ -860,6 +954,17 @@ async function act(a, v) {
       await upd(x.id, {[key]: (x[key] || []).filter((_, j) => j !== +i)}, 'Baris dihapus.', ['HAPUS BARIS', it[0] + ' ' + fmt(it[1]) + ' kg (' + (key === 'mat' ? 'material' : 'tambahan') + ')']);
   }
 
+  else if (a === 'sw' && x) {
+    const r = await numpad('Sisa cairan awal (dari lot sebelumnya, kg)', [{l:'Kg', v:swOf(x)}]);
+    if (r) await upd(x.id, {dr: {...(x.dr || {}), sw:r[0]}}, 'Sisa awal ' + fmt(r[0]) + ' kg tersimpan.', ['SISA AWAL', fmt(swOf(x)) + ' → ' + fmt(r[0]) + ' kg']);
+  }
+  else if (a === 'walot') { const r = rows.find(q => q.id === v) || x; if (r) waOpen(waLot(r)); return; }
+  else if (a === 'wastat') {
+    const fs = furnaceState(O.tungku), r = getAct();
+    waOpen('*[SWM] ' + O.tungku + ' – ' + fs.state + '*\n' + (fs.reason ? 'Penyebab: ' + fs.reason + '\n' : '') + (fs.ts ? 'Sejak: ' + new Date(fs.ts).toLocaleString('id-ID') + '\n' : '') +
+      (r ? 'Lot berjalan: ' + r.alloy + ' · ' + stageOf(r) + ' · input ' + fmt(inputOf(r)) + ' kg\n' : '') + 'Dilaporkan: ' + who());
+    return;
+  }
   else if (a === 'dr' && (x || v)) {
     const tgt = v ? rows.find(r => r.id === v) : x;
     if (!tgt) return render();
@@ -884,16 +989,18 @@ async function act(a, v) {
       const prev = rows.filter(r => r.tungku === O.tungku && r.js && r.g1).sort((p, q) => q.ts - p.ts)[0];
       const r = await numpad('Finish produksi', [
         {l:'Output ingot (kg)'}, {l:'Jumlah ingot (PCS)'}, {l:'Gas awal', v: prev ? prev.g1 : ''}, {l:'Gas akhir'},
-        {l:'Suhu ruang dapur (°C)'}, {l:'Suhu cairan (°C)'}],
+        {l:'Suhu ruang dapur (°C)'}, {l:'Suhu cairan (°C)'}, {l:'Sisa cairan tertinggal di tungku (kg)'}],
         w => !w[0] ? 'Isi output ingot (kg).'
            : (!Number.isSafeInteger(w[1]) || w[1] <= 0) ? 'Isi jumlah ingot (PCS) dengan angka bulat.'
-           : (w[3] && w[3] <= w[2]) ? 'Gas akhir harus lebih besar dari gas awal. Kalau gas tidak dicatat, kosongkan Gas akhir.' : '');
+           : (w[3] && w[3] <= w[2]) ? 'Gas akhir harus lebih besar dari gas awal. Kalau gas tidak dicatat, kosongkan Gas akhir.'
+           : (w[6] < 0 || w[6] > inputOf(x) + swOf(x)) ? 'Sisa cairan tidak boleh lebih dari input + sisa awal.' : '');
       if (r) {
         const y = getAct() || x;
-        const ok = await upd(y.id, {dr: procNext(y, 'FINISH', true), out:r[0], pcs:r[1], g0:r[2], g1:r[3], sr:r[4], sc:r[5], js:tnow(), ket:O.ket},
-                             'Selesai jam ' + tnow() + '. Recovery ' + pct(r[0] / inputOf(y)) + '.',
-                             ['FINISH', 'Output ' + fmt(r[0]) + ' kg · ' + r[1] + ' pcs · input ' + fmt(inputOf(y)) + ' kg · rec ' + pct(r[0] / inputOf(y)) + (r[3] ? ' · gas ' + fmt(r[2]) + '→' + fmt(r[3]) : '') + (r[5] ? ' · suhu ' + fmt(r[5]) : '') + (O.ket ? ' · ' + O.ket : '')]);
-        if (ok) O.ket = '';
+        const nd = {...procNext(y, 'FINISH', true), sa:r[6] || 0}, net = inputOf(y) + swOf(y) - (r[6] || 0);
+        const ok = await upd(y.id, {dr: nd, out:r[0], pcs:r[1], g0:r[2], g1:r[3], sr:r[4], sc:r[5], js:tnow(), ket:O.ket},
+                             'Selesai jam ' + tnow() + '. Recovery ' + pct(net > 0 ? r[0] / net : 0) + '.',
+                             ['FINISH', 'Output ' + fmt(r[0]) + ' kg · ' + r[1] + ' pcs · input ' + fmt(inputOf(y)) + ' kg' + (swOf(y) ? ' + sisa awal ' + fmt(swOf(y)) : '') + (r[6] ? ' − sisa akhir ' + fmt(r[6]) : '') + ' · rec ' + pct(net > 0 ? r[0] / net : 0) + (r[3] ? ' · gas ' + fmt(r[2]) + '→' + fmt(r[3]) : '') + (r[5] ? ' · suhu ' + fmt(r[5]) : '') + (O.ket ? ' · ' + O.ket : '')]);
+        if (ok) { O.ket = ''; const done = rows.find(q => q.id === y.id); if (done && await confirmBox('Kirim info lot ke WhatsApp?', 'Pesan ringkasan lot sudah disiapkan. Anda tinggal pilih grup/kontak lalu tekan kirim.', 'BUKA WHATSAPP', '#25d366')) waOpen(waLot(done)); }
       }
     }
   }
@@ -911,6 +1018,7 @@ async function act(a, v) {
         await col.doc('status-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc);
         events = events.concat(doc);
         say('Status ' + v2 + ' tersimpan' + (foto ? ' dengan foto.' : '.'), 'ok');
+        if (v2 !== 'RUNNING' && await confirmBox('Kirim info ' + v2 + ' ke WhatsApp?', 'Pesan sudah disiapkan. Anda tinggal pilih grup/kontak lalu tekan kirim.', 'BUKA WHATSAPP', '#25d366')) act('wastat');
       } catch (e) { say('Gagal simpan status: ' + e.message, 'er'); }
     }
   }
@@ -979,13 +1087,15 @@ render();
     if (db) {
       col = db.collection('charging');
       let cfgSig = '', dataSig = '';
-      db.doc('master/config').onSnapshot(s => { const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; cfgSig = sig; cfg = {...DEF, ...d}; if (!document.querySelector('.ov')) render(); });
+      db.doc('master/config').onSnapshot(s => { const d = s.data() || {}, sig = JSON.stringify(d); if (sig === cfgSig) return; if (d._error || !['tungku','karyawan','material','alloy'].some(k => Array.isArray(d[k]) && d[k].length)) return; cfgSig = sig; cfg = {...DEF, ...d}; if (!document.querySelector('.ov')) render(); });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));
         const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;
         events = all.filter(r => r.kind === 'furnace_status');
         kuras = all.filter(r => r.kind === 'kuras');
-        rows = all.filter(r => !['sisa','furnace_status','kuras','log'].includes(r.kind)).map(dec);
+        rows = all.filter(r => !['sisa','furnace_status','kuras','log','plan','stok'].includes(r.kind)).map(dec);
+        stoks = all.filter(r => r.kind === 'stok').map(dec);
+        plans = all.filter(r => r.kind === 'plan');
         deletedIds = new Set(all.filter(r => r.kind === 'log').map(r => { try { return (typeof r.dr === 'string' ? JSON.parse(r.dr) : r.dr || {}).ref; } catch (e) { return ''; } }).filter(Boolean));
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
         if (!document.querySelector('.ov')) render();
