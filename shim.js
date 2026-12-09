@@ -2,6 +2,8 @@
 (function () {
   const API = window.API_URL;
   const ADMIN_PAGE = window.IS_ADMIN_PAGE === true;
+  // Tablet operator (window.OP_DAYS = 31) hanya mengambil data N hari terakhir supaya tetap ringan. Backoffice mengambil semua.
+  const GET_URL = API + (window.OP_DAYS ? (API.includes('?') ? '&' : '?') + 'days=' + window.OP_DAYS : '');
   let rows = [], cfg, cs = [], ds = [], started = false, pin = '';
   try { pin = localStorage.getItem('pin') || ''; } catch (e) {}
   const post = b => fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(b) }).then(r => r.json());
@@ -13,7 +15,7 @@
     if (pending > 0) return; // jangan ambil data saat ada simpan berjalan (cegah data lama menimpa)
     const my = wseq;
     try {
-      const r = await fetch(API).then(r => r.json());
+      const r = await fetch(GET_URL).then(r => r.json());
       if (pending > 0 || my !== wseq) return; // hasil ini basi: ada perubahan sejak diminta
       const sig = JSON.stringify([r.rows, r.config]);
       if (sig === last) return;
@@ -35,6 +37,7 @@
     finally { pending--; wseq++; last = ''; }
     pull(); // sinkron ulang setelah simpan (berhasil atau gagal)
     if (!r.ok) throw new Error(r.error || 'Gagal menyimpan');
+    return r;
   }
   const local = fn => { fn(); fire(); };
   const DB = {
@@ -47,7 +50,7 @@
       onSnapshot: fn => { cs.push(fn); start(); fn(snap()); return () => {}; }
     }),
     doc: () => ({
-      set: async d => { cfg = d; fire(); await write({ action: 'config', data: d }); },
+      set: async d => { cfg = d; fire(); return await write({ action: 'config', data: d }); },
       onSnapshot: fn => { ds.push(fn); start(); fn(cfgSnap()); return () => {}; }
     })
   };
