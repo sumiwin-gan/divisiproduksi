@@ -1061,8 +1061,12 @@ async function saveCfg(okMsg) {
   const size = JSON.stringify(cfg).length;
   if (size > 48000) { note = ['Data Master terlalu besar (' + size.toLocaleString('id-ID') + ' karakter, batas 48.000). Hapus foto profil lalu coba lagi.', 'er']; return render(); }
   cfgPending = {core: cfgCore(cfg), until: Date.now() + 20000};
-  try { await cfgDoc.set(cfg); if (okMsg) note = [okMsg, 'ok']; }
-  catch (e) { cfgPending = null; note = ['Gagal menyimpan: ' + (e.message || e.code), 'er']; }
+  try {
+    const res = await cfgDoc.set(cfg);
+    if (res && typeof res === 'object' && res.ok === false) throw new Error(res.error || 'ditolak server');   // jawaban server dari Code.gs
+    if (okMsg) note = [okMsg, 'ok'];
+  }
+  catch (e) { cfgPending = null; note = ['Data Master GAGAL disimpan: ' + (e.message || e.code) + '. Pastikan Code.gs terbaru sudah di-deploy (New version), lalu logout & login lagi.', 'er']; }
   render();
   setTimeout(() => {
     if (cfgPending && Date.now() >= cfgPending.until) {
@@ -1083,7 +1087,7 @@ async function act(a, v, k) {
     case 'login': {
       if (!B.loginRole) return say('Pilih jabatan dulu.', 'er');
       const p = $('lp').value; if (!p) return say('Isi PIN.', 'er');
-      let ok = false; try { ok = await Auth.login(B.loginRole + ':' + p); } catch (e) {}
+      let ok = false; try { ok = await Auth.login(B.loginRole + ':' + p); if (ok && typeof ok === 'object') ok = ok.ok !== false; } catch (e) {}
       if (ok) { admin = true; role = B.loginRole; try { sessionStorage.setItem('swmRole', role); } catch (e) {} migrateLists(); say('Masuk sebagai ' + roleName(role) + '.', 'ok'); }
       else say('PIN salah atau koneksi gagal.', 'er');
       return;
