@@ -223,7 +223,7 @@ footer{text-align:center;color:var(--mut);font-size:12px;padding:0 12px 24px}
 <footer>Departemen Produksi · FR-SWM-Prod-01 · <span id="dg"></span></footer>
 
 <script src="config.js"></script>
-<script>window.IS_ADMIN_PAGE=true</script>
+<script>window.IS_ADMIN_PAGE=true; window.OP_DAYS=31;   // tablet hanya ambil data 31 hari terakhir (lot berjalan & saldo tetap ikut)</script>
 <script src="shim.js"></script>
 <script>
 /* =====================================================================
@@ -319,7 +319,7 @@ function dec(r) {
 /* ---------- Perhitungan (sama dengan rumus Excel) ---------- */
 const isN = r => !!(r.mat || r.v === 2);
 /* Stok bahan (diinput di Backoffice → Stok Bahan): opname terakhir + masuk − pemakaian */
-let stoks = [];
+let stoks = [], stokOld = {};   // stokOld: pemakaian dari lot lama yang tidak diunduh tablet (dihitung server)
 const stDr = d => (d.dr && typeof d.dr === 'object') ? d.dr : {};
 function stokOf(name) {
   const docs = stoks.filter(d => stDr(d).bahan === name);
@@ -327,6 +327,7 @@ function stokOf(name) {
   const opn = docs.filter(d => d.jenis === 'OPNAME').sort((a, b) => b.ts - a.ts)[0], bts = opn ? +opn.ts : 0;
   let saldo = (opn ? +opn.kg || 0 : 0) + docs.filter(d => d.jenis === 'MASUK' && +d.ts > bts).reduce((a, d) => a + (+d.kg || 0), 0);
   rows.filter(isN).forEach(r => ['mat','add'].forEach(k => (r[k] || []).forEach(e => { if (e && e[0] === name && (+e[2] || +r.ts || 0) > bts) saldo -= +e[1] || 0; })));
+  saldo -= +stokOld[name] || 0;
   return saldo;
 }
 const stokSub = list => list.map(n => { const v = stokOf(n); return v === null ? null : ['Stok ' + fmt(v) + ' kg', v <= 0]; });
@@ -1098,8 +1099,9 @@ render();
         const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;
         events = all.filter(r => r.kind === 'furnace_status');
         kuras = all.filter(r => r.kind === 'kuras');
-        rows = all.filter(r => !['sisa','furnace_status','kuras','log','plan','stok'].includes(r.kind)).map(dec);
+        rows = all.filter(r => !['sisa','furnace_status','kuras','log','plan','stok','stokold'].includes(r.kind)).map(dec);
         stoks = all.filter(r => r.kind === 'stok').map(dec);
+        stokOld = (dec(all.find(r => r.kind === 'stokold') || {dr:{}}).dr) || {};
         plans = all.filter(r => r.kind === 'plan');
         deletedIds = new Set(all.filter(r => r.kind === 'log').map(r => { try { return (typeof r.dr === 'string' ? JSON.parse(r.dr) : r.dr || {}).ref; } catch (e) { return ''; } }).filter(Boolean));
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
