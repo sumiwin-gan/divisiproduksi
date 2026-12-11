@@ -1362,10 +1362,24 @@ function sortirPanel() {
 }
 
 /* ---------- Catatan harian ---------- */
+/* ---------- Periode laporan: Harian / Mingguan (Senin–Minggu) / Bulanan / Custom ---------- */
+const MODES = {D:'Harian', W:'Mingguan', M:'Bulanan', C:'Custom'};
+function rPer() {
+  const r = B.rd || (B.rd = {m:'D', d:wibDate(), from:wibDate().slice(0, 8) + '01', to:wibDate(), sh:''});
+  const m = r.m || 'D', d = r.d || wibDate(); let from = d, to = d;
+  if (m === 'W') { from = rAdd(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7)); to = rAdd(from, 6); }
+  else if (m === 'M') { from = d.slice(0, 8) + '01'; to = rAdd(rAdd(from, 32).slice(0, 8) + '01', -1); }
+  else if (m === 'C') { from = r.from || d; to = r.to || d; if (from > to) [from, to] = [to, from]; }
+  const one = from === to;
+  const label = m === 'D' ? dHari(d) : m === 'W' ? dmy(from) + ' – ' + dmy(to) : m === 'M' ? BLN[+from.slice(5, 7) - 1] + ' ' + from.slice(0, 4) : dmy(from) + ' – ' + dmy(to);
+  return {m, d, from, to, one, label, key:one ? from : from + '_' + to, PRE:{D:'DAILY', W:'WEEKLY', M:'MONTHLY', C:'PERIODIC'}[m], NM:{D:'Daily', W:'Weekly', M:'Monthly', C:'Periodic'}[m]};
+}
+const inP = (P, tgl) => tgl >= P.from && tgl <= P.to;
+const daysOf = P => { const L = []; for (let x = P.from; x <= P.to && L.length < 400; x = rAdd(x, 1)) L.push(x); return L; };
 const noteId = (t, d) => 'note-' + t + '-' + d;
 const noteOf = (t, d) => { const n = rptDocs.find(x => x.id === noteId(t, d)); return n ? pdr(n) : {}; };
 const NOTE_LB = {PRD:['Catatan produksi', 'Keterangan tambahan'], DEL:['Keterangan PO', 'Keterangan delivery hari ini'], MGT:['Noted / temuan harian (satu baris = satu poin)', 'Rencana tindak lanjut (satu baris = satu poin)'], SRT:['Catatan sorting', 'Keterangan delivery GAN']};
-const noteForm = (t, d) => { const n = noteOf(t, d); return '<details class="card"' + (n.a || n.b ? '' : ' open') + '><summary><b>Catatan laporan ' + dmy(d) + '</b> <small class="mut">(ikut tercetak di laporan)</small></summary>' +
+const noteForm = (t, d, lb) => { const n = noteOf(t, d); return '<details class="card"' + (n.a || n.b ? '' : ' open') + '><summary><b>Catatan laporan ' + (lb || dmy(d)) + '</b> <small class="mut">(ikut tercetak di laporan)</small></summary>' +
   field(NOTE_LB[t][0], '<textarea id="rn-a" rows="3" style="width:100%">' + esc(n.a || '') + '</textarea>') + field(NOTE_LB[t][1], '<textarea id="rn-b" rows="3" style="width:100%">' + esc(n.b || '') + '</textarea>') +
   '<div style="margin-top:10px"><button class="s" data-a="rpnote" data-v="' + t + '" data-k="' + d + '" style="width:auto">Simpan catatan</button></div></details>'; };
 const bullets = s => String(s || '').split('\n').map(x => x.replace(/^[-•*\s]+/, '').trim()).filter(Boolean);
@@ -1376,12 +1390,16 @@ const rpSec = t => '<div class="sec">' + t + '</div>';
 const rpT = (H, body) => '<table><thead><tr>' + H.map(h => '<th' + (h[1] ? ' class="n"' : '') + (h[2] ? ' style="width:' + h[2] + '"' : '') + '>' + h[0] + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table>';
 const tdR = (v, c) => '<td' + (c ? ' class="' + c + '"' : '') + '>' + v + '</td>';
 const selCls = v => v < 0 ? 'n neg' : 'n';
-function rptCtrl(tab, period) {
-  const r = B.rd || (B.rd = {from:wibDate().slice(0, 8) + '01', to:wibDate(), d:wibDate()});
-  return '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">' +
-    (period ? '<div><label>Dari</label><input id="rd-from" type="date" value="' + r.from + '"></div><div><label>Sampai (tanggal laporan)</label><input id="rd-to" type="date" value="' + r.to + '"></div>'
-            : '<div><label>Tanggal laporan</label><input id="rd-d" type="date" value="' + r.d + '"></div>' + (tab === 'rProd' ? '<div><label>Shift</label><select id="rd-sh">' + [['', 'Semua shift'], ['1', 'Shift 1'], ['2', 'Shift 2'], ['3', 'Shift 3']].map(([v, n]) => '<option value="' + v + '"' + ((r.sh || '') === v ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></div>' : '')) +
-    '<button class="p" data-a="rpdl" data-v="pdf" data-k="' + tab + '" style="width:auto">⬇ Download PDF</button><button class="s" data-a="rpdl" data-v="png" data-k="' + tab + '" style="width:auto">⬇ Download Gambar (PNG)</button><button class="s" data-a="rpdl" data-v="xlsx" data-k="' + tab + '" style="width:auto;border-color:#15803d;color:#15803d">⬇ Download Excel</button></div></div>';
+function rptCtrl(tab) {
+  const r = B.rd, P = rPer(), opt = (L, v) => L.map(([k, n]) => '<option value="' + k + '"' + (v === k ? ' selected' : '') + '>' + n + '</option>').join('');
+  return '<div class="card noprint"><div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">' +
+    '<div><label>Periode</label><select id="rd-m">' + opt(Object.entries(MODES), P.m) + '</select></div>' +
+    (P.m === 'D' ? '<div><label>Tanggal</label><input id="rd-d" type="date" value="' + P.d + '"></div>'
+      : P.m === 'W' ? '<div><label>Pilih tanggal di minggu itu</label><input id="rd-d" type="date" value="' + P.d + '"></div><div><label>&nbsp;</label><div class="mut" style="padding:9px 0">Senin ' + dmy(P.from) + ' – Minggu ' + dmy(P.to) + '</div></div>'
+      : P.m === 'M' ? '<div><label>Bulan</label><input id="rd-mo" type="month" value="' + P.d.slice(0, 7) + '"></div>'
+      : '<div><label>Dari</label><input id="rd-from" type="date" value="' + P.from + '"></div><div><label>Sampai</label><input id="rd-to" type="date" value="' + P.to + '"></div>') +
+    (tab === 'rProd' ? '<div><label>Shift</label><select id="rd-sh">' + opt([['', 'Semua shift'], ['1', 'Shift 1'], ['2', 'Shift 2'], ['3', 'Shift 3']], r.sh || '') + '</select></div>' : '') +
+    '<div style="flex:1"></div><button class="p" data-a="rpdl" data-v="pdf" data-k="' + tab + '" style="width:auto">⬇ PDF</button><button class="s" data-a="rpdl" data-v="png" data-k="' + tab + '" style="width:auto">⬇ Gambar (PNG)</button><button class="s" data-a="rpdl" data-v="xlsx" data-k="' + tab + '" style="width:auto;border-color:#15803d;color:#15803d">⬇ Excel</button></div></div>';
 }
 const LIB_H2C = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', LIB_PDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 const loadJs = src => new Promise((ok, no) => { if (document.querySelector('script[src="' + src + '"]') && (src === LIB_H2C ? window.html2canvas : src === LIB_PDF ? window.jspdf : window.ExcelJS)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = () => ok(); s.onerror = () => no(new Error('Gagal memuat ' + src + ' (cek internet)')); document.head.appendChild(s); });
@@ -1491,12 +1509,12 @@ async function rptCanvas() {
 function dlBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 
 /* ---------- A. Laporan Delivery Finish Good ---------- */
-function rptDel(from, to) {
-  const inPer = d => d.tgl >= from && d.tgl <= to;
-  const P = poList().filter(p => String(p.tgl || '') <= to && (p.st !== 'CLOSE' || String(p.tgl) >= from || stoks.some(d => isDeliv(d) && stDr(d).po === p.nama && inPer(d))));
-  const K = ['TOLLING','NON TOLLING'].map(k => { const L = P.filter(p => (p.kat || 'NON TOLLING') === k).map(p => ({p, d:poDeliv(p, to)})); return {k, L, q:L.reduce((a, x) => a + (+x.p.qty || 0), 0), d:L.reduce((a, x) => a + x.d, 0)}; });
-  const TQ = K[0].q + K[1].q, TD = K[0].d + K[1].d, n = noteOf('DEL', to);
-  let h = rpHead('LAPORAN DELIVERY FINISH GOOD', esc(CO_NAME()) + ' &nbsp;|&nbsp; PPIC Finish Good Delivery<br><i>Periode ' + dmy(from) + ' – ' + dmy(to) + ' &nbsp;•&nbsp; Update: ' + dHari(to) + '</i>', '#1f2f55', '#2f5597');
+function rptDel(P) {
+  const from = P.m === 'D' ? P.d.slice(0, 8) + '01' : P.from, to = P.to, inPer = d => d.tgl >= from && d.tgl <= to;
+  const PL = poList().filter(p => String(p.tgl || '') <= to && (p.st !== 'CLOSE' || String(p.tgl) >= from || stoks.some(d => isDeliv(d) && stDr(d).po === p.nama && inPer(d))));
+  const K = ['TOLLING','NON TOLLING'].map(k => { const L = PL.filter(p => (p.kat || 'NON TOLLING') === k).map(p => ({p, d:poDeliv(p, to)})); return {k, L, q:L.reduce((a, x) => a + (+x.p.qty || 0), 0), d:L.reduce((a, x) => a + x.d, 0)}; });
+  const TQ = K[0].q + K[1].q, TD = K[0].d + K[1].d, n = noteOf('DEL', P.key);
+  let h = rpHead('LAPORAN DELIVERY FINISH GOOD' + (P.m === 'D' ? '' : ' — ' + MODES[P.m].toUpperCase()), esc(CO_NAME()) + ' &nbsp;|&nbsp; PPIC Finish Good Delivery<br><i>Periode ' + dmy(from) + ' – ' + dmy(to) + ' &nbsp;•&nbsp; Update: ' + dHari(to) + '</i>', '#1f2f55', '#2f5597');
   h += rpSec('A. &nbsp;REKAP DELIVERY ' + dmy(from) + ' – ' + dmy(to)) + rpT([['No', 0, '50px'], ['Kategori'], ['Target (kg)', 1], ['Actual (kg)', 1], ['Sisa (kg)', 1], ['Keterangan']],
     K.map((x, i) => '<tr>' + tdR(i + 1, 'cc') + tdR('Delivery ' + (x.k === 'TOLLING' ? 'Tolling' : 'Non Tolling')) + tdR(kgI(x.q), 'n') + tdR(kgI(x.d), 'n hl') + tdR(kgI(x.q - x.d), 'n') + tdR('') + '</tr>').join('') +
     '<tr class="tot"><td></td><td class="n">TOTAL DELIVERY</td><td class="n">' + kgI(TQ) + '</td><td class="n">' + kgI(TD) + '</td><td class="n">' + kgI(TQ - TD) + '</td><td></td></tr>') +
@@ -1509,14 +1527,16 @@ function rptDel(from, to) {
     (n.a ? '<div class="note">Keterangan: ' + esc(n.a) + '</div>' : '');
   // C. report delivery hari ini
   const C = {}, key = (t, r, p) => [t || '-', r || '-', p || '-'].join('|');
-  stoks.filter(d => isDeliv(d) && d.tgl === to).forEach(d => { const x = stDr(d), k = key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0, plan:false}; o.act += +d.kg || 0; if (!o.mat.includes(x.bahan)) o.mat.push(x.bahan); });
-  plansOn('DLV', to).forEach(d => { const x = pdr(d), k = key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0}; o.tgt += +d.kg || 0; o.plan = true; if (!o.mat.length && x.mat) o.mat = [x.mat]; });
-  const CL = Object.values(C).sort((a, b) => String(a.truk).localeCompare(String(b.truk)) || (+a.rit || 0) - (+b.rit || 0));
-  const dl = (L, withAct) => L.map((o, i) => '<tr>' + tdR(i + 1, 'cc') + tdR(esc(o.truk || '—')) + tdR(esc(o.rit || ''), 'cc') + tdR(esc(o.pihak || '')) + tdR(esc(o.mat.join(', '))) + tdR(o.tgt ? kgI(o.tgt) : '—', 'n') + tdR(withAct && o.act ? kgI(o.act) : '', 'n hl') + tdR(withAct && o.tgt && o.act ? kgI(o.act - o.tgt) : '', selCls(o.act - o.tgt)) + '</tr>').join('');
+  const cIn = t => P.one ? t === to : inP(P, t);
+  stoks.filter(d => isDeliv(d) && cIn(d.tgl)).forEach(d => { const x = stDr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0, plan:false}; o.act += +d.kg || 0; if (!o.mat.includes(x.bahan)) o.mat.push(x.bahan); });
+  plansR().filter(d => pdr(d).tipe === 'DLV' && cIn(d.tgl)).forEach(d => { const x = pdr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0}; o.tgt += +d.kg || 0; o.plan = true; if (!o.mat.length && x.mat) o.mat = [x.mat]; });
+  const CL = Object.values(C).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)) || String(a.truk).localeCompare(String(b.truk)) || (+a.rit || 0) - (+b.rit || 0)), TG = !P.one;
+  const dl = (L, withAct, tg) => L.map((o, i) => '<tr>' + tdR(i + 1, 'cc') + (tg ? tdR(dmy(o.tgl), 'cc') : '') + tdR(esc(o.truk || '—')) + tdR(esc(o.rit || ''), 'cc') + tdR(esc(o.pihak || '')) + tdR(esc(o.mat.join(', '))) + tdR(o.tgt ? kgI(o.tgt) : '—', 'n') + tdR(withAct && o.act ? kgI(o.act) : '', 'n hl') + tdR(withAct && o.tgt && o.act ? kgI(o.act - o.tgt) : '', selCls(o.act - o.tgt)) + '</tr>').join('');
   const sumT = L => L.reduce((a, o) => a + o.tgt, 0), sumA = L => L.reduce((a, o) => a + o.act, 0);
   const H8 = [['No', 0, '50px'], ['Truk'], ['Rit', 0, '50px'], ['Customer'], ['Tipe Material'], ['Target (kg)', 1], ['Actual (kg)', 1], ['Selisih (kg)', 1]];
-  h += rpSec('C. &nbsp;REPORT DELIVERY — ' + dHari(to)) + rpT(H8, (dl(CL, true) || '<tr><td colspan="8" class="cc">Tidak ada delivery</td></tr>') +
-    '<tr class="tot"><td colspan="5" class="n">TOTAL</td><td class="n">' + kgI(sumT(CL)) + '</td><td class="n">' + kgI(sumA(CL)) + '</td><td class="n' + (sumA(CL) - sumT(CL) < 0 ? ' negw' : '') + '">' + (sumT(CL) ? kgI(sumA(CL) - sumT(CL)) : '') + '</td></tr>') +
+  const H9 = TG ? [H8[0], ['Tanggal'], ...H8.slice(1)] : H8;
+  h += rpSec('C. &nbsp;REPORT DELIVERY — ' + (P.one ? dHari(to) : 'PERIODE ' + P.label)) + rpT(H9, (dl(CL, true, TG) || '<tr><td colspan="' + H9.length + '" class="cc">Tidak ada delivery</td></tr>') +
+    '<tr class="tot"><td colspan="' + (TG ? 6 : 5) + '" class="n">TOTAL</td><td class="n">' + kgI(sumT(CL)) + '</td><td class="n">' + kgI(sumA(CL)) + '</td><td class="n' + (sumA(CL) - sumT(CL) < 0 ? ' negw' : '') + '">' + (sumT(CL) ? kgI(sumA(CL) - sumT(CL)) : '') + '</td></tr>') +
     (n.b ? '<div class="note">Keterangan: ' + esc(n.b) + '</div>' : '');
   const nx = rAdd(to, 1), DL = plansOn('DLV', nx).map(d => { const x = pdr(d); return {truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[x.mat || ''], tgt:+d.kg || 0, act:0}; });
   h += rpSec('D. &nbsp;PLAN DELIVERY — ' + dHari(nx)) + rpT(H8, (dl(DL, false) || '<tr><td colspan="8" class="cc">Belum ada rencana</td></tr>') + '<tr class="tot"><td colspan="5" class="n">TOTAL</td><td class="n">' + kgI(sumT(DL)) + '</td><td></td><td></td></tr>');
@@ -1529,22 +1549,22 @@ function rptDel(from, to) {
 
 /* ---------- B. Daily Management Report ---------- */
 const custOfProd = p => metaOf(p).cust || ((poList().find(x => x.st !== 'CLOSE' && String(x.type).toUpperCase() === p) || {}).cust) || 'PRODUKSI';
-function mgtData(D) {
-  const T = {};
-  const keys = [...new Set(plans.filter(p => p.tgl === D).map(p => p.shift + '|' + p.tungku))];
-  keys.forEach(k => { const [sh, t] = k.split('|'), p = planOf(D, sh, t); if (!p || !p.alloy) return; const op = +planDr(p).op || 0; if (op) T[p.alloy] = (T[p.alloy] || 0) + op; });
-  const A = {}; rows.filter(r => isN(r) && r.js && r.tgl === D && +r.out > 0).forEach(r => { A[r.alloy] = (A[r.alloy] || 0) + (+r.out || 0); });
+function mgtData(P) {
+  const T = {}, DT = {}, DA = {};
+  const keys = [...new Set(plans.filter(p => inP(P, p.tgl)).map(p => p.tgl + '|' + p.shift + '|' + p.tungku))];
+  keys.forEach(k => { const [tg, sh, t] = k.split('|'), p = planOf(tg, sh, t); if (!p || !p.alloy) return; const op = +planDr(p).op || 0; if (op) { T[p.alloy] = (T[p.alloy] || 0) + op; DT[tg] = (DT[tg] || 0) + op; } });
+  const A = {}; rows.filter(r => isN(r) && r.js && inP(P, r.tgl) && +r.out > 0).forEach(r => { A[r.alloy] = (A[r.alloy] || 0) + (+r.out || 0); DA[r.tgl] = (DA[r.tgl] || 0) + (+r.out || 0); });
   const prods = [...new Set([...Object.keys(T), ...Object.keys(A)])];
   const L = prods.map(p => ({p, c:custOfProd(p), t:T[p] || 0, a:A[p] || 0})).map(x => ({...x, r:x.t ? x.a / x.t : 0}))
     .sort((a, b) => (a.c === 'PRODUKSI') - (b.c === 'PRODUKSI') || a.c.localeCompare(b.c) || a.p.localeCompare(b.p));
   const TT = L.reduce((a, x) => a + x.t, 0), TA = L.reduce((a, x) => a + x.a, 0);
   // incoming
   const IN = {}, ik = (j, s) => j + '|' + s;
-  stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && srcOf(d) !== 'SORTIR' && d.tgl === D).forEach(d => { const x = stDr(d), j = metaOf(x.bahan).kat || x.bahan, k = ik(j, x.pihak || '-'); const o = IN[k] = IN[k] || {j, s:x.pihak || '-', plan:0, sj:0, act:0}; o.sj += +x.kgSJ || 0; o.act += +d.kg || 0; });
-  plansOn('IN', D).forEach(d => { const x = pdr(d), j = x.mat ? (metaOf(String(x.mat).toUpperCase()).kat || String(x.mat).toUpperCase()) : '-', s = x.pihak || '-';
+  stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && srcOf(d) !== 'SORTIR' && inP(P, d.tgl)).forEach(d => { const x = stDr(d), j = metaOf(x.bahan).kat || x.bahan, k = ik(j, x.pihak || '-'); const o = IN[k] = IN[k] || {j, s:x.pihak || '-', plan:0, sj:0, act:0}; o.sj += +x.kgSJ || 0; o.act += +d.kg || 0; });
+  plansR().filter(d => pdr(d).tipe === 'IN' && inP(P, d.tgl)).forEach(d => { const x = pdr(d), j = x.mat ? (metaOf(String(x.mat).toUpperCase()).kat || String(x.mat).toUpperCase()) : '-', s = x.pihak || '-';
     const k = Object.keys(IN).find(q => IN[q].s === s && (j === '-' || IN[q].j === j)) || ik(j, s); const o = IN[k] = IN[k] || {j, s, plan:0, sj:0, act:0}; o.plan += +d.kg || 0; });
   const IL = Object.values(IN).sort((a, b) => a.j.localeCompare(b.j) || a.s.localeCompare(b.s));
-  return {L, TT, TA, IL};
+  return {L, TT, TA, IL, DT, DA};
 }
 function mgtChart(L) {
   if (!L.length) return '<p style="text-align:center;color:#888">Belum ada data</p>';
@@ -1562,96 +1582,103 @@ function mgtChart(L) {
   s += '<g transform="translate(' + (W / 2 - 200) + ',12)"><rect width="12" height="10" fill="#d1d5db"/><text x="16" y="9">Target Output (kg)</text><rect x="140" width="12" height="10" fill="#c00000"/><text x="156" y="9">Actual Output (kg)</text><line x1="280" x2="300" y1="5" y2="5" stroke="#e11d48" stroke-width="2"/><text x="304" y="9">Achievement (%)</text></g>';
   return s + '</svg>';
 }
-function rptMgt(D) {
-  const {L, TT, TA, IL} = mgtData(D), R = TT ? TA / TT : 0, n = noteOf('MGT', D);
-  let h = rpHead('DAILY MANAGEMENT REPORT', 'PRODUKSI &amp; INCOMING MATERIAL<br><b>TANGGAL : ' + dLong(D).toUpperCase() + '</b>', '#a50f15', '#c00000');
+function rptMgt(P) {
+  const D = P.to, {L, TT, TA, IL, DT, DA} = mgtData(P), R = TT ? TA / TT : 0, n = noteOf('MGT', P.key);
+  let h = rpHead(P.PRE + ' MANAGEMENT REPORT', 'PRODUKSI &amp; INCOMING MATERIAL<br><b>' + (P.one ? 'TANGGAL : ' + dLong(D).toUpperCase() : 'PERIODE : ' + P.label.toUpperCase()) + '</b>', '#a50f15', '#c00000');
   h += '<div class="kpis">' + [['TOTAL TARGET OUTPUT', kgI(TT) + ' kg'], ['TOTAL ACTUAL OUTPUT', kgI(TA) + ' kg'], ['ACHIEVEMENT', pctR(R)], ['SELISIH (ACTUAL − TARGET)', kgI(TA - TT) + ' kg']].map(x => '<div class="kpi"><span>' + x[0] + '</span><b>' + x[1] + '</b></div>').join('') + '</div>';
   const byC = {}; L.forEach(x => (byC[x.c] = byC[x.c] || []).push(x));
   const tbl = Object.entries(byC).map(([c, G]) => G.map((x, i) => '<tr>' + (i === 0 ? '<td rowspan="' + G.length + '" class="cc"><b>' + esc(c) + '</b></td>' : '') + tdR(esc(x.p)) + tdR(kgI(x.t), 'n') + tdR(kgI(x.a), 'n') + tdR(x.t ? pctR(x.r) : '—', 'n' + (x.t && x.r < .7 ? ' neg' : '')) + '</tr>').join('')).join('');
   h += '<div class="cols"><div>' + rpSec('REALISASI PRODUKSI PER CUSTOMER &amp; PRODUK') + rpT([['Cust'], ['Produk'], ['Target Output (kg)', 1], ['Actual Output (kg)', 1], ['Achievement (%)', 1]], (tbl || '<tr><td colspan="5" class="cc">Belum ada data. Isi Rencana Produksi & data lot.</td></tr>') +
     '<tr class="tot"><td colspan="2" class="cc">TOTAL</td><td class="n">' + kgI(TT) + '</td><td class="n">' + kgI(TA) + '</td><td class="n">' + pctR(R) + '</td></tr>') + '</div>' +
     '<div>' + rpSec('GRAFIK ACHIEVEMENT PRODUKSI') + '<div style="border:1px solid #e5e7eb;padding:6px">' + mgtChart(L) + '</div></div></div>';
+  if (!P.one) { const dd = daysOf(P).filter(x => DT[x] || DA[x]);
+    h += rpSec('REKAP PER HARI') + rpT([['Tanggal'], ['Target Output (kg)', 1], ['Actual Output (kg)', 1], ['Achievement (%)', 1], ['Selisih (kg)', 1]],
+      (dd.map(x => '<tr>' + tdR(dHari(x)) + tdR(kgI(DT[x] || 0), 'n') + tdR(kgI(DA[x] || 0), 'n') + tdR(DT[x] ? pctR((DA[x] || 0) / DT[x]) : '—', 'n' + (DT[x] && (DA[x] || 0) / DT[x] < .7 ? ' neg' : '')) + tdR(kgI((DA[x] || 0) - (DT[x] || 0)), selCls((DA[x] || 0) - (DT[x] || 0))) + '</tr>').join('') || '<tr><td colspan="5" class="cc">Belum ada data</td></tr>') +
+      '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + kgI(TT) + '</td><td class="n">' + kgI(TA) + '</td><td class="n">' + pctR(R) + '</td><td class="n">' + kgI(TA - TT) + '</td></tr>'); }
   const tIn = IL.reduce((a, x) => a + x.act, 0), byJ = {}; IL.forEach(x => byJ[x.j] = (byJ[x.j] || 0) + x.act);
-  const inT = IL.map((x, i) => '<tr>' + (i === 0 ? '<td rowspan="' + IL.length + '" class="cc">' + dmy(D) + '</td>' : '') + tdR(esc(x.j)) + tdR(esc(x.s)) + tdR(x.plan ? kgI(x.plan) : '', 'n') + tdR(x.sj ? kgI(x.sj) : '—', 'n') + tdR(kgI(x.act), 'n') + '</tr>').join('');
+  const inT = IL.map((x, i) => '<tr>' + (i === 0 ? '<td rowspan="' + IL.length + '" class="cc">' + (P.one ? dmy(D) : dmy(P.from) + ' – ' + dmy(P.to)) + '</td>' : '') + tdR(esc(x.j)) + tdR(esc(x.s)) + tdR(x.plan ? kgI(x.plan) : '', 'n') + tdR(x.sj ? kgI(x.sj) : '—', 'n') + tdR(kgI(x.act), 'n') + '</tr>').join('');
   const auto = [...L.filter(x => x.t && x.r >= 1).map(x => 'Produksi ' + x.p + ' mencapai ' + pctR(x.r) + ' (di atas target).'),
-    TT ? 'Achievement total harian ' + pctR(R) + ' (selisih ' + kgI(TA - TT) + ' kg dari target).' : '',
+    TT ? 'Achievement total ' + (P.one ? 'harian' : 'periode ' + P.label) + ' ' + pctR(R) + ' (selisih ' + kgI(TA - TT) + ' kg dari target).' : '',
     tIn ? 'Incoming material total ' + kgI(tIn) + ' kg (' + Object.entries(byJ).map(([j, v]) => j + ': ' + kgI(v) + ' kg').join('; ') + ').' : ''].filter(Boolean);
   const low = L.filter(x => x.t && x.r < .7).map(x => x.p);
   const tl = bullets(n.b).length ? bullets(n.b) : (low.length ? ['Optimasi output ' + low.join(' & ') + ' (achievement < 70%).'] : []);
   h += '<div class="cols"><div>' + rpSec('LAPORAN INCOMING MATERIAL') + rpT([['Tanggal'], ['Jenis Material'], ['Supplier'], ['Planning Incoming (kg)', 1], ['Surat Jalan (kg)', 1], ['Act Incoming (kg)', 1]], (inT || '<tr><td colspan="6" class="cc">Tidak ada material masuk</td></tr>') +
     (IL.length ? '<tr class="tot"><td colspan="3" class="cc">TOTAL</td><td class="n">' + kgI(IL.reduce((a, x) => a + x.plan, 0)) + '</td><td class="n">' + kgI(IL.reduce((a, x) => a + x.sj, 0)) + '</td><td class="n">' + kgI(tIn) + '</td></tr>' : '')) + '</div>' +
-    '<div class="cols" style="gap:12px"><div>' + rpSec('NOTED / TEMUAN HARIAN') + '<ul class="bl">' + ([...auto, ...bullets(n.a)].map(x => '<li>' + esc(x) + '</li>').join('') || '<li>—</li>') + '</ul></div>' +
+    '<div class="cols" style="gap:12px"><div>' + rpSec(P.one ? 'NOTED / TEMUAN HARIAN' : 'NOTED / TEMUAN') + '<ul class="bl">' + ([...auto, ...bullets(n.a)].map(x => '<li>' + esc(x) + '</li>').join('') || '<li>—</li>') + '</ul></div>' +
     '<div>' + rpSec('RENCANA TINDAK LANJUT') + '<ul class="bl">' + (tl.map(x => '<li>' + esc(x) + '</li>').join('') || '<li>—</li>') + '</ul></div></div></div>';
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
 
 /* ---------- C. Daily Report Sorting Plant ---------- */
-function rptSort(D) {
-  const n = noteOf('SRT', D);
-  const GAN = stoks.filter(d => d.jenis === 'KELUAR' && locOf(d) === 'PPIC' && srcOf(d) === 'PT' && d.tgl === D);
-  const ganName = [...new Set(GAN.map(d => stDr(d).pihak).concat(plansR().filter(d => pdr(d).tipe === 'GAN' && d.tgl >= D).map(d => pdr(d).pihak)).filter(Boolean))].map(x => x.replace(/^PT\.?\s*/i, '')).join(' / ') || 'GAN';
+function rptSort(P) {
+  const D = P.to, n = noteOf('SRT', P.key), HI = P.one ? 'HARI INI' : 'PERIODE INI';
+  const GAN = stoks.filter(d => d.jenis === 'KELUAR' && locOf(d) === 'PPIC' && srcOf(d) === 'PT' && inP(P, d.tgl)).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)) || (+a.ts - +b.ts));
+  const ganName = [...new Set(GAN.map(d => stDr(d).pihak).concat(plansR().filter(d => pdr(d).tipe === 'GAN' && d.tgl >= P.from).map(d => pdr(d).pihak)).filter(Boolean))].map(x => x.replace(/^PT\.?\s*/i, '')).join(' / ') || 'GAN';
   const byM = {}; GAN.forEach(d => byM[stDr(d).bahan] = (byM[stDr(d).bahan] || 0) + (+d.kg || 0));
-  const totG = GAN.reduce((a, d) => a + (+d.kg || 0), 0), RP = plansOn('GAN', D);
+  const totG = GAN.reduce((a, d) => a + (+d.kg || 0), 0), RP = plansR().filter(d => pdr(d).tipe === 'GAN' && inP(P, d.tgl)).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)));
   const nxD = plansR().filter(d => pdr(d).tipe === 'GAN' && d.tgl > D).map(d => d.tgl).sort()[0], NX = nxD ? plansOn('GAN', nxD) : [];
   const box = (t, c, body) => '<div class="box" style="border-color:' + c + '"><div class="boxh" style="background:' + c + '">' + t + '</div>' + body + '</div>';
-  let h = rpHead('DAILY REPORT SORTING PLANT', esc(CO_NAME()).toUpperCase() + ' &nbsp;|&nbsp; UPDATE ' + dLong(D).toUpperCase(), '#0b5566', '#0f7c8c');
+  let h = rpHead(P.PRE + ' REPORT SORTING PLANT', esc(CO_NAME()).toUpperCase() + ' &nbsp;|&nbsp; ' + (P.one ? 'UPDATE ' + dLong(D).toUpperCase() : 'PERIODE ' + P.label.toUpperCase()), '#0b5566', '#0f7c8c');
   h += '<div class="cols" style="margin-top:14px">' +
-    box('AKTUAL DELIVERY ' + esc(ganName).toUpperCase() + ' HARI INI', '#0f7c8c', '<div class="bx2"><table>' + (Object.entries(byM).map(([m, v]) => '<tr><td>' + esc(m) + '</td><td class="n">' + kgI(v) + ' kg</td></tr>').join('') || '<tr><td>—</td></tr>') + '</table><b class="big">' + kgI(totG) + ' kg</b></div>') +
-    box('RENCANA DELIVERY ' + esc(ganName).toUpperCase() + ' HARI INI', '#1f3864', '<div class="bx2"><table>' + (RP.map(d => '<tr><td>' + esc(pdr(d).mat || '') + '</td><td class="n">' + (+d.kg ? kgI(d.kg) + ' kg' : esc(pdr(d).truk || '')) + '</td></tr>').join('') || '<tr><td>—</td></tr>') + '</table><b class="big">' + (RP.length ? (RP.some(d => +d.kg) ? kgI(RP.reduce((a, d) => a + (+d.kg || 0), 0)) + ' kg' : 'Full Truk') : '—') + '</b></div>') +
+    box('AKTUAL DELIVERY ' + esc(ganName).toUpperCase() + ' ' + HI, '#0f7c8c', '<div class="bx2"><table>' + (Object.entries(byM).map(([m, v]) => '<tr><td>' + esc(m) + '</td><td class="n">' + kgI(v) + ' kg</td></tr>').join('') || '<tr><td>—</td></tr>') + '</table><b class="big">' + kgI(totG) + ' kg</b></div>') +
+    box('RENCANA DELIVERY ' + esc(ganName).toUpperCase() + ' ' + HI, '#1f3864', '<div class="bx2"><table>' + (RP.map(d => '<tr><td>' + esc(pdr(d).mat || '') + '</td><td class="n">' + (+d.kg ? kgI(d.kg) + ' kg' : esc(pdr(d).truk || '')) + '</td></tr>').join('') || '<tr><td>—</td></tr>') + '</table><b class="big">' + (RP.length ? (RP.some(d => +d.kg) ? kgI(RP.reduce((a, d) => a + (+d.kg || 0), 0)) + ' kg' : 'Full Truk') : '—') + '</b></div>') +
     box('JADWAL DELIVERY ' + esc(ganName).toUpperCase() + (nxD ? ' ' + dmy(nxD) : ''), '#ea580c', '<div class="bx2" style="justify-content:center"><b class="big">' + (NX.length ? kgI(NX.reduce((a, d) => a + (+d.kg || 0), 0)) + ' kg' : '—') + '</b></div>') + '</div>';
   // stok material
   const SL = itemsFor('PPIC').map(m => invOf(m, 'PPIC')).filter(s => s.tracked && s.kg > 0);
   const lastT = s => (s.ev || []).reduce((m, e) => (e.tgl || '') > m ? e.tgl || '' : m, '') || D;
-  h += rpSec('A. STOK MATERIAL') + rpT([['No.', 0, '46px'], ['Nama Material'], ['Tanggal Update'], ['Kategori'], ['Asal Material'], ['Qty (kg)', 1], ['Lokasi Penyimpanan'], ['Ket.']],
+  h += rpSec('A. STOK MATERIAL (TERKINI)') + rpT([['No.', 0, '46px'], ['Nama Material'], ['Tanggal Update'], ['Kategori'], ['Asal Material'], ['Qty (kg)', 1], ['Lokasi Penyimpanan'], ['Ket.']],
     SL.map((s, i) => { const m = metaOf(s.item); return '<tr>' + tdR(i + 1, 'cc') + tdR(esc(s.item)) + tdR(dmy(lastT(s)), 'cc') + tdR(esc(m.kat || '-'), 'cc') + tdR(esc(m.asal || '-'), 'cc') + tdR(kgI(s.kg), 'n') + tdR(esc(m.lok || '')) + tdR(esc(m.ket || '')) + '</tr>'; }).join('') || '<tr><td colspan="8" class="cc">Stok kosong</td></tr>');
   // sorting plan harian
-  const G = sortGroups(D, D).reverse(), O = {}, shs = new Set();
-  G.forEach(g => g.out.forEach(d => { const m = stDr(d).bahan, s = String(g.shift || d.shift || 1); shs.add(s); const o = O[m] = O[m] || {sh:{}, t:0, ket:new Set()}; o.sh[s] = (o.sh[s] || 0) + (+d.kg || 0); o.t += +d.kg || 0; if (g.ket) o.ket.add(g.ket); }));
+  const G0 = sortGroups(P.from, P.to).reverse(), O = {}, shs = new Set();
+  const G = P.one ? G0 : Object.values(G0.reduce((m, g) => { const k = g.sumber + '|' + g.inp.map(d => stDr(d).bahan).join(','); const x = m[k] = m[k] || {...g, inp:[], out:[], n:0, ket:''}; x.inp.push(...g.inp); x.out.push(...g.out); x.n++; if (g.ket && !x.ket.includes(g.ket)) x.ket = (x.ket ? x.ket + '; ' : '') + g.ket; return m; }, {}));
+  G0.forEach(g => g.out.forEach(d => { const m = stDr(d).bahan, s = String(g.shift || d.shift || 1); shs.add(s); const o = O[m] = O[m] || {sh:{}, t:0, ket:new Set()}; o.sh[s] = (o.sh[s] || 0) + (+d.kg || 0); o.t += +d.kg || 0; if (g.ket) o.ket.add(g.ket); }));
   const SH = [...shs].sort(); if (!SH.length) SH.push('1', '2');
-  h += '<div class="cols"><div style="flex:1.3">' + rpSec('B. SORTING PLAN HARIAN') + rpT([['Material'], ['Stock ' + dmy(D), 1], ...SH.map(s => ['Shift ' + s + ' (kg)', 1]), ['TOTAL', 1], ['Keterangan']],
+  h += '<div class="cols"><div style="flex:1.3">' + rpSec('B. SORTING PLAN ' + (P.one ? 'HARIAN' : 'PERIODE')) + rpT([['Material'], ['Stok terkini', 1], ...SH.map(s => ['Shift ' + s + ' (kg)', 1]), ['TOTAL', 1], ['Keterangan']],
     Object.entries(O).map(([m, o]) => '<tr>' + tdR(esc(m)) + tdR(kgI(invOf(m, 'PPIC').kg), 'n') + SH.map(s => tdR(o.sh[s] ? kgI(o.sh[s]) : '-', 'n')).join('') + tdR('<b>' + kgI(o.t) + '</b>', 'n') + tdR(esc([...o.ket].join('; ') || metaOf(m).ket || '')) + '</tr>').join('') || '<tr><td colspan="' + (4 + SH.length) + '" class="cc">Belum ada hasil sortir</td></tr>') +
     (n.a ? '<div class="notebox"><b>Catatan :</b> ' + esc(n.a) + '</div>' : '') + '</div><div>' +
-    rpSec('C. AKTUAL DELIVERY ' + esc(ganName).toUpperCase() + ' — ' + dmy(D)) + rpT([['Rit / Shift'], ['Material'], ['Tonase (kg)', 1]], (GAN.map(d => '<tr>' + tdR('Shift ' + esc(d.shift) + (stDr(d).rit ? ' · Rit ' + esc(stDr(d).rit) : '')) + tdR(esc(stDr(d).bahan)) + tdR(kgI(d.kg), 'n') + '</tr>').join('') || '<tr><td colspan="3" class="cc">—</td></tr>') + '<tr class="tot"><td colspan="2">TOTAL AKTUAL</td><td class="n">' + kgI(totG) + '</td></tr>') +
-    rpSec('D. RENCANA DELIVERY ' + esc(ganName).toUpperCase() + ' — ' + dmy(D)) + rpT([['Rit'], ['Material'], ['Tonase (kg)', 1]], (RP.map(d => '<tr>' + tdR(esc(pdr(d).truk || '') + (pdr(d).rit ? ' · Rit ' + esc(pdr(d).rit) : '')) + tdR(esc(pdr(d).mat || '')) + tdR(+d.kg ? kgI(d.kg) : 'Full Truk', 'n') + '</tr>').join('') || '<tr><td colspan="3" class="cc">—</td></tr>') + '<tr class="tot"><td colspan="2">TOTAL RENCANA</td><td class="n">' + kgI(RP.reduce((a, d) => a + (+d.kg || 0), 0)) + '</td></tr>') +
+    rpSec('C. AKTUAL DELIVERY ' + esc(ganName).toUpperCase() + ' — ' + (P.one ? dmy(D) : P.label)) + rpT([['Rit / Shift'], ['Material'], ['Tonase (kg)', 1]], (GAN.map(d => '<tr>' + tdR((P.one ? '' : dmy(d.tgl) + ' · ') + 'Shift ' + esc(d.shift) + (stDr(d).rit ? ' · Rit ' + esc(stDr(d).rit) : '')) + tdR(esc(stDr(d).bahan)) + tdR(kgI(d.kg), 'n') + '</tr>').join('') || '<tr><td colspan="3" class="cc">—</td></tr>') + '<tr class="tot"><td colspan="2">TOTAL AKTUAL</td><td class="n">' + kgI(totG) + '</td></tr>') +
+    rpSec('D. RENCANA DELIVERY ' + esc(ganName).toUpperCase() + ' — ' + (P.one ? dmy(D) : P.label)) + rpT([['Rit'], ['Material'], ['Tonase (kg)', 1]], (RP.map(d => '<tr>' + tdR((P.one ? '' : dmy(d.tgl) + ' · ') + esc(pdr(d).truk || '') + (pdr(d).rit ? ' · Rit ' + esc(pdr(d).rit) : '')) + tdR(esc(pdr(d).mat || '')) + tdR(+d.kg ? kgI(d.kg) : 'Full Truk', 'n') + '</tr>').join('') || '<tr><td colspan="3" class="cc">—</td></tr>') + '<tr class="tot"><td colspan="2">TOTAL RENCANA</td><td class="n">' + kgI(RP.reduce((a, d) => a + (+d.kg || 0), 0)) + '</td></tr>') +
     rpSec('E. JADWAL DELIVERY ' + esc(ganName).toUpperCase() + (nxD ? ' — ' + dmy(nxD) : '')) + rpT([['Tanggal'], ['Material'], ['Tonase (kg)', 1]], (NX.map(d => '<tr>' + tdR(dHari(d.tgl)) + tdR(esc(pdr(d).mat || '')) + tdR(kgI(d.kg), 'n') + '</tr>').join('') || '<tr><td colspan="3" class="cc">—</td></tr>') + '<tr class="tot"><td colspan="2">TOTAL JADWAL</td><td class="n">' + kgI(NX.reduce((a, d) => a + (+d.kg || 0), 0)) + '</td></tr>') +
     (n.b ? '<div class="note">Keterangan: ' + esc(n.b) + '</div>' : '') + '</div></div>';
   // pemisahan material
   const outs = [...new Set(G.flatMap(g => g.out.map(d => stDr(d).bahan)))];
   h += rpSec('F. DETAIL PEMISAHAN MATERIAL') + rpT([['Supplier / Material'], ['Total (kg)', 1], ...outs.map(o => [esc(o) + ' (kg)', 1]), ['Ket.']],
-    G.map(g => { const t = g.out.reduce((a, d) => a + (+d.kg || 0), 0); return '<tr>' + tdR(esc(g.sumber || '-') + (g.inp.length ? ' · ' + esc(g.inp.map(d => stDr(d).bahan).join(', ')) : '') + '<br><small>Shift ' + esc(g.shift) + ' (' + dmy(g.tgl) + ')</small>') + tdR('<b>' + kgI(t) + '</b>', 'n') + outs.map(o => { const v = g.out.filter(d => stDr(d).bahan === o).reduce((a, d) => a + (+d.kg || 0), 0); return tdR(v ? kgI(v) : '-', 'n'); }).join('') + tdR(esc(g.ket)) + '</tr>'; }).join('') || '<tr><td colspan="' + (3 + outs.length) + '" class="cc">Belum ada hasil sortir</td></tr>');
+    G.map(g => { const t = g.out.reduce((a, d) => a + (+d.kg || 0), 0); return '<tr>' + tdR(esc(g.sumber || '-') + (g.inp.length ? ' · ' + esc(g.inp.map(d => stDr(d).bahan).join(', ')) : '') + '<br><small>' + (P.one ? 'Shift ' + esc(g.shift) + ' (' + dmy(g.tgl) + ')' : g.n + 'x sortir dalam periode') + '</small>') + tdR('<b>' + kgI(t) + '</b>', 'n') + outs.map(o => { const v = g.out.filter(d => stDr(d).bahan === o).reduce((a, d) => a + (+d.kg || 0), 0); return tdR(v ? kgI(v) : '-', 'n'); }).join('') + tdR(esc(g.ket)) + '</tr>'; }).join('') || '<tr><td colspan="' + (3 + outs.length) + '" class="cc">Belum ada hasil sortir</td></tr>');
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
 
 /* ---------- D. Daily Report Produksi (per mesin) ---------- */
-function rptProd(D, SH) {
-  const L = rows.filter(r => isN(r) && r.tgl === D && (!SH || String(r.shift) === SH));
-  const K = kuras.filter(k => k.tgl === D && (!SH || String(k.shift) === SH));
+function rptProd(P, SH) {
+  const D = P.to, L = rows.filter(r => isN(r) && inP(P, r.tgl) && (!SH || String(r.shift) === SH));
+  const K = kuras.filter(k => inP(P, k.tgl) && (!SH || String(k.shift) === SH));
   const shs = [...new Set(L.map(r => String(r.shift)).concat(K.map(k => String(k.shift))))].sort();
   const M = cfg.tungku.filter(t => L.some(r => r.tungku === t) || K.some(k => k.tungku === t)).concat([...new Set(L.map(r => r.tungku))].filter(t => !cfg.tungku.includes(t)));
   const R2 = M.map(t => { const l = L.filter(r => r.tungku === t), i = l.reduce((a, r) => a + inputOf(r), 0), o = l.reduce((a, r) => a + (+r.out || 0), 0);
-    const ket = [...new Set(K.filter(k => k.tungku === t).map(k => 'KURAS (S' + k.shift + ')'))];
-    if (i > 0 && !o) ket.push('AWALAN');
+    const kk = K.filter(k => k.tungku === t), ket = P.one ? [...new Set(kk.map(k => 'KURAS (S' + k.shift + ')'))] : (kk.length ? ['KURAS ' + kk.length + 'x'] : []);
+    if (i > 0 && !o) ket.push(P.one ? 'AWALAN' : 'BELUM ADA OUTPUT');
     return {t, p:[...new Set(l.map(r => r.alloy).filter(Boolean))].join(' / '), i, o, ket}; });
-  const TI = R2.reduce((a, x) => a + x.i, 0), TO = R2.reduce((a, x) => a + x.o, 0), n = noteOf('PRD', D);
-  let h = rpHead('DAILY REPORT PRODUKSI', esc(CO_NAME()).toUpperCase() + '<br><b>' + dHari(D).replace(/-/g, '/') + ' &nbsp;|&nbsp; Shift ' + (shs.length ? shs.join(' & ') : (SH || '-')) + '</b>', '#a50f15', '#c00000');
+  const TI = R2.reduce((a, x) => a + x.i, 0), TO = R2.reduce((a, x) => a + x.o, 0), n = noteOf('PRD', P.key);
+  let h = rpHead(P.PRE + ' REPORT PRODUKSI', esc(CO_NAME()).toUpperCase() + '<br><b>' + (P.one ? dHari(D).replace(/-/g, '/') : 'Periode ' + P.label) + ' &nbsp;|&nbsp; Shift ' + (shs.length ? shs.join(' & ') : (SH || '-')) + '</b>', '#a50f15', '#c00000');
   h += '<div style="height:14px"></div>' + rpT([['Mesin'], ['Nama Produk'], ['Input (kg)', 1], ['Output (kg)', 1], ['Recovery', 1], ['Keterangan']],
     (R2.map(x => '<tr>' + tdR('<b>' + esc(x.t) + '</b>') + tdR(esc(x.p || '-')) + tdR(fmt(x.i), 'n') + tdR(fmt(x.o), 'n') + tdR(x.i && x.o ? pctR(x.o / x.i) : '-', 'n' + (x.i && x.o && x.o / x.i < .7 ? ' neg' : '')) +
       tdR(x.ket.length ? x.ket.map(k => '<span class="tag">' + k + '</span>').join(' ') : '-', 'cc') + '</tr>').join('') || '<tr><td colspan="6" class="cc">Belum ada data produksi</td></tr>') +
     '<tr class="tot"><td colspan="2" class="cc" style="font-size:18px">TOTAL</td><td class="n" style="font-size:16px">' + fmt(TI) + '</td><td class="n" style="font-size:16px">' + fmt(TO) + '</td><td class="n" style="font-size:16px">' + (TI ? pctR(TO / TI) : '-') + '</td><td></td></tr>') +
     '<div class="kpis">' + [['TOTAL INPUT', fmt(TI) + ' kg'], ['TOTAL OUTPUT', fmt(TO) + ' kg'], ['RECOVERY', TI ? pctR(TO / TI) : '-']].map((x, i) => '<div class="kpi"' + (i === 2 ? ' style="border-top-color:#15803d"' : '') + '><span>' + x[0] + '</span><b' + (i === 2 ? ' style="color:#15803d"' : '') + '>' + x[1] + '</b></div>').join('') + '</div>' +
-    '<div class="foot">Input = material dimasukkan ke tungku (termasuk lelehan, tanpa bahan tambahan). Output = ingot. Recovery = Output ÷ Input. AWALAN = sudah charging tapi belum ada output.</div>' +
+    (P.one ? '' : (() => { const dd = daysOf(P).map(x => { const l = L.filter(r => r.tgl === x); return {x, i:l.reduce((a, r) => a + inputOf(r), 0), o:l.reduce((a, r) => a + (+r.out || 0), 0)}; }).filter(z => z.i || z.o);
+      return rpSec('REKAP PER HARI') + rpT([['Tanggal'], ['Input (kg)', 1], ['Output (kg)', 1], ['Recovery', 1]], (dd.map(z => '<tr>' + tdR(dHari(z.x)) + tdR(fmt(z.i), 'n') + tdR(fmt(z.o), 'n') + tdR(z.i && z.o ? pctR(z.o / z.i) : '-', 'n' + (z.i && z.o && z.o / z.i < .7 ? ' neg' : '')) + '</tr>').join('') || '<tr><td colspan="4" class="cc">—</td></tr>') +
+        '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TI) + '</td><td class="n">' + fmt(TO) + '</td><td class="n">' + (TI ? pctR(TO / TI) : '-') + '</td></tr>'); })()) +
+    '<div class="foot">Input = material dimasukkan ke tungku (termasuk lelehan, tanpa bahan tambahan). Output = ingot. Recovery = Output ÷ Input. AWALAN / BELUM ADA OUTPUT = sudah charging tapi belum ada output.</div>' +
     (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
-const RPT_TABS = {rProd:'Daily Report Produksi', rDel:'Delivery Finish Good', rMgt:'Management Produksi & Incoming', rSort:'Sorting Plant'};
+const RPT_TABS = {rProd:'Report Produksi', rDel:'Delivery Finish Good', rMgt:'Management Produksi & Incoming', rSort:'Sorting Plant'};
 function rptPanel(t) {
-  const r = B.rd || (B.rd = {from:wibDate().slice(0, 8) + '01', to:wibDate(), d:wibDate()});
-  const doc = t === 'rProd' ? rptProd(r.d, r.sh || '') : t === 'rDel' ? rptDel(r.from, r.to) : t === 'rMgt' ? rptMgt(r.d) : rptSort(r.d);
-  const nt = t === 'rProd' ? noteForm('PRD', r.d) : t === 'rDel' ? noteForm('DEL', r.to) : t === 'rMgt' ? noteForm('MGT', r.d) : noteForm('SRT', r.d);
-  const hint = {rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Terima Barang PPIC dan rencana material datang.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
-  return '<div class="hero noprint"><h2>' + RPT_TABS[t] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t, t === 'rDel') + nt + '<div class="rpwrap">' + doc + '</div>';
+  const P = rPer(), sh = (B.rd || {}).sh || '';
+  const doc = t === 'rProd' ? rptProd(P, sh) : t === 'rDel' ? rptDel(P) : t === 'rMgt' ? rptMgt(P) : rptSort(P);
+  const code = {rProd:'PRD', rDel:'DEL', rMgt:'MGT', rSort:'SRT'}[t], nt = noteForm(code, P.key, P.one ? dmy(P.from) : P.label);
+  const hint = {rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Terima Barang PPIC dan rencana material datang.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
+  return '<div class="hero noprint"><h2>' + RPT_TABS[t] + ' · ' + MODES[P.m] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t) + nt + '<div class="rpwrap">' + doc + '</div>';
 }
-
 /* ---------- Menu Produk & Material (daftar item) ---------- */
 function itemPanel(kind) {
   const P = kind === 'produk';
@@ -1927,7 +1954,7 @@ function navHtml() {
       b('invPPIC', 'Stok PPIC') + b('ppIn', 'Terima Barang') + b('ppOut', 'Kirim Barang') + b('sortir', 'Hasil Sortir') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') : '') +
-    (tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN HARIAN</small>' + b('rProd', 'Daily Report Produksi') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
+    (tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rProd', 'Report Produksi') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
     '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
@@ -2362,7 +2389,7 @@ async function act(a, v, k) {
     }
     case 'rpdl': {
       if (!$('rp-doc')) return;
-      const r = B.rd, nm = {rProd:'Daily-Report-Produksi-' + r.d + (r.sh ? '-shift' + r.sh : ''), rDel:'Laporan-Delivery-FG-' + r.to, rMgt:'Daily-Management-Report-' + r.d, rSort:'Daily-Report-Sorting-Plant-' + r.d}[k] || 'Laporan';
+      const P = rPer(), sf = P.one ? P.from : P.from + '_sd_' + P.to, nm = {rProd:P.NM + '-Report-Produksi-' + sf + ((B.rd || {}).sh ? '-shift' + B.rd.sh : ''), rDel:'Laporan-Delivery-FG-' + (P.m === 'D' ? '' : MODES[P.m] + '-') + sf, rMgt:P.NM + '-Management-Report-' + sf, rSort:P.NM + '-Report-Sorting-Plant-' + sf}[k] || 'Laporan';
       say('Menyiapkan ' + (v === 'pdf' ? 'PDF' : v === 'xlsx' ? 'Excel' : 'gambar') + '…', 'ok');
       try {
         if (v === 'xlsx') { await rptExcel(nm); say('Laporan diunduh: ' + nm + '.xlsx', 'ok'); return; }
@@ -2633,7 +2660,8 @@ $('app').addEventListener('change', e => {
   if (e.target.id === 'mtj') { MT.j = e.target.value; return render(); }
   if (e.target.id === 'pof') { B.poF = e.target.value; return render(); }
   if (e.target.id === 'rp-t') { B.rpT = e.target.value; return bgRender(); }
-  if (['rd-from','rd-to','rd-d','rd-sh'].includes(e.target.id)) { B.rd = B.rd || {}; B.rd[e.target.id.slice(3)] = e.target.value; if (B.rd.from > B.rd.to) B.rd.from = B.rd.to; return bgRender(); }
+  if (['rd-from','rd-to','rd-d','rd-sh','rd-m','rd-mo'].includes(e.target.id)) { rPer(); const k = e.target.id.slice(3), v = e.target.value; if (k === 'mo') { if (v) B.rd.d = v + '-01'; } else B.rd[k] = v;
+    if (k === 'm' && v === 'C' && B.rd.from > B.rd.to) B.rd.from = B.rd.to; return render(); }
   if (e.target.classList.contains('lnb')) return lnHints();
   if (e.target.classList.contains('lnlot')) { const b = e.target.selectedOptions[0]?.dataset.b, it = $(d.p + 'b' + d.i); if (b && it) it.value = b; return lnHints(); }
   if (e.target.id === 'lot-all') { document.querySelectorAll('.lotc').forEach(c => { c.checked = e.target.checked; ST.sel[c.value] = c.checked; }); return; }
