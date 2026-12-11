@@ -305,6 +305,12 @@ label{font-size:12px;font-weight:600;color:var(--mut)}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .grid2 .card{margin:0}
 .grid2{margin-bottom:16px}
+.acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.act{display:flex;align-items:center;gap:12px;text-align:left;padding:14px;border:1.5px solid var(--bd);border-left:5px solid var(--ac);border-radius:12px;background:var(--card);color:var(--tx);cursor:pointer;width:100%;min-height:72px}
+.act:hover{border-color:var(--ac);box-shadow:0 2px 8px #0001}
+.act .ai{flex:none;width:40px;height:40px;border-radius:10px;background:var(--ac);display:grid;place-items:center}
+.act .ai svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.act b{display:block;font-size:15px}.act small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px;font-weight:400}
 /* laporan harian */
 .rpwrap{overflow:auto;background:#cbd5e1;padding:14px;border-radius:12px}
 .rp{width:1200px;background:#fff;color:#1f2937;font:13px/1.35 Arial,Helvetica,sans-serif;padding:26px 30px 18px;margin:0 auto;box-sizing:border-box}
@@ -1066,7 +1072,9 @@ function invPanel(loc) {
   let h = '';
   if (S === 'sum') {
     h = sum + pendingCard(loc);
-    if (loc === 'PPIC') h += '<div class="card"><h2>Transaksi PPIC</h2><p class="mut" style="margin-top:0">Penerimaan dan pengiriman dicatat di menu masing-masing.</p><div class="chips">' + (ok ? '<button class="p" data-a="tab" data-v="ppIn" style="width:auto">Terima Barang</button><button class="p" data-a="tab" data-v="ppOut" style="width:auto;background:#2563eb">Kirim Barang</button>' : '') + go('item', 'Lihat stok per item') + go('mut', 'Mutasi per periode') + '</div></div>';
+    if (loc === 'PPIC') h += '<div class="card"><h2>Transaksi PPIC</h2>' + (ok ? '<div class="acts">' + [['ppIn', 'Terima Barang', 'Bahan masuk dari supplier, PT lain, atau tolling', '#15803d'], ['ppOut', 'Kirim Barang', 'Ke Produksi, customer, atau PT lain (GAN)', '#2563eb'], ['sortir', 'Hasil Sortir', 'Catat hasil sortir per shift', '#0f7c8c']]
+        .map(([k, n, d, c]) => '<button class="act" data-a="tab" data-v="' + k + '" style="--ac:' + c + '"><span class="ai"><svg viewBox="0 0 24 24">' + NAV_IC[k] + '</svg></span><span><b>' + n + '</b><small>' + d + '</small></span></button>').join('') + '</div>' : '') +
+      '<div class="chips" style="margin-top:12px">' + go('item', 'Lihat stok per item') + go('mut', 'Mutasi per periode') + '</div></div>';
     if (loc === 'PROD') { const n = lotsReady().length; h += '<div class="card"><h2>Lot siap diserahkan ke FG: ' + n + '</h2><div class="chips">' + go('hand', 'Buka serah terima', n ? 'p' : 's') + go('item', 'Lihat stok per item') + '</div></div>'; }
     if (loc === 'FG') h += '<div class="card"><h2>Finish Good</h2><div class="chips">' + (ok ? go('kirim', 'Kirim ke customer', 'p') : '') + go('lot', 'Lot di FG (' + lotsInFG().length + ')') + go('item', 'Lihat stok per item') + '</div></div>';
   } else if (S === 'hand') {
@@ -1801,13 +1809,13 @@ function navHtml() {
   const grp = (T, k0, n0) => { const on = B.tab in T; return '<button data-a="tab" data-v="' + k0 + '"' + (on ? ' class="on"' : '') + '>' + navIc(k0) + '<span>' + n0 + '</span></button>' +
     (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
   return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
-    '<small>PRODUK & MATERIAL</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
-    (canLoc('PPIC') ? '<small>PPIC</small>' + b('ppIn', 'Terima Barang') + b('ppOut', 'Kirim Barang') + b('sortir', 'Hasil Sortir') : '') +
+    (seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG') ? '<small>STOK & TRANSAKSI</small>' : '') +
+      b('invPPIC', 'Stok PPIC') + b('ppIn', 'Terima Barang') + b('ppOut', 'Kirim Barang') + b('sortir', 'Hasil Sortir') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') : '') +
-    (tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN HARIAN</small>' + b('rProd', 'Daily Report Produksi') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
-    (seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG') ? '<small>STOK DIVISI</small>' : '') + b('invPPIC', 'Stok PPIC') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') : '') +
-    (P ? '<small>LAPORAN</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
+    (tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN HARIAN</small>' + b('rProd', 'Daily Report Produksi') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
+    (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
+    '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
     '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
     '<small>ADMINISTRASI</small>' + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
     '<div class="logout"><button data-a="logout">' + navIc('logout') + '<span>Keluar</span></button></div></aside>';
