@@ -952,7 +952,7 @@ function invEvents(item, loc) {
     if (d.jenis === 'TRF') {
       if (x.from === loc && x.st !== 'TOLAK' && x.st !== 'BATAL') ev.push({ts:+d.ts, tgl:d.tgl, j:'TRFOUT', lb:'Kirim ke ' + LOCS[x.to], q:-(+d.kg || 0), p:-(+d.pcs || 0),
         ket:[x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', x.st === 'KIRIM' ? 'belum diterima' : (+x.kgT !== +d.kg ? 'diterima ' + fmt(x.kgT) + ' kg' : ''), d.ket].filter(Boolean).join(' · '), by:who(d), id:d.id});
-      if (x.to === loc && x.st === 'TERIMA') ev.push({ts:+x.tsT || +d.ts, tgl:x.tglT || d.tgl, j:'TRFIN', lb:'Terima dari ' + LOCS[x.from], q:+x.kgT || 0, p:+x.pcsT || 0,
+      if (x.to === loc && x.st === 'TERIMA') ev.push({id2:d.id, ts:+x.tsT || +d.ts, tgl:x.tglT || d.tgl, j:'TRFIN', lb:'Terima dari ' + LOCS[x.from], q:+x.kgT || 0, p:+x.pcsT || 0,
         ket:[x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', +x.kgT !== +d.kg ? 'dikirim ' + fmt(d.kg) + ' kg (selisih ' + fmt(x.kgT - d.kg) + ')' : ''].filter(Boolean).join(' · '), by:x.byT || ''});
       return;
     }
@@ -1022,10 +1022,10 @@ const pihakList = () => [...new Set(stoks.map(d => stDr(d).pihak).filter(Boolean
 function pendingCard(loc) {
   const P = pendingTo(loc), F = pendingFrom(loc), ok = canLoc(loc);
   const rowIn = d => { const x = stDr(d), prod = cfg.alloy.includes(x.bahan);
-    return '<tr><td>' + wib(d.ts) + '</td><td>' + esc(LOCS[x.from]) + '</td><td><b>' + esc(x.bahan) + '</b>' + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.sj ? '<br><small class="mut">SJ ' + esc(x.sj) + '</small>' : '') + '</td><td class="n">' + kgTxt(d.kg, d.pcs, prod) + '</td>' +
+    return '<tr><td>' + wib(d.ts) + '</td><td>' + esc(LOCS[x.from]) + '</td><td><b>' + esc(x.bahan) + '</b>' + fotoLink(d) + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.sj ? '<br><small class="mut">SJ ' + esc(x.sj) + '</small>' : '') + '</td><td class="n">' + kgTxt(d.kg, d.pcs, prod) + '</td>' +
       (ok ? '<td class="noprint"><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="number" step="any" id="rk-' + esc(d.id) + '" value="' + esc(d.kg) + '" style="width:110px" title="Berat diterima (kg)">' + (prod ? '<input type="number" step="1" id="rp-' + esc(d.id) + '" value="' + esc(d.pcs || '') + '" style="width:80px" title="PCS diterima">' : '') +
         '<button class="p" data-a="trfok" data-v="' + esc(d.id) + '" style="width:auto">Terima</button><button class="s" data-a="trfno" data-v="' + esc(d.id) + '">Tolak</button></div></td>' : '<td></td>') + '</tr>'; };
-  const rowOut = d => { const x = stDr(d); return '<tr><td>' + wib(d.ts) + '</td><td>' + esc(LOCS[x.to]) + '</td><td><b>' + esc(x.bahan) + '</b>' + (x.lot ? ' · Lot ' + esc(x.lot) : '') + '</td><td class="n">' + kgTxt(d.kg, d.pcs, cfg.alloy.includes(x.bahan)) + '</td><td class="noprint">' + (ok ? '<button class="s" data-a="trfcancel" data-v="' + esc(d.id) + '">' + (B.sure === d.id ? 'Yakin batalkan?' : 'Batalkan') + '</button>' : '') + '</td></tr>'; };
+  const rowOut = d => { const x = stDr(d); return '<tr><td>' + wib(d.ts) + '</td><td>' + esc(LOCS[x.to]) + '</td><td><b>' + esc(x.bahan) + '</b>' + fotoLink(d) + (x.lot ? ' · Lot ' + esc(x.lot) : '') + '</td><td class="n">' + kgTxt(d.kg, d.pcs, cfg.alloy.includes(x.bahan)) + '</td><td class="noprint">' + (ok ? '<button class="s" data-a="trfcancel" data-v="' + esc(d.id) + '">' + (B.sure === d.id ? 'Yakin batalkan?' : 'Batalkan') + '</button>' : '') + '</td></tr>'; };
   return (P.length ? '<div class="card" style="border-left:4px solid #f59e0b"><h2>Perlu diterima (' + P.length + ')</h2><p class="mut" style="margin-top:0">Periksa barang yang datang. Kalau berat sebenarnya berbeda, ubah angkanya dulu lalu klik Terima.</p><div class="tw">' +
       tb([['Dikirim'], ['Dari'], ['Item'], ['Kg dikirim', 1], ['Terima (kg' + (loc !== 'PPIC' ? ' / pcs' : '') + ')']], P.map(rowIn).join('')) + '</div></div>' : '') +
     (F.length ? '<div class="card"><h2>Dalam pengiriman — menunggu diterima (' + F.length + ')</h2><div class="tw">' + tb([['Dikirim'], ['Ke'], ['Item'], ['Kg', 1], ['']], F.map(rowOut).join('')) + '</div></div>' : '');
@@ -1054,7 +1054,7 @@ function kartuStok(item, loc) {
   const s = invOf(item, loc), ev = s.ev, withP = loc !== 'PPIC' && cfg.alloy.includes(item);
   let bal = 0, balp = 0;
   const tr = ev.map(e => { if (e.j === 'OPNAME') { bal = e.set; balp = e.setp; } else { bal += e.q; balp += e.p || 0; }
-    return '<tr><td>' + wib(e.ts) + '</td><td><span class="badge" style="background:' + (J_COLOR[e.j] || '#64748b') + '">' + esc(e.lb) + '</span></td><td style="white-space:normal">' + esc(e.ket) + '</td>' +
+    return '<tr><td>' + wib(e.ts) + '</td><td><span class="badge" style="background:' + (J_COLOR[e.j] || '#64748b') + '">' + esc(e.lb) + '</span></td><td style="white-space:normal">' + esc(e.ket) + ((e.id || e.id2) ? fotoLink(stoks.find(z => z.id === (e.id || e.id2))) : '') + '</td>' +
       '<td class="n">' + (e.j === 'OPNAME' ? '= ' + fmt(e.set) : (e.q > 0 ? '+' : '') + fmt(e.q)) + '</td>' + (withP ? '<td class="n">' + (e.j === 'OPNAME' ? '= ' + fmt(e.setp) : e.p ? (e.p > 0 ? '+' : '') + fmt(e.p) : '') + '</td>' : '') + '<td class="n"><b>' + fmt(bal) + '</b>' + (withP ? ' / ' + fmt(balp) + ' pcs' : '') + '</td><td>' + esc(e.by) + '</td>' +
       '<td class="noprint">' + (e.id && can('delstok') && canLoc(loc) && e.j !== 'TRFOUT' ? '<button class="s" data-a="stokdel" data-v="' + esc(e.id) + '">' + (B.sure === e.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td></tr>'; });
   return '<div class="card" id="kartu"><h2>Kartu stok · ' + esc(item) + ' · ' + LOCS[loc] + '</h2><div class="chips noprint"><button class="s" data-a="invb" data-v="" data-k="' + loc + '">Tutup</button><button class="s" data-a="stokcsv" data-v="' + esc(item) + '" data-k="' + loc + '">Unduh CSV</button></div>' +
@@ -1378,7 +1378,7 @@ const inP = (P, tgl) => tgl >= P.from && tgl <= P.to;
 const daysOf = P => { const L = []; for (let x = P.from; x <= P.to && L.length < 400; x = rAdd(x, 1)) L.push(x); return L; };
 const noteId = (t, d) => 'note-' + t + '-' + d;
 const noteOf = (t, d) => { const n = rptDocs.find(x => x.id === noteId(t, d)); return n ? pdr(n) : {}; };
-const NOTE_LB = {PRD:['Catatan produksi', 'Keterangan tambahan'], DEL:['Keterangan PO', 'Keterangan delivery hari ini'], MGT:['Noted / temuan harian (satu baris = satu poin)', 'Rencana tindak lanjut (satu baris = satu poin)'], SRT:['Catatan sorting', 'Keterangan delivery GAN']};
+const NOTE_LB = {STR:['Catatan serah terima', 'Keterangan tambahan'], PRD:['Catatan produksi', 'Keterangan tambahan'], DEL:['Keterangan PO', 'Keterangan delivery hari ini'], MGT:['Noted / temuan harian (satu baris = satu poin)', 'Rencana tindak lanjut (satu baris = satu poin)'], SRT:['Catatan sorting', 'Keterangan delivery GAN']};
 const noteForm = (t, d, lb) => { const n = noteOf(t, d); return '<details class="card"' + (n.a || n.b ? '' : ' open') + '><summary><b>Catatan laporan ' + (lb || dmy(d)) + '</b> <small class="mut">(ikut tercetak di laporan)</small></summary>' +
   field(NOTE_LB[t][0], '<textarea id="rn-a" rows="3" style="width:100%">' + esc(n.a || '') + '</textarea>') + field(NOTE_LB[t][1], '<textarea id="rn-b" rows="3" style="width:100%">' + esc(n.b || '') + '</textarea>') +
   '<div style="margin-top:10px"><button class="s" data-a="rpnote" data-v="' + t + '" data-k="' + d + '" style="width:auto">Simpan catatan</button></div></details>'; };
@@ -1398,7 +1398,7 @@ function rptCtrl(tab) {
       : P.m === 'W' ? '<div><label>Pilih tanggal di minggu itu</label><input id="rd-d" type="date" value="' + P.d + '"></div><div><label>&nbsp;</label><div class="mut" style="padding:9px 0">Senin ' + dmy(P.from) + ' – Minggu ' + dmy(P.to) + '</div></div>'
       : P.m === 'M' ? '<div><label>Bulan</label><input id="rd-mo" type="month" value="' + P.d.slice(0, 7) + '"></div>'
       : '<div><label>Dari</label><input id="rd-from" type="date" value="' + P.from + '"></div><div><label>Sampai</label><input id="rd-to" type="date" value="' + P.to + '"></div>') +
-    (tab === 'rProd' ? '<div><label>Shift</label><select id="rd-sh">' + opt([['', 'Semua shift'], ['1', 'Shift 1'], ['2', 'Shift 2'], ['3', 'Shift 3']], r.sh || '') + '</select></div>' : '') +
+    (tab === 'rSt' ? '<div><label>Arah</label><select id="rd-ar">' + opt(Object.entries(AR), r.ar || 'ALL') + '</select></div>' : '') + (tab === 'rProd' ? '<div><label>Shift</label><select id="rd-sh">' + opt([['', 'Semua shift'], ['1', 'Shift 1'], ['2', 'Shift 2'], ['3', 'Shift 3']], r.sh || '') + '</select></div>' : '') +
     '<div style="flex:1"></div><button class="p" data-a="rpdl" data-v="pdf" data-k="' + tab + '" style="width:auto">⬇ PDF</button><button class="s" data-a="rpdl" data-v="png" data-k="' + tab + '" style="width:auto">⬇ Gambar (PNG)</button><button class="s" data-a="rpdl" data-v="xlsx" data-k="' + tab + '" style="width:auto;border-color:#15803d;color:#15803d">⬇ Excel</button></div></div>';
 }
 const LIB_H2C = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', LIB_PDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
@@ -1446,8 +1446,9 @@ async function rptExcel(nm) {
         while (occ[i + '|' + j]) j++;
         const cspan0 = td.colSpan || 1, cspan = cspan0 + (ci === cells.length - 1 ? ext : 0), rspan = td.rowSpan || 1, col = C0 + j, txt = td.innerText.replace(/\n+/g, ' ').trim(), th = td.tagName === 'TH';
         for (let a = 0; a < rspan; a++) for (let b = 0; b < cspan; b++) occ[(i + a) + '|' + (j + b)] = 1;
-        const cell = row.getCell(col), x = th ? {v:txt} : xlVal(txt);
+        const cell = row.getCell(col), x = th ? {v:txt} : xlVal(txt), lk = !th && td.querySelector('a[href]');
         cell.value = x.v === '' ? null : x.v; if (x.f) cell.numFmt = x.f;
+        if (lk && /^https?:/.test(lk.href) && (td.querySelector('img') || /📷/.test(txt))) cell.value = {text:'Lihat foto', hyperlink:lk.href};
         const tot = cls.includes('tot'), grp = cls.includes('grp'), sub = cls.includes('sub'), tc = td.className || '';
         cell.font = {name:'Calibri', size:th ? 10.5 : 11, bold:th || tot || grp || sub || !!td.querySelector('b, .tag'), color:{argb:th || tot ? 'FFFFFFFF' : tc.includes('neg') || td.querySelector('.tag') ? 'FFC00000' : 'FF1F2937'}};
         cell.alignment = {vertical:'middle', wrapText:true, horizontal:th ? 'center' : tc.includes('cc') ? 'center' : (typeof x.v === 'number' || tc.includes('n')) ? 'right' : 'left', indent:!th && typeof x.v !== 'number' && !tc.includes('cc') ? 1 : 0};
@@ -1671,18 +1672,43 @@ function rptProd(P, SH) {
     (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
-const RPT_TABS = {rProd:'Report Produksi', rDel:'Delivery Finish Good', rMgt:'Management Produksi & Incoming', rSort:'Sorting Plant'};
+
+/* ---------- E. Laporan Serah Terima Barang (PPIC → Produksi, Produksi → FG): kirim vs terima, selisih timbangan, foto ---------- */
+const AR = {ALL:'Semua arah', PP:'PPIC → Produksi', PF:'Produksi → Finish Good'};
+function rptSt(P) {
+  const ar = (B.rd || {}).ar || 'ALL';
+  const L = stoks.filter(d => d.jenis === 'TRF' && inP(P, d.tgl) && (ar === 'ALL' || (ar === 'PP' ? stDr(d).from === 'PPIC' && stDr(d).to === 'PROD' : stDr(d).from === 'PROD' && stDr(d).to === 'FG'))).sort((a, b) => +a.ts - +b.ts);
+  const T = L.filter(d => stDr(d).st === 'TERIMA'), sl = d => (+stDr(d).kgT || 0) - (+d.kg || 0);
+  const tk = T.reduce((a, d) => a + (+d.kg || 0), 0), tt = T.reduce((a, d) => a + (+stDr(d).kgT || 0), 0), nS = T.filter(d => Math.abs(sl(d)) > 0.0001).length;
+  const by = d => (d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, ''), byT = d => String(stDr(d).byT || '').replace(/^(Backoffice|Gudang) · /, '');
+  const stTxt = {KIRIM:'Belum diterima', TERIMA:'Diterima', TOLAK:'Ditolak', BATAL:'Batal'};
+  let h = rpHead('LAPORAN SERAH TERIMA BARANG', esc(CO_NAME()).toUpperCase() + '<br><b>' + (P.one ? dHari(P.from).replace(/-/g, '/') : 'Periode ' + P.label) + ' &nbsp;|&nbsp; ' + AR[ar] + '</b>', '#3b0764', '#6d28d9');
+  h += '<div class="kpis">' + [['JUMLAH KIRIMAN', L.length + ''], ['TOTAL DIKIRIM (diterima)', fmt(tk) + ' kg'], ['TOTAL DITERIMA', fmt(tt) + ' kg'], ['SELISIH TIMBANGAN', fmt(tt - tk) + ' kg'], ['KIRIMAN BERSELISIH', nS + '']].map((x, i) => '<div class="kpi"' + (i === 3 && tt - tk < 0 ? ' style="border-top-color:#c00000"' : '') + '><span>' + x[0] + '</span><b' + (i === 3 && tt - tk < 0 ? ' style="color:#c00000"' : '') + '>' + x[1] + '</b></div>').join('') + '</div>';
+  h += rpSec('A. DETAIL SERAH TERIMA') + rpT([['No', 0, '40px'], ['Tgl kirim'], ['Arah'], ['Barang / Lot'], ['Kg kirim', 1], ['Kg terima', 1], ['Selisih (kg)', 1], ['Selisih %', 1], ['Status'], ['Pengirim'], ['Penerima'], ['Foto kirim'], ['Foto terima']],
+    L.map((d, i) => { const x = stDr(d), ok = x.st === 'TERIMA', s2 = ok ? sl(d) : 0, fs = fotoSrc(d);
+      return '<tr>' + tdR(i + 1, 'cc') + tdR(dmy(d.tgl) + '<br><small>' + wib(d.ts).split(' ')[1] + '</small>') + tdR(LOCS[x.from] + ' → ' + LOCS[x.to]) + tdR('<b>' + esc(x.bahan) + '</b>' + (x.lot ? '<br><small>Lot ' + esc(x.lot) + '</small>' : '') + (x.sj ? '<br><small>SJ ' + esc(x.sj) + '</small>' : '')) +
+        tdR(fmt(d.kg), 'n') + tdR(ok ? fmt(x.kgT) : '—', 'n' + (ok ? ' hl' : '')) + tdR(ok ? fmt(s2) : '—', ok && Math.abs(s2) > 0.0001 ? 'n neg' : 'n') + tdR(ok && +d.kg ? pctR(s2 / d.kg) : '—', ok && Math.abs(s2) > 0.0001 ? 'n neg' : 'n') +
+        tdR(esc(stTxt[x.st] || x.st) + (x.why ? '<br><small>' + esc(x.why) + '</small>' : ''), 'cc') + tdR(esc(by(d))) + tdR(esc(byT(d)) + (x.tsT ? '<br><small>' + wib(x.tsT) + '</small>' : '')) + tdR(fotoThumb(fs.f, fs.th), 'cc') + tdR(fotoThumb(x.fotoT, x.thT), 'cc') + '</tr>'; }).join('') || '<tr><td colspan="13" class="cc">Tidak ada serah terima pada periode ini</td></tr>') +
+    (L.length ? '<table><tbody><tr class="tot"><td class="n">TOTAL (yang sudah diterima)</td><td class="n" style="width:10%">' + fmt(tk) + '</td><td class="n" style="width:10%">' + fmt(tt) + '</td><td class="n" style="width:10%">' + fmt(tt - tk) + '</td><td class="n" style="width:8%">' + (tk ? pctR((tt - tk) / tk) : '—') + '</td></tr></tbody></table>' : '');
+  const G = {}; T.forEach(d => { const k = stDr(d).bahan; const o = G[k] = G[k] || {n:0, k:0, t:0}; o.n++; o.k += +d.kg || 0; o.t += +stDr(d).kgT || 0; });
+  h += rpSec('B. REKAP PER BARANG') + rpT([['Barang'], ['Jumlah kiriman', 1], ['Kg kirim', 1], ['Kg terima', 1], ['Selisih (kg)', 1], ['Selisih %', 1]],
+    Object.entries(G).map(([k, o]) => '<tr>' + tdR('<b>' + esc(k) + '</b>') + tdR(o.n, 'n') + tdR(fmt(o.k), 'n') + tdR(fmt(o.t), 'n') + tdR(fmt(o.t - o.k), Math.abs(o.t - o.k) > 0.0001 ? 'n neg' : 'n') + tdR(o.k ? pctR((o.t - o.k) / o.k) : '—', 'n') + '</tr>').join('') || '<tr><td colspan="6" class="cc">—</td></tr>');
+  const n = noteOf('STR', P.key);
+  h += '<div class="foot">Selisih = kg diterima (timbangan penerima) − kg dikirim (timbangan pengirim). Minus = berat di penerima lebih kecil.</div>' + (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
+  return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
+}
+const RPT_TABS = {rSt:'Serah Terima Barang', rProd:'Report Produksi', rDel:'Delivery Finish Good', rMgt:'Management Produksi & Incoming', rSort:'Sorting Plant'};
 function rptPanel(t) {
   const P = rPer(), sh = (B.rd || {}).sh || '';
-  const doc = t === 'rProd' ? rptProd(P, sh) : t === 'rDel' ? rptDel(P) : t === 'rMgt' ? rptMgt(P) : rptSort(P);
-  const code = {rProd:'PRD', rDel:'DEL', rMgt:'MGT', rSort:'SRT'}[t], nt = noteForm(code, P.key, P.one ? dmy(P.from) : P.label);
-  const hint = {rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Terima Barang PPIC dan rencana material datang.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
+  const doc = t === 'rSt' ? rptSt(P) : t === 'rProd' ? rptProd(P, sh) : t === 'rDel' ? rptDel(P) : t === 'rMgt' ? rptMgt(P) : rptSort(P);
+  const code = {rSt:'STR', rProd:'PRD', rDel:'DEL', rMgt:'MGT', rSort:'SRT'}[t], nt = noteForm(code, P.key, P.one ? dmy(P.from) : P.label);
+  const hint = {rSt:'Kiriman antar divisi (PPIC → Produksi, Produksi → FG): berat kirim vs berat terima, selisih timbangan, petugas, dan foto. Data dari backoffice dan aplikasi HP.', rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Terima Barang PPIC dan rencana material datang.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
   return '<div class="hero noprint"><h2>' + RPT_TABS[t] + ' · ' + MODES[P.m] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t) + nt + '<div class="rpwrap">' + doc + '</div>';
 }
 
 /* ---------- Petugas Gudang (nama untuk aplikasi HP gudang: PPIC, Sorting, FG) — diisi Manager divisi ---------- */
-const STAFF_BAG = {PPIC:'Gudang PPIC', SORT:'Sorting Plant', FG:'Finish Good'};
-const staffBags = () => allDiv() ? Object.keys(STAFF_BAG) : myJab() === 'M' && myDiv() === 'PPIC' ? ['PPIC', 'SORT'] : myJab() === 'M' && myDiv() === 'FG' ? ['FG'] : [];
+const STAFF_BAG = {PPIC:'Gudang PPIC', SORT:'Sorting Plant', PROD:'Penerimaan Produksi', FG:'Finish Good'};
+const staffBags = () => allDiv() ? Object.keys(STAFF_BAG) : myJab() === 'M' && myDiv() === 'PPIC' ? ['PPIC', 'SORT'] : myJab() === 'M' && myDiv() === 'FG' ? ['FG'] : myJab() === 'M' && myDiv() === 'PROD' ? ['PROD'] : [];
 function staffPanel() {
   const L = cfg.staff || [], bags = staffBags();
   return '<div class="hero"><h2>Petugas Gudang</h2><p>Nama petugas yang bisa masuk ke <b>aplikasi Gudang di HP</b> (alamat: <b>' + esc(location.origin + location.pathname.replace(/backoffice(\.html)?$/, '')) + 'gudang</b>). Petugas memilih nama lalu memasukkan PIN bagian (PIN Admin / Supervisor / Manager divisinya).</p></div>' +
@@ -1691,7 +1717,10 @@ function staffPanel() {
         (G2.length ? '<div class="tw">' + tb([['No'], ['Nama'], ['Status'], ['']], G2.map((x, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(x.nama) + '</b></td><td>' + (x.off ? '<span class="badge" style="background:#94a3b8">Nonaktif</span>' : '<span class="badge" style="background:#15803d">Aktif</span>') + '</td><td style="white-space:nowrap;text-align:right"><button class="s" data-a="stoff" data-v="' + esc(x.nama) + '" style="width:auto">' + (x.off ? 'Aktifkan' : 'Nonaktifkan') + '</button> <button class="s d" data-a="stdel" data-v="' + esc(x.nama) + '" style="width:auto">Hapus</button></td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada petugas.</p>') +
         '<div class="row" style="gap:8px;margin-top:12px"><input id="stn-' + b + '" placeholder="Nama petugas baru" style="flex:1"><button class="p" data-a="stadd" data-v="' + b + '" style="width:auto;padding:0 20px">+ Tambah</button></div></div>'; }).join('');
 }
-const fotoLink = d => { const f = d.foto || (stDr(d).fotoRef ? (stoks.find(x => x.id === stDr(d).fotoRef) || {}).foto : ''); return f ? ' <a href="' + esc(f) + '" target="_blank" rel="noopener" title="Lihat foto">📷</a>' : ''; };
+/* Foto: pengirim = d.foto (+ dr.th thumbnail), penerima = dr.fotoT (+ dr.thT). Transaksi banyak item menyimpan foto di item pertama (dr.fotoRef). */
+const fotoSrc = d => { if (!d) return {}; const x = stDr(d), r = x.fotoRef ? stoks.find(y => y.id === x.fotoRef) : null; return {f:d.foto || (r && r.foto) || '', th:x.th || (r && stDr(r).th) || ''}; };
+const fotoLink = d => { const a = fotoSrc(d), x = stDr(d); return (a.f || a.th ? ' <a href="' + esc(a.f || a.th) + '" target="_blank" rel="noopener" title="Lihat foto">📷</a>' : '') + (x.fotoT || x.thT ? ' <a href="' + esc(x.fotoT || x.thT) + '" target="_blank" rel="noopener" title="Lihat foto penerima">📷<small>terima</small></a>' : ''); };
+const fotoThumb = (f, th) => !f && !th ? '—' : th ? '<a href="' + esc(f || th) + '" target="_blank" rel="noopener"><img src="' + esc(th) + '" alt="foto" style="width:64px;height:64px;object-fit:cover;border-radius:6px;display:block;margin:auto"></a>' : '<a href="' + esc(f) + '" target="_blank" rel="noopener">📷 Lihat</a>';
 /* ---------- Menu Produk & Material (daftar item) ---------- */
 function itemPanel(kind) {
   const P = kind === 'produk';
@@ -1916,6 +1945,7 @@ const NAV_IC = {
   rplan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   rDel:'<path d="M1 7h13v10H1zM14 10h4l3 3v4h-7"/><circle cx="5" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
   staff:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/><rect x="16" y="3" width="6" height="10" rx="1.5"/>',
+  rSt:'<path d="M7 7h10l-3-3M17 17H7l3 3"/>',
   rProd:'<path d="M4 20V9l4 3V9l4 3V9l4 3V4h4v16z"/>',
   rMgt:'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   rSort:'<path d="M4 4h16v4H4zM6 8v12h12V8"/><path d="M10 12h4"/>',
@@ -1949,6 +1979,7 @@ function tabOk(t) {
   if (t === 'rDel') return seeLoc('FG') || canLoc('PPIC') || isMgr();
   if (t === 'rMgt') return PROD_ROLE() || canLoc('PPIC');
   if (t === 'rProd') return PROD_ROLE();
+  if (t === 'rSt') return seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG');
   if (t === 'staff') return staffBags().length > 0;
   if (t === 'rSort') return canLoc('PPIC') || isMgr();
   if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
@@ -1969,7 +2000,7 @@ function navHtml() {
       b('invPPIC', 'Stok PPIC') + b('ppIn', 'Terima Barang') + b('ppOut', 'Kirim Barang') + b('sortir', 'Hasil Sortir') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') : '') +
-    (tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rProd', 'Report Produksi') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
+    (tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rProd', 'Report Produksi') + b('rSt', 'Serah Terima Barang') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
     '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
@@ -2405,7 +2436,7 @@ async function act(a, v, k) {
     }
     case 'rpdl': {
       if (!$('rp-doc')) return;
-      const P = rPer(), sf = P.one ? P.from : P.from + '_sd_' + P.to, nm = {rProd:P.NM + '-Report-Produksi-' + sf + ((B.rd || {}).sh ? '-shift' + B.rd.sh : ''), rDel:'Laporan-Delivery-FG-' + (P.m === 'D' ? '' : MODES[P.m] + '-') + sf, rMgt:P.NM + '-Management-Report-' + sf, rSort:P.NM + '-Report-Sorting-Plant-' + sf}[k] || 'Laporan';
+      const P = rPer(), sf = P.one ? P.from : P.from + '_sd_' + P.to, nm = {rSt:P.NM + '-Serah-Terima-' + sf, rProd:P.NM + '-Report-Produksi-' + sf + ((B.rd || {}).sh ? '-shift' + B.rd.sh : ''), rDel:'Laporan-Delivery-FG-' + (P.m === 'D' ? '' : MODES[P.m] + '-') + sf, rMgt:P.NM + '-Management-Report-' + sf, rSort:P.NM + '-Report-Sorting-Plant-' + sf}[k] || 'Laporan';
       say('Menyiapkan ' + (v === 'pdf' ? 'PDF' : v === 'xlsx' ? 'Excel' : 'gambar') + '…', 'ok');
       try {
         if (v === 'xlsx') { await rptExcel(nm); say('Laporan diunduh: ' + nm + '.xlsx', 'ok'); return; }
@@ -2686,7 +2717,7 @@ $('app').addEventListener('change', e => {
   if (e.target.id === 'mtj') { MT.j = e.target.value; return render(); }
   if (e.target.id === 'pof') { B.poF = e.target.value; return render(); }
   if (e.target.id === 'rp-t') { B.rpT = e.target.value; return bgRender(); }
-  if (['rd-from','rd-to','rd-d','rd-sh','rd-m','rd-mo'].includes(e.target.id)) { rPer(); const k = e.target.id.slice(3), v = e.target.value; if (k === 'mo') { if (v) B.rd.d = v + '-01'; } else B.rd[k] = v;
+  if (['rd-from','rd-to','rd-d','rd-sh','rd-m','rd-mo','rd-ar'].includes(e.target.id)) { rPer(); const k = e.target.id.slice(3), v = e.target.value; if (k === 'mo') { if (v) B.rd.d = v + '-01'; } else B.rd[k] = v;
     if (k === 'm' && v === 'C' && B.rd.from > B.rd.to) B.rd.from = B.rd.to; return render(); }
   if (e.target.classList.contains('lnb')) return lnHints();
   if (e.target.classList.contains('lnlot')) { const b = e.target.selectedOptions[0]?.dataset.b, it = $(d.p + 'b' + d.i); if (b && it) it.value = b; return lnHints(); }
