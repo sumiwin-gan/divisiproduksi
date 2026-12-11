@@ -2213,7 +2213,7 @@ async function saveCfg(okMsg) {
   const val = {}, base = {}; chg.forEach(k => { val[k] = clone(cfg[k] === undefined ? null : cfg[k]); if (LIST_KEYS.includes(k)) base[k] = clone(cfgBase[k] || []); });
   const payload = {...clone(cfgBase), ...val, _chg:chg, _base:base};
   const size = JSON.stringify(payload).length;
-  if (size > 48000) { note = ['Data Master terlalu besar (' + size.toLocaleString('id-ID') + ' karakter, batas 48.000). Hapus foto profil lalu coba lagi.', 'er']; return render(); }
+  if (size > 1700000) { note = ['Data Master terlalu besar (' + size.toLocaleString('id-ID') + ' karakter). Hapus foto profil / PO lama lalu coba lagi.', 'er']; return render(); }
   cfgPending = {chg, val, base, until: Date.now() + 20000};
   try {
     const res = await cfgDoc.set(payload);
