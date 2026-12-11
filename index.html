@@ -28,6 +28,9 @@ a.app:hover{background:rgba(255,255,255,.18);transform:translateY(-2px)}
 a.app b{display:block;font-size:17px}
 a.app small{opacity:.75}
 .arr{margin-left:auto;opacity:.6;font-size:22px}
+.div{width:100%;max-width:640px;margin-bottom:14px}.dh{font-size:12px;font-weight:800;letter-spacing:.12em;opacity:.85;margin:0 0 8px 4px;display:flex;align-items:center;gap:8px}.dot{width:9px;height:9px;border-radius:50%}
+.div .grid{max-width:none}
+p.adm{margin:6px 0 0;font-size:13px}p.adm a{color:#fff;opacity:.75}
 footer{margin-top:26px;font-size:12px;opacity:.55;text-align:center}
 @media(min-width:900px){.wrap{padding-bottom:7vh}.bg{background-position:center 25%,center 25%}}
 </style>
@@ -38,18 +41,40 @@ footer{margin-top:26px;font-size:12px;opacity:.55;text-align:center}
   <div class="brand"><div class="logo"><img alt="SWM" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAABvCAMAAACen3/6AAABCGlDQ1BJQ0MgUHJvZmlsZQAAeJx9kK1Ow1AYhp8DS/gJBMEEAnHExAxkIAhiaogGRwok61DtWVeztc1pCTcADoHFkRnuYLsF3EhIECguYSEBTU4bcmbKq568ecT7fSBeAGotGMW5dp2O7Ho9ufKJQFDEV1lKdQT8vJfu294/XlXW+mGmgDnQ0F2vB6IO1KOSm4aDktuGb/I0B3FmWF+4JyD6QDNa4GCBVaqNfw+0R8NrZXezEcaX58AqsEuGi0PH3F8qyRiOv2H5wXbBI0zvYOfDdo0n2LqFycx29iepr/2iqgFLgwF8PcOmB9uvsH7194iKbbLY5pCQEDEkRHJKjGIfySEtDjj6BabWPz+CHaivAAAAwFBMVEUAAAAdGxzz8vLdLCVkY2P92tfWX1vm3NvwoZ+OjI2ysrKnpab84+F5eXm4t7jPQjv497Wz+fikY2Dys7Pjgnvxs+37wrx8//+6NzQA/////3//AP//f3///wBBOjr/AAD/f/+8vP/MuLe6QzpEPkGKgne437h/f/+5dLkAAP8A/wBjsbHBv78Af39/Hx9/fwBCQD2qVVWAfYC+wr69wMHCO0LkfIDwvcIAAH8/fz88QT8/QUB4gHx8goB//3+qAADOMW/wAAAAQHRSTlMA/gn++/H8Vv3gBJ+hAnD9BAT7BP0F/QL+AQIBAgH/AQIDr/3/+AcCAwEBA2sCAwL/A+9fcP36/wIE//747gIDIA2B/QAADwxJREFUeNrNXIli2zgOZVDZtCgpvuIkTdOm57RzHzvH3vv/f7UASEokCMrtJPFE005ty5b4CODhEEFjwgF8PA//+sPQH5O+82/Gr8d3T+qA8uCP45n0W8m3jXl6QLYaEESy2Qgcm0lK5ilCUcQSP9rQn/T0ZmM8iAM8URjmpX89DMZsonL5cylQ/13z/Akq14amvWoucfxb/s4LeOrGPmHYB2sQ39lnw3f44vAkrWPSMFSbLb602QHjl58u/058uycdg763+Hchjn4kqxHJ1ZMlLHppcdArPC6W2UEfrS4RjwUbbf/2SYFIgDy3lkHguJ8px9rj8Wjot1ejv/mrMXgb3xrHrEXahIK4fjZzXF8vlxerFSubTSfBowm6lynsfab4uBaNQDbh/QA9oVg/+6yDRMNQPC1P4RkeNwAPAWT+x6XjDsRrGcazLzgClt7aeMFDFrZMkdmjq9YLiMpl7GK1/CIYwWYuWC5BKNPUfDRjLHYSjo44gHDMDng6ilMolz53LgBfh+ua00SWPurA+y1qOCLteu69DC+ImNcCi7UmD5zxwodTuc1oH4uFqlakOES1eLAd9PFgR3ORSme5+gMVLJLWSCanAvLa67GOA+eZ/Xn8curFyd2wwxlZ7nq3XCHEMng5VSDD9nFRci6hwNFiZpWMzQcw+/0tBwAkGLu4HL3nmn5DuOH2BhJeP4mROLyPYh8MA4w0YY7imSI2LwOxckxGocA6CBG10JNInAF3AiB8Ix1HT2PBcsSmquacedFfUrNLFgx5fZIK/vbWjDBOIxBUrBIHqZTIbBPsyes7z64kmCCX63csTS+U0dxPUXQoBbL04tCVImTxkx/yREvZS8+B2vLdjhUsVidORL9flQJZksG6dLRX2Vhgk8Q3/P8t/eNQ1zgBWO7ekYJR8LbHE29OolqKhSCOb/Najx9qkU4mzmKM8UIus9ztVisUq9mfiLU4NCnsfAwuMi8gyltoOZCFqMwKB3zfL3oSC14Iee+WjH17ghClX5QCSeUx2epH0APoVONClGg45NldxBBs+8jSoL+90CxW7jvKKdKCFr/elhrydZk/hAyLDB/1i/jr9pFVC7wLkECQeclJborcJs1gqsFHoDrgeAE5jIJJcyIgawHE1+A5DMvSTYVEAwlAkdV5PmPXQi7pBVdbUk6If0RiC6Dnt3D0IxlmrcnUc7KVM37smgEK5wcYrbx9a0eeDn4lAZJeLgJR8A1H82ANiMlC1/DPMAzODQOdGlIu2JOhgJBJZOdv+P9vmT0w3AmhhJn+mJwSA1MkV3P+BylnOhWYBLLMgNA/AxSCHYJ5eFh7QIhSKMPwLVNxrLJm5O2Ykv3HbmRAFz7g64+3wps4/m/8ksMPSyTSRtarHibx0/joyn7goXCagEwO545l01em4IYKC8Ax41AUXAJZTkD8jwg62K5rpmPXdZ1lC2B44P8vVIuB+79Z8kuf+U/jqWmO+KLplPCl7HTeV6BV9CWQyFpeso5QtE1zlh6vEE0LkIJruvEGeF/6hX7mPDtjIH2LFz1nhZ0Uy5nz/BvxclAwjPAj6xFILBR1AkU4Ggtt9v48qvZgxJm/hRJkcaYz5+LaLaQGgkad/yB8RUk7yxDFA6GnUWSyNCFn6oED79JTOL0jFXyX/6aLwf4Atpm5BE+PSXljMLa4fYPKpxjOFSykZ58IcYCuAoNHYVUgLEQxh24bguUcO4CcJlIcl9JEqwFRimWcsBfJyGjp51UcNHBohMijH2iLaSbPDnJcaGaa4rgpahO3yIAU/rFflVE8f8spcs3mTphCDH3BNiVmUlMBkW29uOyvqFsvwlhVjaBp0Sj7TujWRFsOurNZIMJIrFcKJBr53c77MZMbDyJXZqpl78dTflCAsk5rEsEPhG5deN2CeYHQ6AojGRiHMs3x0Yk0EatPON6bpvKTPoIaEDSS3zKRXC7YNF0xoMjkEw0KMvV6XRoWYqTMYCg0S9OcbiR+AJUyO5K8FokL3UJPwtGJNLSm7brzc3TqbctgWihm2KtkqZA/ee5/kQOxKhC87hByGmNbVRU4/FOAmF449wVHelKurR1TDfb1xFLSSCiW0/T6A2MUqgg6ELIB8AmaTv4tGL2eISt0nrekikwOz/+Goy1pJGSl5/rg3PApw/2qAxUzs3IILNTTnqEL9t0QPCGSFSW7TgES0oyBg2goPAYqxevBdDrFUTzeSditHvwEE6mQTaOGjZQx3PZSJBgB/yBVi/iWAvshJBwaDRnVhY2zuMu+PFRGihD33tgqQKyapzL2PHK8XnLBQA4JY1MO1ocpRTISiKvcnZ2Mzd16ld8bTDvJRGpRnjXgSsfuQ+LCSjT6Zeby3juIxcggcNAZk8SZY+QPakA4EqgJxHtEHQhZyVIGXA5Us+WcwWe7hZFU7fesYbIW5l8N5bx3b89mgCjPFbwryVN3ykru9rVBNchYTBxlFFiNBhphPfjVbX3OrRrAHwVi4EbW6YiC9xWHxFAg/FgGHZn6NPWov5X29F7oXe483ydv3ne4LgH0Qh3IiuOa7d3Yf9dmpbX+SYIwkuz2bTY2YSLoWPKxtsLnNZUrkWuvAyEkvwuRWGRB+59/1gWsBOYpriZHVcQn4rd9U80dGwFEdSQv4zKlRcFchKSeI5IiyyijzYSQ65nULAnE5rqVfbsvUrhq5fGuKEN4Z4LBSFvlFpARSaof77uM9rJZZRKToVcG+21TE3ScBQnk+QRJJCa+5oifYwHila5cTsTImXlbMVKRXopgrs0ccJNjzIH8Mlvfh6KgslxxJEb8fF6UtqaQpEr3c+csLYg6P5bAqxhDjDL7xH1xmSLZrUK51RmtShdi2qoRtWoNZDrnCiC12Oo78yVAzOu9WAJBQJwvntPCbMZS5GpzcYapDg39BP6yO/ssZ0qi/aXMWOrHILwJ85b5PpT1SS7S7tt6uEuVyKEaiNOU/gBdIcBalaMoas6aCD0C6BMkZrV421laJ+9gs6dwdGtLIP+opj8OvqoFOWXexMNVBUgxtQDSGTe3njP4xXFB2fVq0TK/IBbE8aMrCiRdGaVkvDTMJKslkK2uWxwKt6/KVLRq6/5hwERdyFo7Dnd/HR/VdE0JBFTd4qThUxXkoKQAW5UcSI9cfoJ/XwfyJgx3oq6V/RBDd6ygdAVvNVyd1hOg1qdxtqIsg3QjWLJ3agrS8iOrrvSIM6pFJ/e3o8Gjau3ympZWvMQcS6tOtWggNS/T+kfx500R8FitJAYF/c0BSerbUSYI5MPZfK3RlRHwdH9eWlQrwVEG+Kp4ngDtv5QcudDpzwMC3weZHAMSCnKDWjKnHB0q0rK+FNwpldLi6y0onx8BEqFsjCfh31LV0uN4/oFTKkCo2a6syY3pFy4hyItDYVaKOWGmLYBUCvI5dd1BWM18fT0LhLM4XECnVk4iQapGwnlR4eTAE4e4FA/ZFTW2I6tCpu4klsluDgg7MB8dK+m1L3SA0aIUNt+DrDYF1yJHzErkpGB93H0UiPHuhJaR1GzkJ0xqY2oJyoOE8bmTUpsPbh2sCqQIRqj25Eogw5H15duxyQr6t7RQSctEqIyC9vFm7KnUgMTVDgUTdGxaUlvis9oikvTkZ2fq0HX6jUsL7B+40rrdNc37V9kTdgrAXLr+pdDsczM1Y7VNaT7PpfNr2Lc44ULZhbuSGBt+sjBn6f44eDHvsWy38yv8d+PR8kJBvsxN/AGCwocm6RHL/jTzti3O+SJl9qn1M8+LDeR1CEh+AzsTNZqi95YXbu523GlxEboUeKW1+V8UmlzmCMXaazBKMzNA+bED2X4KALPdt0cJOOmQiuFK1j6CSy9tIKVaEHrsPrXlZXKI9+prGpfBctC3KFYFr/1C67x7mjWZDkr9IJe7q8ylK5vOk6XbzmXfHkbJ0bKxL+6uBPhvXy7UXtO6xz1Dvkf3dLowMNxwKxe83XMxZNZJpvUyXC9XYfH8/VvaEiBJ41x41AP3madpIR9QiwVOer9QuzJ6ZraHbi9K13nf82KTJ+E3ewN9pTGjv+dqcVB7Iw9h+eDhT0EBmOm81JFwS8Ics8AxCFnHdrZthl9x+GeAbGuPFzkHZkOpdP3soUgzp50v6ja4yRvksu5O24cltjdfDkXt5wZfrPfPTyiy14TiFcEUriy82G4z8Y4dAkIIhxh3byhgXa2y3rkHXbRt+5p+Wap/jGHzJt7+TQAiff9W24ThMPr3w9+B4u5HavsLHTu6fnH3jtwyZRz7dlxGFuJ030ezzTfCcNRrcxVW1O92i8XjtDTFAWLvkdKvyJ3HEYpJ5/iw13fD2G5ru2NgRndJGV1uQg92sMe98fnWark+AsWk2hLmYVvd2eMm2+Gn970aWEt6pCYzFxayG7aUpd5E2nvqcYzkda5hEBq14tJx8dK7LWaU3WphH2lrDNbeQ5xvvtu6BiWE8PAycRYb2fJqJqsfRfXCeyvuMnOTjj58TxmtJNrANHHrSpt+b+/GFfzbXCbqbiR04pvodLkxi1Yibh6HfemaX40jcgFKdcsBmFrlPGlplzwkSH4mGNRZeu1xQK6bDy+TZPeDGpT1tBUE6lcY6Dflur3RIR5Ci+xq+e56OeLYnqB9PJqKtfVefmqCD81zJf3GfXuGuPA48se75SKx89NsscC36HUyTra1WIRmiit87PXzqDB8havQRbFgnYqhG6St/Fcn2JmIMh/UfyrjzW8FE/fqCZvb8EJcem3DLj7U2xt80aWgXTjBtjGRUz4G9a7IZR036glwaI+FcUcivx3OOonZQG51sn1UE7nK93LI+vLnNvC4mPbAWOXbeSy9DzLReN4YA+bRtyGZgvCwY1js/57B4gE9WyOm9bo0p9852cyc/OfsVPMAPLxBxw3Twm8TmqYXx7BUWcGKTXPyAtvj9/lGBcB9335EsZCSXR7bQknl6cQ4ntMVb062BVm2WWOSgTCa1UhFs5v1MAmQTg3FhTYn3kuNvVt0kfux4br324x5k0bTyMb/bhcNP+xqNdyIzDeomTPmr9hozEzRofkUdxoIO/RMG6cF5rr0If+YHFNpAP76zcZKgt54m+1Ht1fuZEebwDzNPUSFu3SUkYDcV9B3dr7+iCWmW/Pkj6xIZa6+pcWG26tx3WFeXHmg4/+cXLssQbKAdgAAAABJRU5ErkJggg=="></div></div>
   <h1>SWM Production System</h1>
   <div class="bar"></div>
-  <p class="sub">Departemen Produksi · pilih aplikasi</p>
-  <div class="grid">
-    <a class="app" href="operator">
-      <span class="ic" style="background:#15803d"><svg viewBox="0 0 24 24"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg></span>
-      <span><b>Operator</b><small>Input charging di tungku</small></span><span class="arr">›</span>
-    </a>
-    <a class="app" href="backoffice">
-      <span class="ic" style="background:#2563eb"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
-      <span><b>Backoffice</b><small>Dashboard, laporan & data master</small></span><span class="arr">›</span>
-    </a>
+  <p class="sub">Pilih divisi</p>
+  <div class="div">
+    <div class="dh"><span class="dot" style="background:#15803d"></span>PRODUKSI</div>
+    <div class="grid">
+      <a class="app" href="operator">
+        <span class="ic" style="background:#15803d"><svg viewBox="0 0 24 24"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg></span>
+        <span><b>Operator</b><small>Input charging di tungku (tablet)</small></span><span class="arr">›</span>
+      </a>
+      <a class="app" href="backoffice?r=SPV">
+        <span class="ic" style="background:#2563eb"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
+        <span><b>Backoffice Produksi</b><small>Laporan, stok produksi, serah terima ke FG</small></span><span class="arr">›</span>
+      </a>
+    </div>
   </div>
-  <footer>PT Sumi Win Mukti · Departemen Produksi</footer>
+  <div class="div">
+    <div class="dh"><span class="dot" style="background:#7c3aed"></span>PPIC</div>
+    <div class="grid">
+      <a class="app" href="backoffice?r=PPIC">
+        <span class="ic" style="background:#7c3aed"><svg viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/></svg></span>
+        <span><b>PPIC</b><small>Rencana produksi, stok bahan, kirim ke produksi</small></span><span class="arr">›</span>
+      </a>
+    </div>
+  </div>
+  <div class="div">
+    <div class="dh"><span class="dot" style="background:#c2410c"></span>FINISH GOOD</div>
+    <div class="grid">
+      <a class="app" href="backoffice?r=FG">
+        <span class="ic" style="background:#c2410c"><svg viewBox="0 0 24 24"><path d="M3 7h13v10H3z"/><path d="M16 10h4l1 3v4h-5"/><circle cx="7" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg></span>
+        <span><b>Finish Good</b><small>Terima lot dari produksi, stok produk, kirim customer</small></span><span class="arr">›</span>
+      </a>
+    </div>
+  </div>
+  <p class="adm"><a href="backoffice">Login Manager / Admin (semua divisi) ›</a></p>
+  <footer>PT Sumi Win Mukti · Produksi · PPIC · Finish Good</footer>
 </div>
 </body>
 </html>
