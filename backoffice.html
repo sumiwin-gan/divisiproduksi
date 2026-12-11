@@ -353,7 +353,8 @@ const DEF = {
   shiftHours:['08:00','20:00'],
   qcEl:['Si','Fe','Cu','Mn','Mg','Zn','Ni','Ti','Pb','Sn'],
   qcForm:false,
-  waNumber:''
+  waNumber:'',
+  formDoc:{no:'FR-SWM-Prod-01', terbit:'01 01 2024', rev:'00'}   // kepala form cetak (Data Master → Kepala form cetak)
 };
 const shiftHours = () => cfg.shiftHours || DEF.shiftHours;
 
@@ -398,25 +399,31 @@ function dec(r) {
 const isN = r => !!(r.mat || r.v === 2);
 const wsum = a => (a || []).reduce((s, x) => s + (+x[1] || 0), 0);
 /* RUMUS RECOVERY SWM
-   Input dihitung  = material (bahan baku) + sisa awal − sisa akhir − lelehan MRM
+   Input dihitung  = material (bahan baku) + sisa awal − sisa akhir
    Output dihitung = ingot + besi (tarik besi / Fe)
    Recovery        = output dihitung ÷ input dihitung
-   Bahan tambahan (silikon, Cu, flux, Mg, dll) tetap dicatat tapi TIDAK masuk hitungan.
+   Bahan tambahan (silikon, Cu, flux, Mg, dll) dan bahan "LELEHAN MRM" tetap dicatat tapi TIDAK masuk hitungan.
+   Lelehan: dross → mesin pres (MRM) → lelehan + abu. Lelehan masuk stok "LELEHAN MRM" di Produksi lalu
+   dimasukkan lagi ke tungku (langsung / nanti) sebagai bahan LELEHAN MRM. Abu kalau tidak ditimbang = dross − lelehan.
    Lot FINISH yang output ingotnya belum diisi tidak ikut dihitung recovery. */
-const inputOf = r => isN(r) ? wsum(r.mat) : (+r.kg || 0);
+const LEL_ITEM = 'LELEHAN MRM';
+const isLel = n => /^LELEHAN/i.test(String(n || ''));
+const inputOf = r => isN(r) ? wsum((r.mat || []).filter(x => !isLel(x[0]))) : (+r.kg || 0);
+const lelInOf = r => wsum((r.mat || []).filter(x => isLel(x[0])));
 /* Sisa cairan per lot: sw = sisa awal (dari lot sebelumnya), sa = sisa akhir (tertinggal saat FINISH).
    Input bersih = input + sisa awal − sisa akhir. Semua recovery memakai input bersih. */
 const swOf = r => +(r && r.dr && r.dr.sw) || 0;
 const saOf = r => +(r && r.dr && r.dr.sa) || 0;
 const feOf = r => +(r && r.dr && r.dr.fe) || 0;
-const netInOf = r => inputOf(r) + swOf(r) - saOf(r) - lelOf(r);
+const netInOf = r => inputOf(r) + swOf(r) - saOf(r);
+const abuOf = r => { const d = (r && r.dr) || {}; return +d.abu > 0 ? +d.abu : Math.max(0, (+d.dross || 0) - (+d.lel || 0)); };
 const hasOut = r => +r.out > 0;
 const recOutOf = r => hasOut(r) ? (+r.out || 0) + feOf(r) : 0;
 const recInOf = r => hasOut(r) ? netInOf(r) : 0;
 const recOf = r => { const i = netInOf(r); return i > 0 && hasOut(r) ? recOutOf(r) / i : 0; };
 const gasOf = r => (r.g1 > r.g0) ? r.g1 - r.g0 : 0;
 const gtOf = r => (r.out && gasOf(r)) ? gasOf(r) / r.out * 1000 : 0;
-/* Dross diproses di MRM → "Lelehan dross (MRM)". Lelehan MENGURANGI input dihitung.
+/* Dross dipres di MRM → lelehan + abu. Lelehan masuk stok LELEHAN MRM (tidak mengubah input lot).
    Rec dross  = lelehan MRM ÷ dross
    % dross    = dross ÷ input */
 const drOf = r => +(r.dr && r.dr.dross) || 0;
@@ -691,7 +698,7 @@ function livePanel() {
     (list.map(r => {
       const d = r.dr || {};
       return '<p>' + stageBadge(r) + ' ' + stageTimer(r) + ' · ' + dmy(r.tgl) + ' · Shift ' + esc(r.shift) + ' · ' + esc(r.alloy) + ' · Lot ' + esc(r.lot || '-') + ' · Operator: ' + esc((r.crew || []).join(', ')) + ' · Mulai ' + esc(r.jm || '-') + '</p>' +
-        '<div class="sum"><div><b>' + fmt(inputOf(r)) + ' kg</b><span>Material (dihitung)</span></div><div><b>' + fmt(wsum(r.add)) + ' kg</b><span>Tambahan · tidak dihitung</span></div><div><b>' + (r.js ? (hasOut(r) ? fmt(r.out) + ' kg' : 'belum diisi') : '-') + '</b><span>Output ingot</span></div><div><b>' + fmt(feOf(r)) + ' kg</b><span>Besi (Fe) · output</span></div><div><b>' + fmt(lelOf(r)) + ' kg</b><span>Lelehan · kurangi input</span></div><div><b>' + (hasOut(r) ? pct(recOf(r)) : '—') + '</b><span>Recovery</span></div></div>' +
+        '<div class="sum"><div><b>' + fmt(inputOf(r)) + ' kg</b><span>Material (dihitung)</span></div><div><b>' + fmt(wsum(r.add)) + ' kg</b><span>Tambahan · tidak dihitung</span></div><div><b>' + (r.js ? (hasOut(r) ? fmt(r.out) + ' kg' : 'belum diisi') : '-') + '</b><span>Output ingot</span></div><div><b>' + fmt(feOf(r)) + ' kg</b><span>Besi (Fe) · output</span></div><div><b>' + fmt(lelOf(r)) + ' / ' + fmt(abuOf(r)) + ' kg</b><span>Lelehan / abu (dari dross)</span></div><div><b>' + (hasOut(r) ? pct(recOf(r)) : '—') + '</b><span>Recovery</span></div></div>' +
         '<h3 class="t">Tahapan proses</h3><div class="tw">' + procTable(r) + '</div>' +
         '<h3 class="t">Material masuk</h3><div class="tw">' + detail(r.mat) + '</div>' +
         '<h3 class="t">Tambahan</h3><div class="tw">' + detail(r.add) + '</div>' +
@@ -883,6 +890,7 @@ function invEvents(item, loc) {
   });
   if (loc === 'PROD') rows.filter(isN).forEach(r => {
     ['mat','add'].forEach(k => (r[k] || []).forEach(e => { if (e && e[0] === item) ev.push({ts:+e[2] || +r.ts || 0, tgl:r.tgl, j:'PAKAI', lb:'Pakai produksi', q:-(+e[1] || 0), p:0, ket:r.tungku + (r.lot ? ' · Lot ' + r.lot : '') + ' · Shift ' + r.shift, by:(r.crew || []).join(', ')}); }));
+    if (isLel(item) && +(r.dr && r.dr.lel) > 0) ev.push({ts:+r.ts || 0, tgl:r.tgl, j:'HASIL', lb:'Hasil pres MRM', q:+r.dr.lel, p:0, ket:r.tungku + ' · Lot ' + (r.lot || '-') + ' · dross ' + fmt(r.dr.dross), by:(r.crew || []).join(', ')});
     if (r.js && r.alloy === item && +r.out > 0) ev.push({ts:finTs(r), tgl:r.tgl, j:'HASIL', lb:'Hasil produksi', q:+r.out, p:+r.pcs || 0, ket:r.tungku + ' · Lot ' + (r.lot || '-'), by:(r.crew || []).join(', ')});
   });
   return ev.sort((a, b) => a.ts - b.ts);
@@ -1207,6 +1215,7 @@ function masterPanel() {
       cfg.tungku.map(t => tk((k.tungku || []).includes(t), 'tk', i, t)).join('') + '</div></div>').join('') || '<p class="mut">Belum ada karyawan.</p>') +
     '<div class="card" style="padding:12px"><label>Karyawan baru</label><input id="nk" placeholder="Nama"><div class="chips" style="margin:8px 0">' + cfg.tungku.map(t => tk(B.nt.includes(t), 'nt', t)).join('') + '</div><button class="s" data-a="ak">Tambah karyawan</button></div></div>' +
     '<div class="card"><h2>Produk & material</h2><p class="mut" style="margin-top:0">Daftar produk, bahan baku dan bahan tambahan sekarang dikelola di menu <b>Produk</b> dan <b>Material</b> (bisa diberi kode & status aktif/nonaktif).</p><div class="chips"><button class="s" data-a="tab" data-v="itemP">Buka Produk</button><button class="s" data-a="tab" data-v="itemM">Buka Material</button></div></div>' + listEd('ket', 'Keterangan') + listEd('tungku', 'Daftar tungku') +
+    (() => { const f = cfg.formDoc || DEF.formDoc; return '<div class="card"><h2>Kepala form cetak (Data Sheet Charging)</h2><p class="mut" style="margin-top:0">Tampil di pojok kanan atas form cetak. Ubah kalau form direvisi.</p><div class="row"><div><label>No. Dokumen</label><input id="fd-no" value="' + esc(f.no) + '"></div><div><label>Tanggal Terbit</label><input id="fd-tb" value="' + esc(f.terbit) + '" placeholder="mis. 11 12 2026"></div><div><label>Revisi</label><input id="fd-rv" value="' + esc(f.rev) + '" style="max-width:100px"></div></div><div style="margin-top:10px"><button class="s" data-a="savefd">Simpan kepala form</button></div></div>'; })() +
     '<div class="card"><h2>Form hasil QC di tablet</h2><p class="mut" style="margin-top:0">' + (cfg.qcForm ? '<b style="color:var(--pri)">AKTIF</b> — saat SPEC OK/NG operator mengisi nama QC & komposisi.' : '<b>NONAKTIF</b> — SPEC OK langsung isi No Lot (tanpa form QC).') + '</p><button class="s" data-a="qctoggle">' + (cfg.qcForm ? 'Nonaktifkan form QC' : 'Aktifkan form QC') + '</button></div>' +
     (cfg.qcForm ? listEd('qcEl', 'Elemen uji QC (komposisi %)') : '') +
     '<div class="card"><h2>WhatsApp</h2><p class="mut" style="margin-top:0">Kosongkan supaya setiap kirim bisa pilih grup/kontak sendiri. Isi nomor (mis. 0812…) kalau selalu ke nomor yang sama.</p><div class="row"><input id="wa-num" value="' + esc(cfg.waNumber || '') + '" placeholder="Nomor WA tujuan (opsional)"><button class="s" data-a="savewa">Simpan</button></div></div>');
@@ -1418,6 +1427,11 @@ async function saveStatus(list, state, reason, foto) {
 /* Sekali saja: masukkan daftar bahan standar (termasuk tambahan) ke daftar Produk & Bahan di Data Master yang sudah tersimpan */
 const STD_ITEMS = ['CHIP EDICO','CHIP KKP','ALSI 11-W','ALSI 7W','ALSI 7 D','ALSI 11 D SWM','DROSS CHN','A356 CHN','REMEL AC8A','AC2B CHN','ADC12 CHN','KONTAM','INGOT AC8A','PLAT PRESS','RETURAN','VELG','IG LEMBEK','IG BM IMPORT','INGOT HD2 NG VISUAL','SCRAP GATE CHN','SILIKON','TEMBAGA','MGR','FLUX mrm 240m1/giant','FLUX 601/100 BH/MgRemover'];
 const LIST_VER = 2;
+function ensureLel() {   // bahan internal LELEHAN MRM ditambahkan sekali ke daftar material
+  if (!admin || !cfgDoc || cfg.lelAdded || cfg.material.some(isLel)) return false;
+  cfg = {...cfg, material:[...cfg.material, LEL_ITEM], lelAdded:1, itemMeta:{...(cfg.itemMeta || {}), [LEL_ITEM]:{k:'INTERNAL'}}};
+  saveCfg('Bahan LELEHAN MRM ditambahkan ke daftar material.'); return true;
+}
 function migrateLists() {
   if (!admin || !cfgDoc || (cfg.listVer || 0) >= LIST_VER) return;
   const add = (a, b) => [...a, ...b.filter(x => !a.includes(x))];
@@ -1432,7 +1446,7 @@ function migrateLists() {
 /* Simpan Data Master + pastikan benar-benar masuk server.
    Semua Data Master tersimpan di satu sel (master!A1, batas 50.000 karakter). Kalau server menolak / belum berubah,
    layar tidak lagi diam-diam kembali ke data lama: muncul peringatan. */
-const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta'];
+const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded'];
 const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl'];
 const jc = v => JSON.stringify(v === undefined ? null : v);
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -1481,7 +1495,7 @@ async function saveCfg(okMsg) {
 
 async function act(a, v, k) {
   if (!['del','delbad','stokdel','trfcancel'].includes(a)) B.sure = null;   // aksi dengan konfirmasi 2x klik
-  const need = {initcfg:'master', plansave:'plan', stokdel:'del', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
+  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'del', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
             || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
   if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
   switch (a) {
@@ -1490,7 +1504,7 @@ async function act(a, v, k) {
       if (!B.loginRole) return say('Pilih jabatan dulu.', 'er');
       const p = $('lp').value; if (!p) return say('Isi PIN.', 'er');
       let ok = false; try { ok = await Auth.login(B.loginRole + ':' + p); if (ok && typeof ok === 'object') ok = ok.ok !== false; } catch (e) {}
-      if (ok) { admin = true; role = B.loginRole; B.tab = homeTab(); try { sessionStorage.setItem('swmRole', role); } catch (e) {} migrateLists(); say('Masuk sebagai ' + roleName(role) + '.', 'ok'); }
+      if (ok) { admin = true; role = B.loginRole; B.tab = homeTab(); try { sessionStorage.setItem('swmRole', role); } catch (e) {} if (cfgLoaded && !ensureLel()) migrateLists(); say('Masuk sebagai ' + roleName(role) + '.', 'ok'); }
       else say('PIN salah atau koneksi gagal.', 'er');
       return;
     }
@@ -1646,6 +1660,7 @@ async function act(a, v, k) {
     }
     case 'initcfg': return saveCfg('Data Master tersimpan ke server.');
     case 'qctoggle': { cfg = {...cfg, qcForm:!cfg.qcForm}; return saveCfg('Form QC ' + (cfg.qcForm ? 'diaktifkan.' : 'dinonaktifkan.')); }
+    case 'savefd': { cfg = {...cfg, formDoc:{no:$('fd-no').value.trim() || DEF.formDoc.no, terbit:$('fd-tb').value.trim(), rev:$('fd-rv').value.trim()}}; return saveCfg('Kepala form cetak tersimpan.'); }
     case 'savewa': { cfg = {...cfg, waNumber:$('wa-num').value.trim()}; return saveCfg('Nomor WhatsApp tersimpan.'); }
     case 'histcsv': return downloadCsv('riwayat-transaksi-' + H.f1 + '_' + H.f2 + '.csv', [['Waktu WIB','Tanggal shift','Shift','Tungku','Lot','Produk','Aksi','Detail','Oleh','Perangkat'], ...histFiltered().map(x => [wib(x.ts), x.tgl || '', x.shift || '', x.t || '', x.lot || '', x.alloy || '', x.act, x.det, x.by, x.dev])]);
     case 'csv': {
@@ -1742,14 +1757,14 @@ function printForm() {
       // Dross per mesin (satu baris per tungku, tidak digabung)
       (() => { const ts = [...new Set(fin.map(r => r.tungku))].sort();
         return ts.map(t => { const f = fin.filter(r => r.tungku === t), fd = f.reduce((a, r) => a + drOf(r), 0), fl = f.reduce((a, r) => a + lelOf(r), 0), fe = f.reduce((a, r) => a + feOf(r), 0), mi = f.reduce((a, r) => a + inputOf(r), 0);
-          return fd || fl || fe ? '<tr class="tt"><td colspan="8">Dross ' + esc(t) + '</td><td colspan="11" style="text-align:left">Dross ' + fmt(fd) + ' kg (' + pct(mi ? fd / mi : 0) + ' dari material) · Lelehan MRM ' + fmt(fl) + ' kg · Rec dross ' + (fd ? pct(fl / fd) : '-') + ' · Besi ' + fmt(fe) + ' kg</td></tr>' : ''; }).join('') +
-          (fin.length ? '<tr class="tt"><td colspan="19" style="text-align:left;font-weight:400">Recovery = (ingot + besi) ÷ (material + sisa awal − sisa akhir − lelehan). Bahan tambahan tidak dihitung.</td></tr>' : ''); })() +
+          return fd || fl || fe ? '<tr class="tt"><td colspan="8">Dross ' + esc(t) + '</td><td colspan="11" style="text-align:left">Dross ' + fmt(fd) + ' kg (' + pct(mi ? fd / mi : 0) + ' dari material) · Lelehan MRM ' + fmt(fl) + ' kg · Abu ' + fmt(f.reduce((a, r) => a + abuOf(r), 0)) + ' kg · Rec dross ' + (fd ? pct(fl / fd) : '-') + ' · Besi ' + fmt(fe) + ' kg</td></tr>' : ''; }).join('') +
+          (fin.length ? '<tr class="tt"><td colspan="19" style="text-align:left;font-weight:400">Recovery = (ingot + besi) ÷ (material + sisa awal − sisa akhir). Bahan tambahan & LELEHAN MRM yang dimasukkan lagi tidak dihitung. Abu = dross − lelehan bila tidak ditimbang.</td></tr>' : ''); })() +
       svRows + '</tbody></table>' +
       '<div style="margin-top:8px"><b>RIWAYAT TAHAPAN PROSES PER LOT</b>' + l.map(r => '<div style="break-inside:avoid;margin-top:5px"><b>' + esc(r.tungku) + ' · Lot ' + esc(r.lot) + ' · ' + esc(r.alloy) + '</b>' + procTable(r) + (r.dr && r.dr.qc ? '<div>QC OK oleh ' + esc(r.dr.qc.by) + (qcTxt(r.dr.qc) ? ' · ' + esc(qcTxt(r.dr.qc)) : '') + '</div>' : '') + (swOf(r) || saOf(r) ? '<div>Sisa cairan: awal ' + fmt(swOf(r)) + ' kg · akhir ' + fmt(saOf(r)) + ' kg · input bersih ' + fmt(netInOf(r)) + ' kg</div>' : '') + '</div>').join('') + '</div>';
   };
   const css = '@page{size:A4 landscape;margin:7mm}*{box-sizing:border-box}body{font:9px/1.25 Arial,sans-serif;color:#000;margin:0}.pg{page-break-after:always}.pg:last-child{page-break-after:auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:2px 3px;text-align:center;height:16px}th{background:#dfe6f2;font-weight:600}.hd td{height:auto;text-align:left;padding:3px 5px}.ttl{text-align:center!important;font-weight:700;font-size:13px}.tt td{font-weight:600}.sg{display:grid;grid-template-columns:1fr 1fr 1fr;border:1px solid #000;margin-top:6px}.sg div{height:60px;padding:3px;border-right:1px solid #000;text-align:center;font-weight:600}.sg div:last-child{border:0}';
   const logo = '<svg width="46" height="38" viewBox="0 0 46 38"><path d="M6 20a17 17 0 0 1 32-6" fill="none" stroke="#2e9a4a" stroke-width="5"/><path d="M40 20a17 17 0 0 1-32 6" fill="none" stroke="#d6333a" stroke-width="5"/><circle cx="23" cy="19" r="7" fill="none" stroke="#888" stroke-width="2"/></svg>';
-  const page = sh => '<div class="pg"><table class="hd"><tr><td rowspan="4" style="width:70px;text-align:center">' + logo + '</td><td rowspan="4" class="ttl">DATA SHEET CHARGING MATERIAL<br><span style="font-size:11px">DEPARTEMENT PRODUKSI</span></td><td style="width:90px">No. Dokumen</td><td style="width:120px">: FR-SWM-Prod-01</td></tr><tr><td>Tanggal Terbit</td><td>: 01 01 2024</td></tr><tr><td>Revisi</td><td>: 00</td></tr><tr><td>Tanggal Update Data</td><td>: ' + tgl + '</td></tr></table>' +
+  const page = sh => '<div class="pg"><table class="hd"><tr><td rowspan="4" style="width:70px;text-align:center">' + logo + '</td><td rowspan="4" class="ttl">DATA SHEET CHARGING MATERIAL<br><span style="font-size:11px">DEPARTEMENT PRODUKSI</span></td><td style="width:90px">No. Dokumen</td><td style="width:120px">: ' + esc((cfg.formDoc || DEF.formDoc).no) + '</td></tr><tr><td>Tanggal Terbit</td><td>: ' + esc((cfg.formDoc || DEF.formDoc).terbit) + '</td></tr><tr><td>Revisi</td><td>: ' + esc((cfg.formDoc || DEF.formDoc).rev) + '</td></tr><tr><td>Tanggal Update Data</td><td>: ' + tgl + '</td></tr></table>' +
     '<table class="hd" style="margin-top:3px"><tr><td style="width:50%"><b>Shift : ' + sh + '</b></td><td>Hari : <b>' + hari + '</b></td></tr></table>' +
     '<div style="margin-top:4px">' + block(sh) + '</div><div class="sg"><div>Di Buat Oleh<br>Leader Produksi</div><div>Di Setujui oleh<br>Spv Produksi</div><div>WH</div></div></div>';
   const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Charging ' + d + '</title><style>' + css + '</style></head><body>' + shifts.map(page).join('') + '</body></html>';
@@ -1816,7 +1831,7 @@ render();
           if (cfgApplied(next, cfgPending)) cfgPending = null;                       // server sudah berisi perubahan → tersimpan
           else if (Date.now() < cfgPending.until) { cfgSig = ''; return; }           // data server masih lama: jangan timpa layar dulu
         }
-        cfg = next; cfgBase = clone(next); cfgLoaded = true; migrateLists(); bgRender();
+        cfg = next; cfgBase = clone(next); cfgLoaded = true; if (!ensureLel()) migrateLists(); bgRender();
       });
       col.onSnapshot(s => {
         const all = s.docs.map(d => ({id:d.id, ...d.data()}));

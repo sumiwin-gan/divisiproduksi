@@ -324,13 +324,14 @@ const stDr = d => (d.dr && typeof d.dr === 'object') ? d.dr : {};
 function stokOf(name) {   // stok bahan di area PRODUKSI (diterima dari PPIC, berkurang saat dipakai)
   const loc = d => (stDr(d).loc || 'PPIC');
   const rel = stoks.filter(d => stDr(d).bahan === name && (d.jenis === 'TRF' ? (stDr(d).to === 'PROD' || stDr(d).from === 'PROD') : loc(d) === 'PROD'));
-  if (!rel.length) return null;
+  if (!rel.length && !isLel(name)) return null;
   const opn = rel.filter(d => d.jenis === 'OPNAME').sort((a, b) => b.ts - a.ts)[0], bts = opn ? +opn.ts : 0;
   let saldo = opn ? +opn.kg || 0 : 0;
   rel.forEach(d => { const x = stDr(d);
     if (d.jenis === 'TRF') { if (x.to === 'PROD' && x.st === 'TERIMA' && (+x.tsT || +d.ts) > bts) saldo += +x.kgT || 0; if (x.from === 'PROD' && !['TOLAK','BATAL'].includes(x.st) && +d.ts > bts) saldo -= +d.kg || 0; }
     else if (+d.ts > bts) saldo += d.jenis === 'MASUK' ? +d.kg || 0 : d.jenis === 'KELUAR' ? -(+d.kg || 0) : 0; });
   rows.filter(isN).forEach(r => ['mat','add'].forEach(k => (r[k] || []).forEach(e => { if (e && e[0] === name && (+e[2] || +r.ts || 0) > bts) saldo -= +e[1] || 0; })));
+  if (isLel(name)) rows.filter(isN).forEach(r => { const l = +(r.dr && r.dr.lel) || 0; if (l && (+r.ts || 0) > bts) saldo += l; });   // hasil pres MRM masuk stok lelehan
   saldo -= +stokOld[name] || 0;
   return saldo;
 }
@@ -338,19 +339,26 @@ const stokSub = list => list.map(n => { const v = stokOf(n); return v === null ?
 const wsum = a => (a || []).reduce((s, x) => s + (+x[1] || 0), 0);
 // Input = material + tambahan, KECUALI flux
 /* RUMUS RECOVERY SWM
-   Input dihitung  = material (bahan baku) + sisa awal − sisa akhir − lelehan MRM
+   Input dihitung  = material (bahan baku) + sisa awal − sisa akhir
    Output dihitung = ingot + besi (tarik besi / Fe)
    Recovery        = output dihitung ÷ input dihitung
-   Bahan tambahan (silikon, Cu, flux, Mg, dll) tetap dicatat tapi TIDAK masuk hitungan.
+   Bahan tambahan (silikon, Cu, flux, Mg, dll) dan bahan "LELEHAN MRM" tetap dicatat tapi TIDAK masuk hitungan.
+   Lelehan: dross → mesin pres (MRM) → lelehan + abu. Lelehan masuk stok "LELEHAN MRM" di Produksi,
+   lalu dimasukkan lagi ke tungku (langsung atau nanti) sebagai bahan LELEHAN MRM — tidak dihitung input lagi.
+   Abu kalau tidak ditimbang = dross − lelehan.
    Lot yang sudah FINISH tapi output ingot belum diisi tidak ikut dihitung recovery-nya. */
-const inputOf = r => isN(r) ? wsum(r.mat) : (+r.kg || 0);
+const LEL_ITEM = 'LELEHAN MRM';
+const isLel = n => /^LELEHAN/i.test(String(n || ''));
+const inputOf = r => isN(r) ? wsum((r.mat || []).filter(x => !isLel(x[0]))) : (+r.kg || 0);
+const lelInOf = r => wsum((r.mat || []).filter(x => isLel(x[0])));
 /* Sisa cairan per lot: sw = sisa awal (terbawa dari lot sebelumnya di tungku yang sama), sa = sisa akhir (tertinggal saat FINISH).
    Recovery = Output ÷ (Input + sisa awal − sisa akhir), supaya tidak ada lot yang "untung" >100% karena cairan lot sebelumnya. */
 const swOf = r => +(r && r.dr && r.dr.sw) || 0;
 const saOf = r => +(r && r.dr && r.dr.sa) || 0;
 const lelOf = r => +(r && r.dr && r.dr.lel) || 0;
 const feOf = r => +(r && r.dr && r.dr.fe) || 0;
-const netInOf = r => inputOf(r) + swOf(r) - saOf(r) - lelOf(r);
+const netInOf = r => inputOf(r) + swOf(r) - saOf(r);
+const abuOf = r => { const d = (r && r.dr) || {}; return +d.abu > 0 ? +d.abu : Math.max(0, (+d.dross || 0) - (+d.lel || 0)); };
 const hasOut = r => +r.out > 0;
 const recOutOf = r => hasOut(r) ? (+r.out || 0) + feOf(r) : 0;
 const recInOf = r => hasOut(r) ? netInOf(r) : 0;
@@ -539,10 +547,10 @@ function waLot(r) {
   return '*[SWM] ' + (r.js ? 'Lot ' + (r.lot || '-') + ' SELESAI' : 'Progres ' + stageOf(r)) + ' – ' + r.tungku + '*\n' +
     'Produk: ' + r.alloy + (r.lot ? ' · Lot ' + r.lot : '') + '\n' +
     'Tgl: ' + dmy(r.tgl) + ' shift ' + r.shift + ' · mulai ' + r.jm + (r.js ? ' · selesai ' + r.js : '') + '\n' +
-    'Material: ' + fmt(inputOf(r)) + ' kg' + (swOf(r) ? ' (+sisa awal ' + fmt(swOf(r)) + ')' : '') + (saOf(r) ? ' (−sisa akhir ' + fmt(saOf(r)) + ')' : '') + (lelOf(r) ? ' (−lelehan ' + fmt(lelOf(r)) + ')' : '') + '\n' +
+    'Material: ' + fmt(inputOf(r)) + ' kg' + (swOf(r) ? ' (+sisa awal ' + fmt(swOf(r)) + ')' : '') + (saOf(r) ? ' (−sisa akhir ' + fmt(saOf(r)) + ')' : '') + (lelInOf(r) ? ' (+lelehan dimasukkan ' + fmt(lelInOf(r)) + ', tidak dihitung)' : '') + '\n' +
     (wsum(r.add) ? 'Tambahan: ' + fmt(wsum(r.add)) + ' kg (tidak dihitung)\n' : '') +
     (r.js ? (hasOut(r) ? 'Output: ' + fmt(r.out) + ' kg · ' + (r.pcs || 0) + ' pcs' + (feOf(r) ? ' + besi ' + fmt(feOf(r)) + ' kg' : '') + '\n*Recovery: ' + pct(recOf(r)) + '*\n' : 'Output: belum diisi\n') : '') +
-    (+d.dross ? 'Dross: ' + fmt(d.dross) + ' kg' + (+d.lel ? ' · MRM ' + fmt(d.lel) + ' kg (rec ' + pct(d.lel / d.dross) + ')' : '') + '\n' : '') + (!+d.dross && +d.fe ? 'Besi: ' + fmt(d.fe) + ' kg\n' : '') +
+    (+d.dross ? 'Dross: ' + fmt(d.dross) + ' kg' + (+d.lel ? ' → lelehan ' + fmt(d.lel) + ' kg (rec ' + pct(d.lel / d.dross) + ') + abu ' + fmt(abuOf(r)) + ' kg' : '') + '\n' : '') + (!+d.dross && +d.fe ? 'Besi: ' + fmt(d.fe) + ' kg\n' : '') +
     (q ? 'QC: ' + q.res + ' oleh ' + q.by + (qcTxt(q) ? '\n' + qcTxt(q) : '') + '\n' : '') +
     'Operator: ' + ((r.crew || []).join(', ') || who());
 }
@@ -830,7 +838,7 @@ function render() {
   side += '<div class="card o7">' + cardHead('list', 'Selesai shift ini', hist.length ? hist.length + ' lot · rec ' + (ti ? pct(tro / ti) : '—') : 'Belum ada lot selesai') + '<div class="cb">' +
     (pdS && +pdS.op ? '<div class="calc" style="margin:0 0 10px">📋 Output <b>' + fmt(to) + '</b> / rencana ' + fmt(pdS.op) + ' kg · <b>' + Math.round(100 * to / pdS.op) + '%</b><div style="height:6px;background:var(--bd);border-radius:3px;margin-top:6px"><div style="height:6px;border-radius:3px;background:var(--pri);width:' + Math.min(100, 100 * to / pdS.op) + '%"></div></div></div>' : '') +
     (hist.map(r => '<div class="hist"><div><b>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '</b><br>' + esc(r.jm) + '–' + esc(r.js) + ' · material ' + fmt(inputOf(r)) + ' / out ' + (hasOut(r) ? fmt(r.out) + ' kg' : '<b style="color:#b45309">belum diisi</b>') + (feOf(r) ? ' + besi ' + fmt(feOf(r)) : '') +
-      (+(r.dr || {}).dross ? '<br>Dross ' + fmt(r.dr.dross) + ' kg' + (+r.dr.lel ? ' · MRM ' + fmt(r.dr.lel) + ' kg<br>Rec dross <b>' + pct(r.dr.lel / r.dr.dross) + '</b>' : '') : '') + '</div><div style="text-align:right"><div class="rec">' + (hasOut(r) ? pct(recOf(r)) : '—') + '</div>' + (hasOut(r) ? '' : outBtn(r)) + drBtn(r) + '<button class="btn ghost" style="padding:4px 10px;min-height:34px" data-a="walot" data-v="' + esc(r.id) + '">WA</button></div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
+      (+(r.dr || {}).dross ? '<br>Dross ' + fmt(r.dr.dross) + ' kg' + (+r.dr.lel ? ' → lelehan ' + fmt(r.dr.lel) + ' + abu ' + fmt(abuOf(r)) + ' kg<br>Rec dross <b>' + pct(r.dr.lel / r.dr.dross) + '</b>' : '') : '') + '</div><div style="text-align:right"><div class="rec">' + (hasOut(r) ? pct(recOf(r)) : '—') + '</div>' + (hasOut(r) ? '' : outBtn(r)) + drBtn(r) + '<button class="btn ghost" style="padding:4px 10px;min-height:34px" data-a="walot" data-v="' + esc(r.id) + '">WA</button></div></div>').join('') || '<p class="mut" style="margin:0">—</p>') +
     (noOut.length ? '<div class="calc" style="margin-top:12px;border-color:#f59e0b;background:#fffbeb"><b>Belum isi output ingot</b> (7 hari terakhir)' + noOut.map(r => '<div class="hist"><div>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '<br>' + dmy(r.tgl) + ' shift ' + esc(r.shift) + '</div>' + outBtn(r) + '</div>').join('') + '</div>' : '') +
     (pend.length ? '<div class="calc" style="margin-top:12px"><b>Belum isi dross</b> (3 hari terakhir)' + pend.map(r => '<div class="hist"><div>Lot ' + esc(r.lot || '-') + ' · ' + esc(r.alloy) + '<br>' + dmy(r.tgl) + ' shift ' + esc(r.shift) + '</div>' + drBtn(r) + '</div>').join('') + '</div>' : '') +
     '</div></div>';
@@ -960,7 +968,7 @@ async function act(a, v) {
       if (!O.alloy) { say('Pilih alloy / produk dulu.', 'er'); return render(); }
     }
     const k = a === 'mat' ? 'mat' : 'add';
-    const list = (a === 'mat' ? cfg.material : cfg.tambah).filter(n => !((cfg.itemMeta || {})[n] || {}).off);
+    const list = (a === 'mat' ? [...cfg.material, ...(cfg.material.some(isLel) ? [] : [LEL_ITEM])] : cfg.tambah).filter(n => !((cfg.itemMeta || {})[n] || {}).off);
     const name = await pickBox(a === 'mat' ? 'Pilih material' : 'Pilih tambahan', list, stokSub(list));
     if (name) {
       const sk = stokOf(name);
@@ -1006,8 +1014,8 @@ async function act(a, v) {
     if (!tgt) return render();
     const d = tgt.dr || {};
     const r = await numpad('Dross, lelehan & besi (kg)' + (tgt.js ? ' · Lot ' + (tgt.lot || '-') + ' (sudah selesai)' : ''), [
-      {l:'Dross (sebelum MRM)', v:d.dross}, {l:'Lelehan dross (MRM) — mengurangi input', v:d.lel}, {l:'Sludge layer', v:d.slud},
-      {l:'Remahan', v:d.rem}, {l:'Abu', v:d.abu}, {l:'Besi / tarik besi (Fe) — dihitung output', v:d.fe}]);
+      {l:'Dross (kotoran hasil drossing)', v:d.dross}, {l:'Lelehan hasil pres MRM → stok lelehan', v:d.lel}, {l:'Sludge layer', v:d.slud},
+      {l:'Remahan', v:d.rem}, {l:'Abu (kosong = otomatis dross − lelehan)', v:d.abu}, {l:'Besi / tarik besi (Fe) — dihitung output', v:d.fe}]);
     if (r) {
       const L = [['dross','Dross'],['lel','Lelehan'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']];
       const diff = L.map(([k2, n], j) => (+d[k2] || 0) !== r[j] ? n + ' ' + fmt(d[k2]) + '→' + fmt(r[j]) : '').filter(Boolean).join(', ') || 'tidak ada perubahan';
@@ -1038,7 +1046,7 @@ async function act(a, v) {
            : (w[6] < 0 || w[6] > inputOf(x) + swOf(x)) ? 'Sisa cairan tidak boleh lebih dari input + sisa awal.' : '');
       if (r) {
         const y = getAct() || x;
-        const nd = {...procNext(y, 'FINISH', true), sa:r[6] || 0}, net = inputOf(y) + swOf(y) - (r[6] || 0) - lelOf(y), rc = net > 0 && r[0] ? (r[0] + feOf(y)) / net : 0;
+        const nd = {...procNext(y, 'FINISH', true), sa:r[6] || 0}, net = inputOf(y) + swOf(y) - (r[6] || 0), rc = net > 0 && r[0] ? (r[0] + feOf(y)) / net : 0;
         const ok = await upd(y.id, {dr: nd, out:r[0] || 0, pcs:r[1] || 0, g0:r[2] || 0, g1:r[3] || 0, sr:r[4], sc:r[5], js:tnow(), ket:O.ket},
                              'Selesai jam ' + tnow() + '. ' + (r[0] ? 'Recovery ' + pct(rc) + '.' : 'Output ingot belum diisi — isi lewat tombol “+ Output” setelah ditimbang.'),
                              ['FINISH', (r[0] ? 'Output ' + fmt(r[0]) + ' kg · ' + r[1] + ' pcs' : 'Output belum diisi') + ' · material ' + fmt(inputOf(y)) + ' kg' + (swOf(y) ? ' + sisa awal ' + fmt(swOf(y)) : '') + (r[6] ? ' − sisa akhir ' + fmt(r[6]) : '') + (r[0] ? ' · rec ' + pct(rc) : '') + (r[3] ? ' · gas ' + fmt(r[2]) + '→' + fmt(r[3]) : '') + (r[5] ? ' · suhu ' + fmt(r[5]) : '') + (O.ket ? ' · ' + O.ket : '')]);
