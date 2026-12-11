@@ -311,6 +311,24 @@ label{font-size:12px;font-weight:600;color:var(--mut)}
 .act .ai{flex:none;width:40px;height:40px;border-radius:10px;background:var(--ac);display:grid;place-items:center}
 .act .ai svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .act b{display:block;font-size:15px}.act small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px;font-weight:400}
+/* form enterprise */
+.card > h2:first-child{padding-bottom:12px;margin:0 0 16px;border-bottom:1px solid var(--bd)}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px 20px;margin:4px 0 8px}
+.fld{min-width:0}.fld label{margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em;font-size:11px}
+.fld input,.fld select,.fld textarea{width:100%;box-sizing:border-box}
+.fld .row{flex-wrap:nowrap}.fld .row select{flex:1;min-width:0}.fld .row .s{flex:none;width:40px;padding:0}
+.fld:has(textarea),.fld:has(.lines){grid-column:1/-1}
+.fgrid + label,.fgrid ~ label{margin-top:12px;text-transform:uppercase;letter-spacing:.04em;font-size:11px}
+.tw.lines{border:1px solid var(--bd);border-radius:10px;margin-top:6px;overflow:auto}
+.tw.lines table th:first-child,.tw.lines table td:first-child{width:46px;text-align:center}
+.tw.lines table th:last-child,.tw.lines table td:last-child{width:56px}
+.tw.lines td select,.tw.lines td input{width:100%;min-width:120px;box-sizing:border-box}
+.tw.lines td.mut{white-space:nowrap}
+.tw.lines td:has(select.lnb){width:42%}.tw.lines td:has(select.lnlot){width:26%}
+.tw.lines td.n input{max-width:180px;margin-left:auto;display:block;text-align:right}
+.fact{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;border-top:1px solid var(--bd);padding-top:14px;margin-top:18px !important}
+.fact .p{width:auto;min-width:220px;padding:0 24px}
+.card details summary{cursor:pointer}
 /* laporan harian */
 .rpwrap{overflow:auto;background:#cbd5e1;padding:14px;border-radius:12px}
 .rp{width:1200px;background:#fff;color:#1f2937;font:13px/1.35 Arial,Helvetica,sans-serif;padding:26px 30px 18px;margin:0 auto;box-sizing:border-box}
@@ -994,7 +1012,7 @@ async function invUpdate(d, patch, logJ, logK) {
 /* ---------- Tampilan ---------- */
 const kgTxt = (kg, pcs, withP) => fmt(kg) + ' kg' + (withP && pcs ? ' · ' + fmt(pcs) + ' pcs' : '');
 const colorKg = v => '<b style="color:' + (v < 0 ? '#dc2626' : v === 0 ? '#d97706' : '#15803d') + '">' + fmt(v) + '</b>';
-const field = (lb, html) => '<label>' + lb + '</label>' + html;
+const field = (lb, html) => '<div class="fld"><label>' + lb + '</label>' + html + '</div>';
 const selItems = (id, list, v) => '<select id="' + id + '">' + list.map(x => '<option' + (x === v ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>';
 const sel2 = (id, o) => '<select id="' + id + '">' + Object.entries(o).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('') + '</select>';
 const inp = (id, type, ph) => '<input id="' + id + '"' + (type ? ' type="' + type + '"' + (type === 'number' ? ' step="any"' : '') : '') + (ph ? ' placeholder="' + esc(ph) + '"' : '') + (id.endsWith('-pih') ? ' list="inv-pl" autocomplete="off"' : '') + '>';
@@ -1085,7 +1103,7 @@ function invPanel(loc) {
   } else if (S === 'kirim') {
     const lots = lotsInFG();
     h = ok ? dl + '<div class="card"><h2>Kirim ke customer</h2>' + field('Tanggal', dateInp('ic-tgl')) + field('Customer', selMitra('ic-pih', ['Customer','PT'])) + trukDl +
-        '<div class="two" style="margin-top:0"><div>' + field('Truk', trukInp('ic-truk')) + '</div><div>' + field('Rit', '<input id="ic-rit" type="number" step="1" placeholder="1">') + '</div></div>' +
+        field('Truk', trukInp('ic-truk')) + field('Rit', '<input id="ic-rit" type="number" step="1" placeholder="1">') +
         field('PO customer', selPo('ic-po')) + field('No. Surat Jalan', inp('ic-sj')) + field('Keterangan', inp('ic-ket')) +
         lines('ic', prods, {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
         '<div style="margin-top:12px"><button class="p" data-a="invcust" style="background:#c2410c">Simpan pengiriman</button></div></div>' : ro;
@@ -1219,7 +1237,7 @@ function ppOutPanel() {
   const st = d => d.jenis !== 'TRF' ? '<span class="badge" style="background:#15803d">terkirim</span>' : ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
   return '<div class="hero"><h2>Kirim Barang (PPIC)</h2><p>Kirim material dari gudang PPIC ke Produksi, ke customer, atau ke PT lain. Stok PPIC berkurang. Kiriman ke Produksi masuk stok Produksi setelah Produksi klik Terima.</p></div>' +
     '<div class="card"><h2>Kirim barang</h2>' + field('Tanggal', dateInp('po-tgl')) + field('Tujuan', selMitra('po-pih', ['Customer','PT'], true)) + trukDl +
-      '<div class="two" style="margin-top:0"><div>' + field('Truk', trukInp('po-truk')) + '</div><div>' + field('Rit', '<input id="po-rit" type="number" step="1" placeholder="1">') + '</div></div>' +
+      field('Truk', trukInp('po-truk')) + field('Rit', '<input id="po-rit" type="number" step="1" placeholder="1">') +
       field('PO customer (kalau dijual ke customer)', selPo('po-po')) +
       field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
@@ -1830,7 +1848,17 @@ function bgRender() {
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { if (pos !== null) el.setSelectionRange(pos, pos); } catch (e) {} } }
   try { lnHints(); } catch (e) {}
 }
-function render() { renderCore(); try { lnHints(); fillTrukDl(); } catch (e) {} }
+function render() { renderCore(); try { formLayout(); lnHints(); fillTrukDl(); } catch (e) {} }
+/* Tata letak form gaya enterprise: field berurutan disusun dalam grid, tombol simpan di footer kanan */
+function formLayout() {
+  const app = $('app'); if (!app) return;
+  app.querySelectorAll('.fld').forEach(f => {
+    const par = f.parentElement; if (!par || par.classList.contains('fgrid') || par.closest('.two') || par.closest('.modal')) return;
+    const g = document.createElement('div'); g.className = 'fgrid'; par.insertBefore(g, f);
+    let n = f; while (n && n.nodeType === 1 && n.classList.contains('fld')) { const nx = n.nextElementSibling; g.appendChild(n); n = nx; }
+  });
+  app.querySelectorAll('.card > div:last-child').forEach(d => { if (d.children.length && [...d.children].every(c => c.tagName === 'BUTTON') && d.querySelector('.p')) d.classList.add('fact'); });
+}
 function renderCore() {
   initDates();
   const app = $('app');
