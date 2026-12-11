@@ -32,6 +32,11 @@ header select{min-height:34px}
 .nav button:hover{background:#263e5b}
 .nav button.on{background:#2563eb;color:#fff}
 .nav .sub{padding-left:10px;display:flex;flex-direction:column;gap:3px}
+.nav .sub2{display:flex;flex-direction:column;gap:1px;margin:2px 0 6px 26px;border-left:2px solid #ffffff22;padding-left:6px}
+.nav .sub2 button{font-size:12.5px;padding:6px 8px}
+.nav .sub2 .cnt{font-style:normal;background:#f59e0b;color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:4px}
+.subbar{margin:-4px 0 14px}
+.divpick{margin-bottom:10px}
 
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:18px;margin-bottom:14px}
 .card h2,h3.t{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
@@ -111,6 +116,8 @@ body[data-theme=dark] .card,body[data-theme=dark] .sum div{background:rgba(27,41
   .nav::-webkit-scrollbar{display:none}
   .nav strong,.nav small{display:none}
   .nav .sub{display:contents}
+  .nav .sub2{display:none}
+  .nav .sub2.rep{display:contents}
   .nav button{flex:none;padding:8px 12px;background:#ffffff12;font-size:13px}
   .hero h2{font-size:19px}
   .hero p{font-size:12px;margin-bottom:10px}
@@ -361,7 +368,7 @@ const shiftHours = () => cfg.shiftHours || DEF.shiftHours;
 /* ---------- State ---------- */
 let cfgLoaded = false, plans = [], cfg = {...DEF}, rows = [], events = [], sisa = {}, kuras = [], logs = [], sisaDocs = [];
 let col = null, cfgDoc = null, admin = false, dbOk = null, note = null;
-const B = {loginRole:(() => { try { const r = new URLSearchParams(location.search).get('r'); return ['ADM','SPV','PPIC','FG','MGR','FM'].includes(r) ? r : ''; } catch (e) { return ''; } })(), tab:'lap', f1:'', f2:'', f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
+const B = {loginRole:'', loginDiv:urlDiv() || 'PROD', sub:{}, tab:'lap', f1:'', f2:'', f3:'', f4:'', nt:[], sure:null, liveId:null, liveMachine:null};
 const P = {period:'day', date:'', from:'', to:'', alloy:'', machine:'', shift:''};  // laporan produksi
 const M = {period:'day', date:wibDate(), from:wibDate(), to:wibDate(), machine:'', shift:''};            // laporan performa
 
@@ -855,10 +862,14 @@ const stDr = d => (d.dr && typeof d.dr === 'object') ? d.dr : {};
 const LOCS = {PPIC:'PPIC', PROD:'Produksi', FG:'Finish Good'};
 const SRC_IN = {BELI:'Pembelian', PT:'Dari PT', TOLLING:'Titipan tolling'};
 const SRC_OUT = {PT:'Ke PT', JUAL:'Dijual ke pembeli', CUST:'Kirim ke customer'};
-const ROLE_DIV = {SPV:'PROD', PPIC:'PPIC', FG:'FG'};
-const allDiv = () => ['ADM','MGR','FM'].includes(role);
-const canLoc = loc => allDiv() || ROLE_DIV[role] === loc;
-const canItem = () => ['ADM','MGR','FM','PPIC'].includes(role);
+/* Jabatan: tiap divisi punya Admin (A), Supervisor (S), Manager (M). Admin Sistem & Factory Manager = semua divisi. */
+const RR = id => ROLES.find(r => r[0] === id) || [];
+const myDiv = () => RR(role)[2] || '', myJab = () => RR(role)[3] || '';
+const allDiv = () => myDiv() === 'ALL';
+const isMgr = () => allDiv() || myJab() === 'M';
+const canLoc = loc => allDiv() || myDiv() === loc;          // boleh mencatat transaksi stok divisi itu
+const seeLoc = loc => canLoc(loc) || myJab() === 'M';      // Manager divisi lain boleh melihat
+const canItem = () => isMgr() || role === 'SPVPPIC';
 const locOf = d => stDr(d).loc || 'PPIC';
 const srcOf = d => stDr(d).src || (d.jenis === 'KELUAR' ? 'JUAL' : 'BELI');
 const metaOf = n => (cfg.itemMeta || {})[n] || {};
@@ -957,6 +968,18 @@ function pendingCard(loc) {
       tb([['Dikirim'], ['Dari'], ['Item'], ['Kg dikirim', 1], ['Terima (kg' + (loc !== 'PPIC' ? ' / pcs' : '') + ')']], P.map(rowIn).join('')) + '</div></div>' : '') +
     (F.length ? '<div class="card"><h2>Dalam pengiriman — menunggu diterima (' + F.length + ')</h2><div class="tw">' + tb([['Dikirim'], ['Ke'], ['Item'], ['Kg', 1], ['']], F.map(rowOut).join('')) + '</div></div>' : '');
 }
+/* ---------- Sub-menu (turunan) supaya halaman tidak terlalu panjang ---------- */
+function subsFor(t) {
+  const loc = t.startsWith('inv') ? t.slice(3) : '', ok = loc && canLoc(loc), pend = loc ? pendingTo(loc).length : 0;
+  if (t === 'invPPIC') return [['sum', 'Ringkasan & terima', pend], ['item', 'Stok per item'], ['mut', 'Mutasi per periode'], ...(ok && can('opname') ? [['opn', 'Stok opname']] : [])];
+  if (t === 'invPROD') return [['sum', 'Ringkasan & terima bahan', pend], ['hand', 'Serah terima ke FG', lotsReady().length], ['item', 'Stok per item'], ['mut', 'Mutasi per periode'], ...(ok && can('opname') ? [['opn', 'Stok opname']] : [])];
+  if (t === 'invFG') return [['sum', 'Ringkasan & terima lot', pend], ...(ok ? [['kirim', 'Kirim ke customer']] : []), ['lot', 'Lot di Finish Good'], ['item', 'Stok per item'], ['mut', 'Mutasi per periode'], ...(ok && can('opname') ? [['opn', 'Stok opname']] : [])];
+  if (t === 'mst') return [['kary', 'Karyawan'], ['list', 'Tungku & keterangan'], ['form', 'Form cetak & QC'], ['wa', 'WhatsApp']];
+  return [];
+}
+const subOf = t => { const L = subsFor(t), v = B.sub[t]; return L.some(x => x[0] === v) ? v : L.length ? L[0][0] : ''; };
+const subName = t => (subsFor(t).find(x => x[0] === subOf(t)) || [, ''])[1];
+const subBar = t => '<div class="chips subbar noprint">' + subsFor(t).map(([k, n, c]) => '<button class="c' + (subOf(t) === k ? ' on' : '') + '" data-a="sub" data-v="' + t + '" data-k="' + k + '">' + n + (c ? ' (' + c + ')' : '') + '</button>').join('') + '</div>';
 function saldoCard(loc) {
   const L = itemsAt(loc).map(n => invOf(n, loc)), withP = loc !== 'PPIC';
   const row = (s, i) => '<tr><td>' + (i + 1) + '</td><td><button class="lnk" data-a="invb" data-v="' + esc(s.item) + '" data-k="' + loc + '"><b>' + esc(s.item) + '</b></button>' + (metaOf(s.item).k ? ' <small class="mut">' + esc(metaOf(s.item).k) + '</small>' : '') + (isActive(s.item) ? '' : ' <span class="badge" style="background:#94a3b8">nonaktif</span>') + '</td><td>' + (cfg.alloy.includes(s.item) ? 'Produk' : cfg.tambah.includes(s.item) ? 'Bahan tambahan' : 'Bahan baku') + '</td>' +
@@ -971,7 +994,7 @@ function kartuStok(item, loc) {
   const tr = ev.map(e => { if (e.j === 'OPNAME') { bal = e.set; balp = e.setp; } else { bal += e.q; balp += e.p || 0; }
     return '<tr><td>' + wib(e.ts) + '</td><td><span class="badge" style="background:' + (J_COLOR[e.j] || '#64748b') + '">' + esc(e.lb) + '</span></td><td style="white-space:normal">' + esc(e.ket) + '</td>' +
       '<td class="n">' + (e.j === 'OPNAME' ? '= ' + fmt(e.set) : (e.q > 0 ? '+' : '') + fmt(e.q)) + '</td>' + (withP ? '<td class="n">' + (e.j === 'OPNAME' ? '= ' + fmt(e.setp) : e.p ? (e.p > 0 ? '+' : '') + fmt(e.p) : '') + '</td>' : '') + '<td class="n"><b>' + fmt(bal) + '</b>' + (withP ? ' / ' + fmt(balp) + ' pcs' : '') + '</td><td>' + esc(e.by) + '</td>' +
-      '<td class="noprint">' + (e.id && can('del') && e.j !== 'TRFOUT' ? '<button class="s" data-a="stokdel" data-v="' + esc(e.id) + '">' + (B.sure === e.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td></tr>'; });
+      '<td class="noprint">' + (e.id && can('delstok') && canLoc(loc) && e.j !== 'TRFOUT' ? '<button class="s" data-a="stokdel" data-v="' + esc(e.id) + '">' + (B.sure === e.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td></tr>'; });
   return '<div class="card" id="kartu"><h2>Kartu stok · ' + esc(item) + ' · ' + LOCS[loc] + '</h2><div class="chips noprint"><button class="s" data-a="invb" data-v="" data-k="' + loc + '">Tutup</button><button class="s" data-a="stokcsv" data-v="' + esc(item) + '" data-k="' + loc + '">Unduh CSV</button></div>' +
     '<div class="sum">' + [['Masuk', fmt(s.inn)], ['Keluar', fmt(s.out)], ['Stok akhir', fmt(s.kg) + (withP ? ' kg · ' + fmt(s.pcs) + ' pcs' : ' kg')]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
     (ev.length ? '<div class="tw"><table><thead><tr><th>Waktu WIB</th><th>Jenis</th><th>Keterangan</th><th class="n">Kg</th>' + (withP ? '<th class="n">Pcs</th>' : '') + '<th class="n">Sisa stok</th><th>Oleh</th><th class="noprint"></th></tr></thead><tbody>' + tr.reverse().join('') + '</tbody></table></div>' : '<p class="mut">Belum ada transaksi.</p>') +
@@ -989,43 +1012,53 @@ function mutasiCard(loc) {
 }
 function invPanel(loc) {
   if (!ST.tgl) ST.tgl = wibDate();
-  const ok = canLoc(loc), mats = itemsFor('PPIC'), prods = cfg.alloy.filter(isActive);
+  const t = 'inv' + loc, S = subOf(t), ok = canLoc(loc), mats = itemsFor('PPIC'), prods = cfg.alloy.filter(isActive);
   const L = itemsAt(loc).map(n => invOf(n, loc)).filter(s => s.tracked), neg = L.filter(s => s.kg < 0);
   const dl = '<datalist id="inv-pl">' + pihakList().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>';
   const opn = (list, withP) => '<div class="card"><h2>Stok opname ' + LOCS[loc] + '</h2><p class="mut" style="margin-top:0">Isi hasil timbang / hitung fisik. Bisa banyak item sekaligus. Stok sistem diganti angka ini.</p>' +
     field('Keterangan', inp('io-ket', '', 'mis. opname awal bulan')) + lines('io', list, {loc, lbl:'Item', pcs:withP}).replace('<th class="n">Kg</th>', '<th class="n">Stok fisik (kg)</th>') +
     '<div style="margin-top:12px"><button class="s" data-a="invopn" data-k="' + loc + '">Simpan opname</button></div></div>';
-  let forms = '', extra = '', intro = '';
-  if (loc === 'PPIC') {
-    intro = 'Gudang bahan. Barang masuk lewat menu Terima Barang, keluar lewat menu Kirim Barang (ke Produksi, customer, atau PT lain).';
-    forms = '<div class="card"><h2>Transaksi PPIC</h2><p class="mut" style="margin-top:0">Penerimaan dan pengiriman dicatat di menu masing-masing.</p><div class="chips"><button class="p" data-a="tab" data-v="ppIn" style="width:auto">Terima Barang</button><button class="p" data-a="tab" data-v="ppOut" style="width:auto;background:#2563eb">Kirim Barang</button><button class="s" data-a="tab" data-v="mitra">Customer & Supplier</button></div></div>' + opn(mats);
-  } else if (loc === 'PROD') {
-    intro = 'Stok di area produksi. Bahan diterima dari PPIC dan berkurang otomatis saat operator input di tablet. Produk jadi bertambah otomatis dari lot yang FINISH, lalu diserahkan ke Finish Good per lot.';
+  const intro = {PPIC:'Gudang bahan. Barang masuk lewat menu Terima Barang, keluar lewat menu Kirim Barang (ke Produksi, customer, atau PT lain).',
+    PROD:'Stok di area produksi. Bahan diterima dari PPIC dan berkurang otomatis saat operator input di tablet. Produk jadi bertambah otomatis dari lot yang FINISH, lalu diserahkan ke Finish Good per lot.',
+    FG:'Gudang produk jadi. Barang masuk dari serah terima Produksi (per lot) dan keluar saat dikirim ke customer.'}[loc];
+  const sum = '<div class="sum">' + [['Item ada stok', L.filter(s => s.kg > 0).length], ['Total stok', fmt(L.reduce((a, s) => a + Math.max(0, s.kg), 0)) + ' kg'], ['Perlu diterima', pendingTo(loc).length], ['Stok minus', neg.length]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    (neg.length ? '<div class="msg er">Stok minus: ' + neg.map(s => esc(s.item)).join(', ') + '. Biasanya karena penerimaan belum dicatat, atau perlu stok opname.</div>' : '');
+  const go = (k, n, cls) => '<button class="' + (cls || 's') + '" data-a="sub" data-v="' + t + '" data-k="' + k + '" style="width:auto">' + n + '</button>';
+  const ro = '<p class="mut">' + roleName(role) + ' hanya bisa melihat stok ' + LOCS[loc] + '.</p>';
+  let h = '';
+  if (S === 'sum') {
+    h = sum + pendingCard(loc);
+    if (loc === 'PPIC') h += '<div class="card"><h2>Transaksi PPIC</h2><p class="mut" style="margin-top:0">Penerimaan dan pengiriman dicatat di menu masing-masing.</p><div class="chips">' + (ok ? '<button class="p" data-a="tab" data-v="ppIn" style="width:auto">Terima Barang</button><button class="p" data-a="tab" data-v="ppOut" style="width:auto;background:#2563eb">Kirim Barang</button>' : '') + go('item', 'Lihat stok per item') + go('mut', 'Mutasi per periode') + '</div></div>';
+    if (loc === 'PROD') { const n = lotsReady().length; h += '<div class="card"><h2>Lot siap diserahkan ke FG: ' + n + '</h2><div class="chips">' + go('hand', 'Buka serah terima', n ? 'p' : 's') + go('item', 'Lihat stok per item') + '</div></div>'; }
+    if (loc === 'FG') h += '<div class="card"><h2>Finish Good</h2><div class="chips">' + (ok ? go('kirim', 'Kirim ke customer', 'p') : '') + go('lot', 'Lot di FG (' + lotsInFG().length + ')') + go('item', 'Lihat stok per item') + '</div></div>';
+  } else if (S === 'hand') {
     const lr = lotsReady();
-    extra = '<div class="card"><h2>Serah terima ke Finish Good (' + lr.length + ' lot siap)</h2><p class="mut" style="margin-top:0">Lot selesai 30 hari terakhir yang belum diserahkan. Centang lalu klik Serahkan. Stok Produksi berkurang sekarang; stok FG bertambah setelah FG klik Terima.</p>' +
-      (lr.length ? '<div class="tw">' + tb([[ok ? '<input type="checkbox" id="lot-all">' : ''], ['Selesai'], ['Mesin'], ['No. Lot'], ['Produk'], ['Kg', 1], ['Pcs', 1]], lr.map(r => '<tr><td>' + (ok ? '<input type="checkbox" class="lotc" value="' + esc(r.id) + '"' + (ST.sel[r.id] ? ' checked' : '') + '>' : '') + '</td><td>' + wib(finTs(r)) + '</td><td>' + esc(r.tungku) + '</td><td><b>' + esc(r.lot || '-') + '</b></td><td>' + esc(r.alloy) + '</td><td class="n">' + fmt(r.out) + '</td><td class="n">' + fmt(r.pcs) + '</td></tr>').join('')) + '</div>' +
-        (ok ? field('No. bon serah terima (opsional)', inp('il-sj')) + '<div style="margin-top:12px"><button class="p" data-a="invhand" style="max-width:320px">Serahkan lot tercentang ke FG</button></div>' : '') : '<p class="mut">Tidak ada lot yang menunggu diserahkan.</p>') + '</div>';
-    forms = opn([...itemsFor('PROD')], true);
-  } else {
-    intro = 'Gudang produk jadi. Barang masuk dari serah terima Produksi (per lot) dan keluar saat dikirim ke customer.';
+    h = '<div class="card"><h2>Serah terima ke Finish Good (' + lr.length + ' lot siap)</h2><p class="mut" style="margin-top:0">Lot selesai 30 hari terakhir yang belum diserahkan. Centang lalu klik Serahkan. Stok Produksi berkurang sekarang; stok FG bertambah setelah FG klik Terima.</p>' +
+      (lr.length ? '<div class="tw">' + tb([[ok ? '<input type="checkbox" id="lot-all">' : ''], ['No'], ['Selesai'], ['Mesin'], ['No. Lot'], ['Produk'], ['Kg', 1], ['Pcs', 1]], lr.map((r, i) => '<tr><td>' + (ok ? '<input type="checkbox" class="lotc" value="' + esc(r.id) + '"' + (ST.sel[r.id] ? ' checked' : '') + '>' : '') + '</td><td>' + (i + 1) + '</td><td>' + wib(finTs(r)) + '</td><td>' + esc(r.tungku) + '</td><td><b>' + esc(r.lot || '-') + '</b></td><td>' + esc(r.alloy) + '</td><td class="n">' + fmt(r.out) + '</td><td class="n">' + fmt(r.pcs) + '</td></tr>').join('')) + '</div>' +
+        (ok ? field('No. bon serah terima (opsional)', inp('il-sj')) + '<div style="margin-top:12px"><button class="p" data-a="invhand" style="max-width:320px">Serahkan lot tercentang ke FG</button></div>' : ro) : '<p class="mut">Tidak ada lot yang menunggu diserahkan.</p>') + '</div>';
+  } else if (S === 'kirim') {
     const lots = lotsInFG();
-    forms = '<div class="card"><h2>Kirim ke customer</h2>' + field('Tanggal', dateInp('ic-tgl')) + field('Customer', selMitra('ic-pih', ['Customer','PT'])) + field('No. Surat Jalan', inp('ic-sj')) + field('Keterangan', inp('ic-ket')) +
+    h = ok ? dl + '<div class="card"><h2>Kirim ke customer</h2>' + field('Tanggal', dateInp('ic-tgl')) + field('Customer', selMitra('ic-pih', ['Customer','PT'])) + field('No. Surat Jalan', inp('ic-sj')) + field('Keterangan', inp('ic-ket')) +
         lines('ic', prods, {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
-        '<div style="margin-top:12px"><button class="p" data-a="invcust" style="background:#c2410c">Simpan pengiriman</button></div></div>' + opn(prods, true);
-    extra = lots.length ? '<div class="card"><h2>Lot di Finish Good</h2><div class="tw">' + tb([['No'], ['No. Lot'], ['Produk'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1]], lots.map((o, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(o.lot) + '</b></td><td>' + esc(o.item) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td></tr>').join('')) + '</div></div>' : '';
+        '<div style="margin-top:12px"><button class="p" data-a="invcust" style="background:#c2410c">Simpan pengiriman</button></div></div>' : ro;
+  } else if (S === 'lot') {
+    const lots = lotsInFG();
+    h = '<div class="card"><h2>Lot di Finish Good (' + lots.length + ')</h2>' + (lots.length ? '<div class="tw">' + tb([['No'], ['No. Lot'], ['Produk'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1]], lots.map((o, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(o.lot) + '</b></td><td>' + esc(o.item) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada lot di Finish Good.</p>') + '</div>';
+  } else if (S === 'item') {
+    h = sum + saldoCard(loc) + (ST.b && ST.loc === loc ? kartuStok(ST.b, loc) : '');
+  } else if (S === 'mut') {
+    h = mutasiCard(loc);
+  } else if (S === 'opn') {
+    h = ok && can('opname') ? opn(loc === 'PPIC' ? mats : loc === 'PROD' ? [...itemsFor('PROD')] : prods, loc !== 'PPIC') : '<p class="mut">Stok opname hanya untuk Supervisor / Manager.</p>';
   }
-  return '<div class="hero"><h2>Stok ' + LOCS[loc] + '</h2><p>' + intro + '</p></div>' +
-    '<div class="sum">' + [['Item ada stok', L.filter(s => s.kg > 0).length], ['Total stok', fmt(L.reduce((a, s) => a + Math.max(0, s.kg), 0)) + ' kg'], ['Perlu diterima', pendingTo(loc).length], ['Stok minus', neg.length]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
-    (neg.length ? '<div class="msg er">Stok minus: ' + neg.map(s => esc(s.item)).join(', ') + '. Biasanya karena penerimaan belum dicatat, atau perlu stok opname.</div>' : '') +
-    pendingCard(loc) + extra + (ok ? dl + forms : '<p class="mut">Anda hanya bisa melihat stok divisi ini.</p>') +
-    saldoCard(loc) + (ST.b && ST.loc === loc ? kartuStok(ST.b, loc) : '') + mutasiCard(loc);
+  return '<div class="hero"><h2>Stok ' + LOCS[loc] + ' · ' + esc(subName(t)) + '</h2><p>' + intro + '</p></div>' + subBar(t) + h;
 }
 
 /* ---------- Customer & Supplier (mitra) + menu Terima / Kirim Barang PPIC ----------
    cfg.mitra = [{nama, jenis:'Customer'|'Supplier'|'PT', alamat, telp, off}] → dipakai sebagai dropdown di semua form */
 const M_JENIS = ['Customer','Supplier','PT'];
 const MT = {q:'', j:''};
-const canMitra = () => allDiv() || role === 'PPIC' || role === 'FG';
+const canMitra = () => allDiv() || ['PPIC','FG'].includes(myDiv());
 const mitraOf = jenis => (cfg.mitra || []).filter(m => !m.off && (!jenis || jenis.includes(m.jenis))).sort((a, b) => a.nama.localeCompare(b.nama));
 function selMitra(id, jenis, internal) {
   const g = jenis.map(j => { const l = mitraOf([j]); return l.length ? '<optgroup label="' + j + '">' + l.map(m => '<option value="' + esc(m.nama) + '" data-j="' + j + '">' + esc(m.nama) + '</option>').join('') + '</optgroup>' : ''; }).join('');
@@ -1319,29 +1352,32 @@ function masterPanel() {
   const fresh = cfgFresh ? '<div class="card" style="border-left:4px solid var(--pri)"><h2>Database baru</h2><p>Data Master di Google Sheet masih kosong. Daftar di bawah adalah daftar bawaan dan <b>belum tersimpan</b>. Periksa / ubah dulu, lalu klik tombol ini (atau simpan perubahan apa saja).</p><button class="p" data-a="initcfg" style="max-width:320px">Simpan Data Master ke server</button></div>' : '';
   if (!cfgLoaded) return '<div class="msg er">Memuat Data Master dari server… Data Master baru bisa diubah setelah termuat (supaya data lama tidak tertimpa). Kalau lama, muat ulang halaman.</div>';
   const tk = (on, a, v, k) => '<button class="c' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + esc(v) + '"' + (k !== undefined ? ' data-k="' + esc(k) + '"' : '') + '>' + esc(k ?? v) + '</button>';
-  return fresh + ('<div class="card"><h2>Karyawan & tungku (klik tungku untuk atur)</h2>' +
+  const S = subOf('mst');
+  return '<div class="hero"><h2>Data Master · ' + esc(subName('mst')) + '</h2><p>Daftar yang dipakai tablet operator & laporan.</p></div>' + subBar('mst') + fresh + ((S === 'kary' ? '<div class="card"><h2>Karyawan & tungku (klik tungku untuk atur)</h2>' +
     (cfg.karyawan.map((k, i) => '<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between;margin:0 0 8px"><b>' + esc(k.nama) + '</b><button class="s d" data-a="dk" data-v="' + i + '">Hapus</button></div><div class="chips">' +
       cfg.tungku.map(t => tk((k.tungku || []).includes(t), 'tk', i, t)).join('') + '</div></div>').join('') || '<p class="mut">Belum ada karyawan.</p>') +
-    '<div class="card" style="padding:12px"><label>Karyawan baru</label><input id="nk" placeholder="Nama"><div class="chips" style="margin:8px 0">' + cfg.tungku.map(t => tk(B.nt.includes(t), 'nt', t)).join('') + '</div><button class="s" data-a="ak">Tambah karyawan</button></div></div>' +
-    '<div class="card"><h2>Produk & material</h2><p class="mut" style="margin-top:0">Daftar produk, bahan baku dan bahan tambahan sekarang dikelola di menu <b>Produk</b> dan <b>Material</b> (bisa diberi kode & status aktif/nonaktif).</p><div class="chips"><button class="s" data-a="tab" data-v="itemP">Buka Produk</button><button class="s" data-a="tab" data-v="itemM">Buka Material</button></div></div>' + listEd('ket', 'Keterangan') + listEd('tungku', 'Daftar tungku') +
-    (() => { const f = cfg.formDoc || DEF.formDoc; return '<div class="card"><h2>Kepala form cetak (Data Sheet Charging)</h2><p class="mut" style="margin-top:0">Tampil di pojok kanan atas form cetak. Ubah kalau form direvisi.</p><div class="row"><div><label>No. Dokumen</label><input id="fd-no" value="' + esc(f.no) + '"></div><div><label>Tanggal Terbit</label><input id="fd-tb" value="' + esc(f.terbit) + '" placeholder="mis. 11 12 2026"></div><div><label>Revisi</label><input id="fd-rv" value="' + esc(f.rev) + '" style="max-width:100px"></div></div><div style="margin-top:10px"><button class="s" data-a="savefd">Simpan kepala form</button></div></div>'; })() +
+    '<div class="card" style="padding:12px"><label>Karyawan baru</label><input id="nk" placeholder="Nama"><div class="chips" style="margin:8px 0">' + cfg.tungku.map(t => tk(B.nt.includes(t), 'nt', t)).join('') + '</div><button class="s" data-a="ak">Tambah karyawan</button></div></div>' : '') +
+    (S === 'list' ? '<div class="card"><h2>Produk & material</h2><p class="mut" style="margin-top:0">Daftar produk, bahan baku dan bahan tambahan sekarang dikelola di menu <b>Produk</b> dan <b>Material</b> (bisa diberi kode & status aktif/nonaktif).</p><div class="chips"><button class="s" data-a="tab" data-v="itemP">Buka Produk</button><button class="s" data-a="tab" data-v="itemM">Buka Material</button></div></div>' + listEd('ket', 'Keterangan') + listEd('tungku', 'Daftar tungku') : '') +
+    (S === 'form' ? (() => { const f = cfg.formDoc || DEF.formDoc; return '<div class="card"><h2>Kepala form cetak (Data Sheet Charging)</h2><p class="mut" style="margin-top:0">Tampil di pojok kanan atas form cetak. Ubah kalau form direvisi.</p><div class="row"><div><label>No. Dokumen</label><input id="fd-no" value="' + esc(f.no) + '"></div><div><label>Tanggal Terbit</label><input id="fd-tb" value="' + esc(f.terbit) + '" placeholder="mis. 11 12 2026"></div><div><label>Revisi</label><input id="fd-rv" value="' + esc(f.rev) + '" style="max-width:100px"></div></div><div style="margin-top:10px"><button class="s" data-a="savefd">Simpan kepala form</button></div></div>'; })() +
     '<div class="card"><h2>Form hasil QC di tablet</h2><p class="mut" style="margin-top:0">' + (cfg.qcForm ? '<b style="color:var(--pri)">AKTIF</b> — saat SPEC OK/NG operator mengisi nama QC & komposisi.' : '<b>NONAKTIF</b> — SPEC OK langsung isi No Lot (tanpa form QC).') + '</p><button class="s" data-a="qctoggle">' + (cfg.qcForm ? 'Nonaktifkan form QC' : 'Aktifkan form QC') + '</button></div>' +
-    (cfg.qcForm ? listEd('qcEl', 'Elemen uji QC (komposisi %)') : '') +
-    '<div class="card"><h2>WhatsApp</h2><p class="mut" style="margin-top:0">Kosongkan supaya setiap kirim bisa pilih grup/kontak sendiri. Isi nomor (mis. 0812…) kalau selalu ke nomor yang sama.</p><div class="row"><input id="wa-num" value="' + esc(cfg.waNumber || '') + '" placeholder="Nomor WA tujuan (opsional)"><button class="s" data-a="savewa">Simpan</button></div></div>');
+    (cfg.qcForm ? listEd('qcEl', 'Elemen uji QC (komposisi %)') : '') : '') +
+    (S === 'wa' ? '<div class="card"><h2>WhatsApp</h2><p class="mut" style="margin-top:0">Kosongkan supaya setiap kirim bisa pilih grup/kontak sendiri. Isi nomor (mis. 0812…) kalau selalu ke nomor yang sama.</p><div class="row"><input id="wa-num" value="' + esc(cfg.waNumber || '') + '" placeholder="Nomor WA tujuan (opsional)"><button class="s" data-a="savewa">Simpan</button></div></div>' : ''));
 }
 const shiftPanel = () => '<div class="card" style="max-width:420px"><h2>Jam shift (WIB)</h2><label>Mulai Shift 1</label><input id="sh1" type="time" value="' + esc(shiftHours()[0]) + '"><div style="height:8px"></div>' +
   '<label>Mulai Shift 2</label><input id="sh2" type="time" value="' + esc(shiftHours()[1]) + '"><div style="height:12px"></div><button class="p" data-a="saveshift">Simpan</button>' +
   '<p class="mut">Shift 2 berakhir saat Shift 1 besoknya dimulai. Jam ini juga dipakai HP operator untuk menentukan shift otomatis, dan berlaku untuk perhitungan histori.</p></div>';
 const pinPanel = () => '<div class="card" style="max-width:460px"><h2>Ganti PIN ' + esc(roleName(role)) + '</h2><p class="mut" style="margin-top:0">PIN ini hanya untuk jabatan ' + esc(roleName(role)) + '.</p>' +
-  [['op','PIN lama','current-password'],['np','PIN baru (min. 4 karakter)','new-password'],['np2','Ulangi PIN baru','new-password']].map(([id, l, ac]) => '<label>' + l + '</label><input id="' + id + '" data-keep type="password" inputmode="numeric" autocomplete="' + ac + '" style="width:100%"><div style="height:8px"></div>').join('') +
+  [['op','PIN lama','current-password'],['np','PIN baru (min. 4 karakter)','new-password'],['np2','Ulangi PIN baru','new-password']].map(([id, l, ac]) => '<label>' + l + '</label><input id="' + id + '" data-keep type="password" autocapitalize="off" autocomplete="' + ac + '" style="width:100%"><div style="height:8px"></div>').join('') +
   '<button class="p" data-a="cpin">Simpan PIN</button></div>' +
-  (can('pinall') ? '<div class="card" style="max-width:460px"><h2>Atur PIN jabatan lain</h2><p class="mut" style="margin-top:0">Untuk reset PIN Supervisor / Manager / Factory Manager kalau lupa.</p>' +
-    '<label>Jabatan</label><select id="pr" style="width:100%">' + ROLES.filter(r => r[0] !== 'ADM').map(r => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select><div style="height:8px"></div>' +
-    [['pn','PIN baru jabatan itu','new-password'],['pn2','Ulangi PIN baru','new-password'],['pa','PIN Admin Anda (konfirmasi)','current-password']].map(([id, l, ac]) => '<label>' + l + '</label><input id="' + id + '" data-keep type="password" inputmode="numeric" autocomplete="' + ac + '" style="width:100%"><div style="height:8px"></div>').join('') +
+  (can('pinall') ? '<div class="card" style="max-width:460px"><h2>Atur PIN jabatan lain</h2><p class="mut" style="margin-top:0">Untuk reset PIN jabatan ' + (role === 'ADM' ? 'mana pun' : role === 'FM' ? 'mana pun (kecuali Admin Sistem)' : 'di divisi ' + esc(DIVS.find(d => d[0] === myDiv())[1])) + ' kalau lupa.</p>' +
+    '<label>Jabatan</label><select id="pr" style="width:100%">' + pinTargets().map(r => '<option value="' + r[0] + '">' + r[1] + '</option>').join('') + '</select><div style="height:8px"></div>' +
+    [['pn','PIN baru jabatan itu','new-password'],['pn2','Ulangi PIN baru','new-password'],['pa','PIN Anda (konfirmasi)','current-password']].map(([id, l, ac]) => '<label>' + l + '</label><input id="' + id + '" data-keep type="password" autocapitalize="off" autocomplete="' + ac + '" style="width:100%"><div style="height:8px"></div>').join('') +
     '<button class="p" data-a="cpinrole">Simpan PIN jabatan</button></div>' : '');
-const loginPanel = () => '<div class="card" style="max-width:460px;margin:30px auto"><h2>Login Backoffice</h2><label>Jabatan</label><div class="roles">' +
-  ROLES.map(([id, n]) => '<button class="role' + (B.loginRole === id ? ' on' : '') + '" data-a="pickrole" data-v="' + id + '">' + avatar(id, 46) + '<b>' + n + '</b></button>').join('') +
-  '</div><div style="height:12px"></div><label>PIN</label><input id="lp" data-keep type="password" inputmode="numeric" autocomplete="current-password" placeholder="Masukkan PIN" style="width:100%"><div style="height:12px"></div><button class="p" data-a="login">Masuk</button></div>';
+const loginPanel = () => '<div class="card" style="max-width:520px;margin:30px auto"><h2>Login Backoffice</h2><label>Divisi</label><div class="chips divpick">' +
+  DIVS.map(([d, n]) => '<button class="c' + (B.loginDiv === d ? ' on' : '') + '" data-a="pickdiv" data-v="' + d + '">' + n + '</button>').join('') +
+  '</div><label>Jabatan</label><div class="roles">' +
+  ROLES.filter(r => r[2] === B.loginDiv).map(([id, n, d, j]) => '<button class="role' + (B.loginRole === id ? ' on' : '') + '" data-a="pickrole" data-v="' + id + '">' + avatar(id, 46) + '<b>' + (JAB[j] || n) + '</b></button>').join('') +
+  '</div><div style="height:12px"></div><label>PIN</label><input id="lp" data-keep type="password" autocomplete="current-password" autocapitalize="off" placeholder="Masukkan PIN" style="width:100%"><div style="height:12px"></div><button class="p" data-a="login">Masuk</button></div>';
 
 /* =====================================================================
    RENDER
@@ -1368,26 +1404,29 @@ const NAV_IC = {
 };
 const navIc = k => '<svg viewBox="0 0 24 24">' + (NAV_IC[k] || NAV_IC[k.startsWith('prod') ? 'prod' : k.startsWith('mp') ? 'mp' : 'lap']) + '</svg>';
 /* Menu per divisi: Admin / Manager / Factory Manager melihat semua; Supervisor = Produksi; PPIC; Finish Good */
-const PROD_ROLE = () => allDiv() || role === 'SPV';
+const PROD_ROLE = () => allDiv() || myDiv() === 'PROD' || myJab() === 'M';   // laporan produksi
 function tabOk(t) {
   if (['itemP','itemM','mitra','hist','pin'].includes(t)) return true;
   if (t === 'ppIn' || t === 'ppOut') return canLoc('PPIC');
-  if (t === 'invPPIC') return canLoc('PPIC'); if (t === 'invPROD') return canLoc('PROD'); if (t === 'invFG') return canLoc('FG');
-  if (t === 'plan') return PROD_ROLE() || role === 'PPIC';
+  if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
+  if (t === 'plan') return PROD_ROLE() || myDiv() === 'PPIC';
   if (t === 'settings') return can('settings'); if (t === 'mst') return can('master');
   return PROD_ROLE();
 }
-const homeTab = () => role === 'PPIC' ? 'invPPIC' : role === 'FG' ? 'invFG' : 'lap';
+const homeTab = () => myDiv() === 'PPIC' ? 'invPPIC' : myDiv() === 'FG' ? 'invFG' : 'lap';
 function navHtml() {
-  const b = (k, n) => tabOk(k) ? '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '>' + navIc(k) + '<span>' + n + '</span></button>' : '';
+  const b = (k, n) => tabOk(k) ? '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '>' + navIc(k) + '<span>' + n + '</span></button>' +
+    (B.tab === k && subsFor(k).length ? '<div class="sub2">' + subsFor(k).map(([s2, n2, c]) => '<button data-a="sub" data-v="' + k + '" data-k="' + s2 + '"' + (subOf(k) === s2 ? ' class="on"' : '') + '><span>' + n2 + (c ? ' <em class="cnt">' + c + '</em>' : '') + '</span></button>').join('') + '</div>' : '') : '';
   const P = PROD_ROLE();
-  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : role === 'PPIC' ? 'PPIC' : role === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
+  /* laporan: satu menu induk, turunannya muncul saat dibuka */
+  const grp = (T, k0, n0) => { const on = B.tab in T; return '<button data-a="tab" data-v="' + k0 + '"' + (on ? ' class="on"' : '') + '>' + navIc(k0) + '<span>' + n0 + '</span></button>' +
+    (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
+  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
     '<small>PRODUK & MATERIAL</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
     (canLoc('PPIC') ? '<small>PPIC</small>' + b('ppIn', 'Terima Barang') + b('ppOut', 'Kirim Barang') : '') +
-    '<small>STOK DIVISI</small>' + b('invPPIC', 'Stok PPIC') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
-    (P || role === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') : '') +
-    (P ? '<small>LAPORAN PRODUKSI</small><div class="sub">' + Object.entries(PROD_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' +
-         '<small>PERFORMA MESIN</small><div class="sub">' + Object.entries(PERF_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' : '') +
+    (seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG') ? '<small>STOK DIVISI</small>' : '') + b('invPPIC', 'Stok PPIC') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
+    (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') : '') +
+    (P ? '<small>LAPORAN</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
     '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
     '<small>ADMINISTRASI</small>' + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
     '<div class="logout"><button data-a="logout">' + navIc('logout') + '<span>Keluar</span></button></div></aside>';
@@ -1465,14 +1504,37 @@ const say = (t, k) => { note = [t, k]; render(); };
    Admin (4): akses penuh + atur PIN jabatan lain
    Semua jabatan awalnya memakai PIN yang sama; tiap jabatan bisa mengganti PIN-nya sendiri.
    PIN dikirim ke server sebagai "JABATAN:PIN" supaya Code.gs tahu PIN jabatan mana yang dicek. */
-const ROLES = [['ADM','Admin',4], ['SPV','Supervisor Produksi',1], ['PPIC','PPIC',1], ['FG','Finish Good',1], ['MGR','Manager',2], ['FM','Factory Manager',3]];
-const PERM = {status:1, plan:1, stok:1, pin:1, del:2, edit:2, master:2, settings:3, pinall:4};
-let role = (() => { try { const r0 = sessionStorage.getItem('swmRole') || '', u = new URLSearchParams(location.search).get('r'); if (u && r0 && u !== r0) { sessionStorage.removeItem('swmRole'); return ''; } return r0; } catch (e) { return ''; } })();
+const DIVS = [['PROD','Produksi'], ['PPIC','PPIC'], ['FG','Finish Good'], ['ALL','Manajemen']];
+const JAB = {A:'Admin', S:'Supervisor', M:'Manager'};
+const ROLES = [['ADMPROD','Admin Produksi','PROD','A'], ['SPVPROD','Supervisor Produksi','PROD','S'], ['MGRPROD','Manager Produksi','PROD','M'],
+  ['ADMPPIC','Admin PPIC','PPIC','A'], ['SPVPPIC','Supervisor PPIC','PPIC','S'], ['MGRPPIC','Manager PPIC','PPIC','M'],
+  ['ADMFG','Admin Finish Good','FG','A'], ['SPVFG','Supervisor Finish Good','FG','S'], ['MGRFG','Manager Finish Good','FG','M'],
+  ['FM','Factory Manager','ALL','M'], ['ADM','Admin Sistem','ALL','X']];
+/* Hak akses per jabatan:
+   Admin      : input transaksi divisinya (terima, kirim, serah terima), lihat laporan divisinya.
+   Supervisor : + stok opname, edit data lot & status tungku (Produksi), rencana produksi (Produksi/PPIC), Data Master (Produksi), produk & material (PPIC).
+   Manager    : + hapus data, lihat semua divisi, atur PIN jabatan di divisinya, jam shift (Produksi). */
+const SM = () => ['S','M'].includes(myJab());
+const PERMS = {
+  pin: () => true, stok: () => true,
+  opname: () => allDiv() || SM(),
+  edit: () => allDiv() || (myDiv() === 'PROD' && SM()),
+  status: () => allDiv() || (myDiv() === 'PROD' && SM()),
+  plan: () => allDiv() || (['PROD','PPIC'].includes(myDiv()) && SM()),
+  master: () => allDiv() || (myDiv() === 'PROD' && SM()),
+  settings: () => allDiv() || role === 'MGRPROD',
+  del: () => allDiv() || role === 'MGRPROD',               // hapus data lot
+  delstok: () => isMgr(),                                    // hapus transaksi stok (divisinya sendiri)
+  pinall: () => isMgr()
+};
+const pinTargets = () => ROLES.filter(r => r[0] !== role && (role === 'ADM' || (role === 'FM' ? r[0] !== 'ADM' : myJab() === 'M' && r[2] === myDiv())));
+function urlDiv() { try { const u = (new URLSearchParams(location.search).get('r') || '').toUpperCase(); return ({SPV:'PROD', PROD:'PROD', PRODUKSI:'PROD', PPIC:'PPIC', FG:'FG', MGR:'ALL', FM:'ALL', ADM:'ALL', ALL:'ALL'})[u] || ''; } catch (e) { return ''; } }
+let role = (() => { try { const r0 = sessionStorage.getItem('swmRole') || '', d = (ROLES.find(r => r[0] === r0) || [])[2], u = urlDiv();
+  if (!d || (u && d !== 'ALL' && u !== d)) { sessionStorage.removeItem('swmRole'); return ''; } return r0; } catch (e) { return ''; } })();
 const roleName = id => (ROLES.find(r => r[0] === id) || [, '-'])[1];
-const lvl = () => (ROLES.find(r => r[0] === role) || [, , 0])[2];
-const can = p => lvl() >= PERM[p];
+const can = p => !!(role && PERMS[p] && PERMS[p]());
 const loggedIn = () => admin && !!role;
-const avatar = (id, size) => { const ph = (cfg.rolePhotos || {})[id]; return '<span class="av" style="width:' + size + 'px;height:' + size + 'px">' + (ph ? '<img src="' + esc(ph) + '" alt="">' : esc(roleName(id).split(' ').map(w => w[0]).join(''))) + '</span>'; };
+const avatar = (id, size) => { const ph = (cfg.rolePhotos || {})[id]; return '<span class="av" style="width:' + size + 'px;height:' + size + 'px">' + (ph ? '<img src="' + esc(ph) + '" alt="">' : esc(roleName(id).split(' ').slice(0, 2).map(w => w[0]).join(''))) + '</span>'; };
 
 /* Kecilkan foto di HP/PC sebelum dikirim (supaya cepat & muat di Google Sheets) */
 async function compressImage(file, maxDim, maxChars) {
@@ -1614,11 +1676,12 @@ async function saveCfg(okMsg) {
 
 async function act(a, v, k) {
   if (!['del','delbad','stokdel','trfcancel'].includes(a)) B.sure = null;   // aksi dengan konfirmasi 2x klik
-  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'del', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
+  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'delstok', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
             || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
   if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
   switch (a) {
-    case 'pickrole': B.loginRole = v; return render();
+    case 'pickrole': B.loginRole = v; B.loginDiv = RR(v)[2] || B.loginDiv; render(); $('lp')?.focus(); return;
+    case 'pickdiv': B.loginDiv = v; B.loginRole = (ROLES.find(r => r[0] === B.loginRole) || [])[2] === v ? B.loginRole : ''; return render();
     case 'login': {
       if (!B.loginRole) return say('Pilih jabatan dulu.', 'er');
       const p = $('lp').value; if (!p) return say('Isi PIN.', 'er');
@@ -1627,7 +1690,7 @@ async function act(a, v, k) {
       else say('PIN salah atau koneksi gagal.', 'er');
       return;
     }
-    case 'logout': Auth.logout(); admin = false; role = ''; B.loginRole = ''; try { sessionStorage.removeItem('swmRole'); } catch (e) {} B.tab = 'lap'; return render();
+    case 'logout': Auth.logout(); admin = false; role = ''; B.loginRole = ''; B.loginDiv = urlDiv() || B.loginDiv; try { sessionStorage.removeItem('swmRole'); } catch (e) {} B.tab = 'lap'; return render();
     case 'foto': return viewPhoto(v);
     case 'edit': return editLot(v);
     case 'photo': {
@@ -1637,6 +1700,7 @@ async function act(a, v, k) {
       catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
     }
     case 'tab': B.tab = v; window.scrollTo(0, 0); return render();
+    case 'sub': B.tab = v; B.sub[v] = k; if (v.startsWith('inv')) ST.b = ''; window.scrollTo(0, 0); return render();
     case 'live': B.liveId = v; B.liveMachine = null; B.tab = 'lap'; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'livem': B.liveMachine = v; B.liveId = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'liveclose': B.liveId = B.liveMachine = null; return render();
@@ -1691,8 +1755,8 @@ async function act(a, v, k) {
       } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
     }
-    case 'invb': ST.b = v; ST.loc = k; render(); if (v) $('kartu')?.scrollIntoView({block:'start', behavior:'smooth'}); return;
-    case 'invgo': ST.b = v; ST.loc = k; B.tab = 'inv' + k; render(); $('kartu')?.scrollIntoView({block:'start'}); return;
+    case 'invb': ST.b = v; ST.loc = k; if (v) B.sub['inv' + k] = 'item'; render(); if (v) $('kartu')?.scrollIntoView({block:'start', behavior:'smooth'}); return;
+    case 'invgo': ST.b = v; ST.loc = k; B.tab = 'inv' + k; B.sub[B.tab] = 'item'; render(); $('kartu')?.scrollIntoView({block:'start'}); return;
     case 'invin': case 'invout': case 'invsend': {
       if (!col) return say('Database belum tersambung.', 'er');
       const loc = a === 'invin' || a === 'invsend' ? 'PPIC' : a === 'invcust' ? 'FG' : (k || 'PPIC');
@@ -1877,12 +1941,13 @@ async function act(a, v, k) {
       return;
     }
     case 'cpinrole': {
-      if (!can('pinall')) return say('Hanya Admin.', 'er');
+      if (!can('pinall')) return say('Hanya Manager / Admin Sistem.', 'er');
       const t = $('pr').value, n = $('pn').value, n2 = $('pn2').value, pa = $('pa').value;
-      if (!n || !pa) return say('Isi PIN baru dan PIN Admin.', 'er');
+      if (!pinTargets().some(r => r[0] === t)) return say('Jabatan Anda tidak boleh mengatur PIN ' + roleName(t) + '.', 'er');
+      if (!n || !pa) return say('Isi PIN baru dan PIN Anda.', 'er');
       if (n.length < 4) return say('PIN baru minimal 4 karakter.', 'er');
       if (n !== n2) return say('Ulangi PIN baru tidak sama.', 'er');
-      try { const r = await Auth.changePin('ADM:' + pa, t + '=' + n); if (r.ok) { try { await Auth.login('ADM:' + pa); } catch (e) {} ['pn','pn2','pa'].forEach(i => $(i).value = ''); say('PIN ' + roleName(t) + ' berhasil diubah.', 'ok'); } else say(r.error || 'Gagal mengubah PIN.', 'er'); }
+      try { const r = await Auth.changePin(role + ':' + pa, t + '=' + n); if (r.ok) { try { await Auth.login(role + ':' + pa); } catch (e) {} ['pn','pn2','pa'].forEach(i => $(i).value = ''); say('PIN ' + roleName(t) + ' berhasil diubah.', 'ok'); } else say(r.error || 'Gagal mengubah PIN.', 'er'); }
       catch (e) { say('Koneksi gagal.', 'er'); }
       return;
     }
