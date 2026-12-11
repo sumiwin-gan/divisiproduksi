@@ -920,8 +920,9 @@ const pendingFrom = loc => stoks.filter(d => d.jenis === 'TRF' && stDr(d).from =
 const transit = (item, loc) => pendingTo(loc).filter(d => stDr(d).bahan === item).reduce((a, d) => a + (+d.kg || 0), 0);
 const handed = () => new Set(stoks.filter(d => d.jenis === 'TRF' && stDr(d).lotId && !['TOLAK','BATAL'].includes(stDr(d).st)).map(d => stDr(d).lotId));
 /* Lot selesai yang belum diserahkan ke FG (30 hari terakhir) */
+const resetTs = () => stoks.reduce((m, d) => d.jenis === 'OPNAME' && /^RESET SEMUA/.test(d.ket || '') ? Math.max(m, +d.ts || 0) : m, 0);
 function lotsReady() {
-  const h = handed(), lim = Date.now() - 30 * 864e5;
+  const h = handed(), lim = Math.max(Date.now() - 30 * 864e5, resetTs());
   return rows.filter(r => isN(r) && r.js && +r.out > 0 && !h.has(r.id) && finTs(r) >= lim).sort((a, b) => finTs(a) - finTs(b));
 }
 /* Lot yang ada di FG: diterima dari produksi dikurangi yang sudah dikirim ke customer (per No Lot) */
@@ -1050,6 +1051,9 @@ function invPanel(loc) {
     h = mutasiCard(loc);
   } else if (S === 'opn') {
     h = ok && can('opname') ? opn(loc === 'PPIC' ? mats : loc === 'PROD' ? [...itemsFor('PROD')] : prods, loc !== 'PPIC') : '<p class="mut">Stok opname hanya untuk Supervisor / Manager.</p>';
+    if (allDiv()) { const cnt = ['PPIC','PROD','FG'].map(l => itemsAt(l).map(n => invOf(n, l)).filter(x => x.tracked && (x.kg || x.pcs)).length), pend = stoks.filter(d => d.jenis === 'TRF' && stDr(d).st === 'KIRIM').length;
+      h = '<div class="card" style="border:2px solid #b91c1c"><h2 style="color:#b91c1c">Reset SEMUA stok (PPIC + Produksi + Finish Good)</h2><p class="mut" style="margin-top:0">Sekali klik: stok semua divisi jadi 0 (PPIC ' + cnt[0] + ' item, Produksi ' + cnt[1] + ' item, FG ' + cnt[2] + ' item), ' + pend + ' pengiriman yang belum diterima dibatalkan, dan lot lama tidak muncul lagi di serah terima. Riwayat lama tetap ada di kartu stok. Setelah itu tinggal isi stok awal lewat opname / Terima Barang.</p>' +
+        '<button class="s" data-a="invresetall" style="background:#b91c1c;color:#fff;border-color:#b91c1c;width:auto">Reset SEMUA stok ke 0</button></div>' + h; }
     if (ok && can('delstok')) { const nz = L.filter(x => x.kg || x.pcs).length;
       h += '<div class="card" style="border-color:#fca5a5"><h2 style="color:#b91c1c">Reset stok ' + LOCS[loc] + ' ke 0</h2><p class="mut" style="margin-top:0">Khusus Manager. Semua item yang masih ada stoknya (' + nz + ' item) di-opname menjadi 0 kg / 0 pcs sekaligus. Riwayat lama tetap tersimpan di kartu stok, tapi tidak dihitung lagi. Barang yang masih dalam pengiriman (belum diterima) tidak ikut di-reset.</p>' +
         field('Keterangan', inp('rs-ket', '', 'mis. reset sebelum pemakaian resmi')) +
@@ -1680,7 +1684,7 @@ async function saveCfg(okMsg) {
 
 async function act(a, v, k) {
   if (!['del','delbad','stokdel','trfcancel'].includes(a)) B.sure = null;   // aksi dengan konfirmasi 2x klik
-  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'delstok', invreset:'delstok', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
+  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'delstok', invreset:'delstok', invresetall:'delstok', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
             || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
   if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
   switch (a) {
@@ -1790,6 +1794,21 @@ async function act(a, v, k) {
       const n = LN[v] || 1, i = +k;
       for (let j = i; j < n - 1; j++) ['b', 'kg', 'pcs', 'lot'].forEach(f => { const a1 = $(v + f + j), a2 = $(v + f + (j + 1)); if (a1 && a2) a1.value = a2.value; });
       LN[v] = Math.max(1, n - 1); bgRender(); lnHints(); return;
+    }
+    case 'invresetall': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      if (!allDiv()) return sayK('Reset semua hanya untuk Factory Manager / Admin Sistem.', 'er');
+      const P = stoks.filter(d => d.jenis === 'TRF' && stDr(d).st === 'KIRIM'), LL = ['PPIC','PROD','FG'].flatMap(l => itemsAt(l).map(n => invOf(n, l)).filter(x => x.tracked && (x.kg || x.pcs)));
+      const ans = prompt('RESET SEMUA STOK\n\n• ' + LL.length + ' item di PPIC, Produksi, Finish Good dijadikan 0\n• ' + P.length + ' pengiriman belum diterima dibatalkan\n• lot lama hilang dari daftar serah terima\n\nKetik RESET untuk melanjutkan:');
+      if (String(ans || '').trim().toUpperCase() !== 'RESET') return sayK('Reset dibatalkan.', 'er');
+      const tgl = wibDate(), by = 'Backoffice · ' + roleName(role);
+      try {
+        for (const d of P) await invUpdate(d, {st:'BATAL', tsT:Date.now(), byT:by}, 'STOK BATAL KIRIM (RESET SEMUA)', stDr(d).bahan + ' ' + fmt(d.kg) + ' kg');
+        for (const x of LL) await invSave('OPNAME', x.item, 0, 'RESET SEMUA', tgl, {loc:x.loc}, 0);
+        await invSave('OPNAME', LEL_ITEM, 0, 'RESET SEMUA · penanda', tgl, {loc:'PROD'}, 0);   // penanda waktu reset (lot lama tidak muncul di serah terima)
+        ST.b = ''; say('Semua stok direset ke 0 (' + LL.length + ' item, ' + P.length + ' pengiriman dibatalkan). Silakan isi stok awal.', 'ok');
+      } catch (e) { say('Gagal reset: ' + (e.message || e.code) + '. Klik reset lagi untuk menyelesaikan sisanya.', 'er'); }
+      return;
     }
     case 'invreset': {
       if (!col) return say('Database belum tersambung.', 'er');
