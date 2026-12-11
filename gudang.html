@@ -407,8 +407,8 @@ document.addEventListener('input', e => { const k = e.target.dataset && e.target
   if (e.target.dataset && e.target.dataset.rp) G.rp[e.target.dataset.rp] = e.target.value; if (e.target.id === 'q') { G.q = e.target.value; const p = e.target.selectionStart; render(); const q = $('q'); q.focus(); try { q.setSelectionRange(p, p); } catch (er) {} } });
 document.addEventListener('change', async e => {
   const k = e.target.dataset && e.target.dataset.f; if (k) { G.f[k] = e.target.value; if (k === 'pih' && G.v === 'fgout') { G.f.po = ''; render(); } }
-  if (e.target.id === 'foto' && e.target.files[0]) { toast('Memproses foto…'); try { G.foto = await compressImage(e.target.files[0], 1400, 160000); G.th = await compressImage(e.target.files[0], 260, 14000); } catch (er) { toast('Foto gagal dibaca.'); } render(); }
-  const rf = e.target.dataset && e.target.dataset.rf; if (rf && e.target.files[0]) { toast('Memproses foto…'); try { G.rf[rf] = {foto:await compressImage(e.target.files[0], 1400, 160000), th:await compressImage(e.target.files[0], 260, 14000)}; } catch (er) { toast('Foto gagal dibaca.'); } render(); }
+  if (e.target.id === 'foto' && e.target.files[0]) { toast('Memproses foto…'); try { G.foto = await compressImage(e.target.files[0], 1280, 45000); G.th = await compressImage(e.target.files[0], 260, 14000); } catch (er) { toast('Foto gagal dibaca.'); } render(); }
+  const rf = e.target.dataset && e.target.dataset.rf; if (rf && e.target.files[0]) { toast('Memproses foto…'); try { G.rf[rf] = {foto:await compressImage(e.target.files[0], 1280, 45000), th:await compressImage(e.target.files[0], 260, 14000)}; } catch (er) { toast('Foto gagal dibaca.'); } render(); }
 });
 
 /* ---------- sambungan data ---------- */
