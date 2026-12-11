@@ -399,16 +399,17 @@ function dec(r) {
 const isN = r => !!(r.mat || r.v === 2);
 const wsum = a => (a || []).reduce((s, x) => s + (+x[1] || 0), 0);
 /* RUMUS RECOVERY SWM
-   Input dihitung  = material (bahan baku) + sisa awal − sisa akhir
-   Output dihitung = ingot + besi (tarik besi / Fe)
+   Input dihitung  = material (termasuk LELEHAN MRM yang dimasukkan lagi) + sisa awal − sisa akhir
+   Output dihitung = ingot + besi (tarik besi / Fe) + lelehan hasil pres dross lot ini
    Recovery        = output dihitung ÷ input dihitung
-   Bahan tambahan (silikon, Cu, flux, Mg, dll) dan bahan "LELEHAN MRM" tetap dicatat tapi TIDAK masuk hitungan.
-   Lelehan: dross → mesin pres (MRM) → lelehan + abu. Lelehan masuk stok "LELEHAN MRM" di Produksi lalu
-   dimasukkan lagi ke tungku (langsung / nanti) sebagai bahan LELEHAN MRM. Abu kalau tidak ditimbang = dross − lelehan.
+   Bahan tambahan (silikon, Cu, flux, Mg, dll) tetap dicatat tapi TIDAK masuk hitungan.
+   Lelehan: dross → mesin pres (MRM) → lelehan + abu. Lelehan = OUTPUT lot asalnya dan masuk stok "LELEHAN MRM" di Produksi.
+   Saat dimasukkan lagi ke tungku (langsung / nanti) sebagai bahan LELEHAN MRM, dihitung INPUT lot itu (tidak dobel).
+   Abu kalau tidak ditimbang = dross − lelehan.
    Lot FINISH yang output ingotnya belum diisi tidak ikut dihitung recovery. */
 const LEL_ITEM = 'LELEHAN MRM';
 const isLel = n => /^LELEHAN/i.test(String(n || ''));
-const inputOf = r => isN(r) ? wsum((r.mat || []).filter(x => !isLel(x[0]))) : (+r.kg || 0);
+const inputOf = r => isN(r) ? wsum(r.mat) : (+r.kg || 0);
 const lelInOf = r => wsum((r.mat || []).filter(x => isLel(x[0])));
 /* Sisa cairan per lot: sw = sisa awal (dari lot sebelumnya), sa = sisa akhir (tertinggal saat FINISH).
    Input bersih = input + sisa awal − sisa akhir. Semua recovery memakai input bersih. */
@@ -418,12 +419,12 @@ const feOf = r => +(r && r.dr && r.dr.fe) || 0;
 const netInOf = r => inputOf(r) + swOf(r) - saOf(r);
 const abuOf = r => { const d = (r && r.dr) || {}; return +d.abu > 0 ? +d.abu : Math.max(0, (+d.dross || 0) - (+d.lel || 0)); };
 const hasOut = r => +r.out > 0;
-const recOutOf = r => hasOut(r) ? (+r.out || 0) + feOf(r) : 0;
+const recOutOf = r => hasOut(r) ? (+r.out || 0) + feOf(r) + lelOf(r) : 0;
 const recInOf = r => hasOut(r) ? netInOf(r) : 0;
 const recOf = r => { const i = netInOf(r); return i > 0 && hasOut(r) ? recOutOf(r) / i : 0; };
 const gasOf = r => (r.g1 > r.g0) ? r.g1 - r.g0 : 0;
 const gtOf = r => (r.out && gasOf(r)) ? gasOf(r) / r.out * 1000 : 0;
-/* Dross dipres di MRM → lelehan + abu. Lelehan masuk stok LELEHAN MRM (tidak mengubah input lot).
+/* Dross dipres di MRM → lelehan + abu. Lelehan = output lot asal & masuk stok LELEHAN MRM.
    Rec dross  = lelehan MRM ÷ dross
    % dross    = dross ÷ input */
 const drOf = r => +(r.dr && r.dr.dross) || 0;
@@ -698,7 +699,7 @@ function livePanel() {
     (list.map(r => {
       const d = r.dr || {};
       return '<p>' + stageBadge(r) + ' ' + stageTimer(r) + ' · ' + dmy(r.tgl) + ' · Shift ' + esc(r.shift) + ' · ' + esc(r.alloy) + ' · Lot ' + esc(r.lot || '-') + ' · Operator: ' + esc((r.crew || []).join(', ')) + ' · Mulai ' + esc(r.jm || '-') + '</p>' +
-        '<div class="sum"><div><b>' + fmt(inputOf(r)) + ' kg</b><span>Material (dihitung)</span></div><div><b>' + fmt(wsum(r.add)) + ' kg</b><span>Tambahan · tidak dihitung</span></div><div><b>' + (r.js ? (hasOut(r) ? fmt(r.out) + ' kg' : 'belum diisi') : '-') + '</b><span>Output ingot</span></div><div><b>' + fmt(feOf(r)) + ' kg</b><span>Besi (Fe) · output</span></div><div><b>' + fmt(lelOf(r)) + ' / ' + fmt(abuOf(r)) + ' kg</b><span>Lelehan / abu (dari dross)</span></div><div><b>' + (hasOut(r) ? pct(recOf(r)) : '—') + '</b><span>Recovery</span></div></div>' +
+        '<div class="sum"><div><b>' + fmt(inputOf(r)) + ' kg</b><span>Material (dihitung, termasuk lelehan)</span></div><div><b>' + fmt(wsum(r.add)) + ' kg</b><span>Tambahan · tidak dihitung</span></div><div><b>' + (r.js ? (hasOut(r) ? fmt(r.out) + ' kg' : 'belum diisi') : '-') + '</b><span>Output ingot</span></div><div><b>' + fmt(feOf(r)) + ' kg</b><span>Besi (Fe) · output</span></div><div><b>' + fmt(lelOf(r)) + ' / ' + fmt(abuOf(r)) + ' kg</b><span>Lelehan (output) / abu</span></div><div><b>' + (hasOut(r) ? pct(recOf(r)) : '—') + '</b><span>Recovery</span></div></div>' +
         '<h3 class="t">Tahapan proses</h3><div class="tw">' + procTable(r) + '</div>' +
         '<h3 class="t">Material masuk</h3><div class="tw">' + detail(r.mat) + '</div>' +
         '<h3 class="t">Tambahan</h3><div class="tw">' + detail(r.add) + '</div>' +
@@ -996,13 +997,8 @@ function invPanel(loc) {
     '<div style="margin-top:12px"><button class="s" data-a="invopn" data-k="' + loc + '">Simpan opname</button></div></div>';
   let forms = '', extra = '', intro = '';
   if (loc === 'PPIC') {
-    intro = 'Gudang bahan. Bahan masuk dari pembelian / PT / tolling, lalu dikirim ke Produksi, ke PT lain, atau dijual.';
-    forms = '<div class="card"><h2>Bahan masuk</h2>' + field('Tanggal', dateInp('im-tgl')) + field('Asal', sel2('im-src', SRC_IN)) + field('Bahan', selItems('im-b', mats)) + field('Berat (kg)', inp('im-kg', 'number')) +
-        field('Supplier / PT / customer', inp('im-pih')) + field('No. Surat Jalan', inp('im-sj')) + field('Keterangan', inp('im-ket')) + '<div style="margin-top:12px"><button class="p" data-a="invin">Simpan bahan masuk</button></div></div>' +
-      '<div class="card"><h2>Kirim ke Produksi</h2><p class="mut" style="margin-top:0">Stok PPIC berkurang sekarang; stok Produksi bertambah setelah Produksi klik Terima.</p>' + field('Tanggal', dateInp('it-tgl')) + field('Bahan', selItems('it-b', mats)) + field('Berat (kg)', inp('it-kg', 'number')) +
-        field('No. Surat Jalan / bon', inp('it-sj')) + field('Keterangan', inp('it-ket')) + '<div style="margin-top:12px"><button class="p" data-a="invsend" style="background:#2563eb">Kirim ke Produksi</button></div></div>' +
-      '<div class="card"><h2>Bahan keluar</h2><p class="mut" style="margin-top:0">Ke PT lain atau dijual langsung (tidak dilebur).</p>' + field('Tanggal', dateInp('ik-tgl')) + field('Tujuan', sel2('ik-src', {PT:SRC_OUT.PT, JUAL:SRC_OUT.JUAL})) + field('Bahan', selItems('ik-b', mats)) + field('Berat (kg)', inp('ik-kg', 'number')) +
-        field('Nama PT / pembeli', inp('ik-pih')) + field('No. Surat Jalan', inp('ik-sj')) + field('Keterangan', inp('ik-ket')) + '<div style="margin-top:12px"><button class="p" data-a="invout" data-k="PPIC" style="background:#c2410c">Simpan bahan keluar</button></div></div>' + opn(mats);
+    intro = 'Gudang bahan. Barang masuk lewat menu Terima Barang, keluar lewat menu Kirim Barang (ke Produksi, customer, atau PT lain).';
+    forms = '<div class="card"><h2>Transaksi PPIC</h2><p class="mut" style="margin-top:0">Penerimaan dan pengiriman dicatat di menu masing-masing.</p><div class="chips"><button class="p" data-a="tab" data-v="ppIn" style="width:auto">Terima Barang</button><button class="p" data-a="tab" data-v="ppOut" style="width:auto;background:#2563eb">Kirim Barang</button><button class="s" data-a="tab" data-v="mitra">Customer & Supplier</button></div></div>' + opn(mats);
   } else if (loc === 'PROD') {
     intro = 'Stok di area produksi. Bahan diterima dari PPIC dan berkurang otomatis saat operator input di tablet. Produk jadi bertambah otomatis dari lot yang FINISH, lalu diserahkan ke Finish Good per lot.';
     const lr = lotsReady();
@@ -1015,7 +1011,7 @@ function invPanel(loc) {
     const lots = lotsInFG();
     forms = '<div class="card"><h2>Kirim ke customer</h2>' + field('Tanggal', dateInp('ic-tgl')) + field('Produk', selItems('ic-b', prods)) +
         field('No. Lot (opsional)', '<select id="ic-lot"><option value="">— tanpa lot / campur —</option>' + lots.map(o => '<option value="' + esc(o.lot) + '">' + esc(o.item + ' · Lot ' + o.lot + ' · sisa ' + fmt(o.kg - o.out) + ' kg') + '</option>').join('') + '</select>') +
-        field('Berat (kg)', inp('ic-kg', 'number')) + field('PCS', inp('ic-pcs', 'number')) + field('Customer', inp('ic-pih')) + field('No. Surat Jalan', inp('ic-sj')) + field('Keterangan', inp('ic-ket')) +
+        field('Berat (kg)', inp('ic-kg', 'number')) + field('PCS', inp('ic-pcs', 'number')) + field('Customer', selMitra('ic-pih', ['Customer','PT'])) + field('No. Surat Jalan', inp('ic-sj')) + field('Keterangan', inp('ic-ket')) +
         '<div style="margin-top:12px"><button class="p" data-a="invcust" style="background:#c2410c">Simpan pengiriman</button></div></div>' + opn(prods, true);
     extra = lots.length ? '<div class="card"><h2>Lot di Finish Good</h2><div class="tw">' + tb([['No. Lot'], ['Produk'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1]], lots.map(o => '<tr><td><b>' + esc(o.lot) + '</b></td><td>' + esc(o.item) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td></tr>').join('')) + '</div></div>' : '';
   }
@@ -1024,6 +1020,83 @@ function invPanel(loc) {
     (neg.length ? '<div class="msg er">Saldo minus: ' + neg.map(s => esc(s.item)).join(', ') + '. Biasanya karena penerimaan belum dicatat, atau perlu stok opname.</div>' : '') +
     pendingCard(loc) + extra + (ok ? dl + '<div class="grid2">' + forms + '</div>' : '<p class="mut">Anda hanya bisa melihat stok divisi ini.</p>') +
     saldoCard(loc) + (ST.b && ST.loc === loc ? kartuStok(ST.b, loc) : '') + mutasiCard(loc);
+}
+
+/* ---------- Customer & Supplier (mitra) + menu Terima / Kirim Barang PPIC ----------
+   cfg.mitra = [{nama, jenis:'Customer'|'Supplier'|'PT', alamat, telp, off}] → dipakai sebagai dropdown di semua form */
+const M_JENIS = ['Customer','Supplier','PT'];
+const MT = {q:'', j:''};
+const canMitra = () => allDiv() || role === 'PPIC' || role === 'FG';
+const mitraOf = jenis => (cfg.mitra || []).filter(m => !m.off && (!jenis || jenis.includes(m.jenis))).sort((a, b) => a.nama.localeCompare(b.nama));
+function selMitra(id, jenis, internal) {
+  const g = jenis.map(j => { const l = mitraOf([j]); return l.length ? '<optgroup label="' + j + '">' + l.map(m => '<option value="' + esc(m.nama) + '" data-j="' + j + '">' + esc(m.nama) + '</option>').join('') + '</optgroup>' : ''; }).join('');
+  return '<div class="row" style="gap:6px;flex-wrap:nowrap"><select id="' + id + '" style="flex:1"><option value="">— pilih —</option>' + (internal ? '<optgroup label="Internal"><option value="__PROD" data-j="Produksi">PRODUKSI (internal)</option></optgroup>' : '') + g + '</select>' +
+    (canMitra() ? '<button class="s" type="button" data-a="mitranew" data-j="' + jenis.join(',') + '" title="Tambah customer / supplier baru" style="width:auto;padding:0 12px">＋</button>' : '') + '</div>' +
+    (!g ? '<p class="mut" style="margin:4px 0 0">Belum ada ' + jenis.join(' / ') + ' — klik ＋ untuk menambah.</p>' : '');
+}
+const mitraJenis = id => { const el = $(id); return el && el.selectedOptions[0] ? el.selectedOptions[0].dataset.j || '' : ''; };
+function mitraPanel() {
+  const L = (cfg.mitra || []).filter(m => !MT.j || m.jenis === MT.j).sort((a, b) => a.jenis.localeCompare(b.jenis) || a.nama.localeCompare(b.nama));
+  const cnt = j => (cfg.mitra || []).filter(m => m.jenis === j).length;
+  const used = n => stoks.filter(d => stDr(d).pihak === n).length;
+  return '<div class="hero"><h2>Customer & Supplier</h2><p>Daftar pihak luar & PT lain. Muncul sebagai pilihan (dropdown) di form Terima Barang, Kirim Barang, dan kirim Finish Good.</p></div>' +
+    '<div class="sum">' + M_JENIS.map(j => '<div><b>' + cnt(j) + '</b><span>' + j + '</span></div>').join('') + '</div>' +
+    '<div class="card"><div class="itbar"><input id="mtq" placeholder="Cari nama…" autocomplete="off"><select id="mtj"><option value="">Semua jenis</option>' + M_JENIS.map(j => '<option' + (MT.j === j ? ' selected' : '') + '>' + j + '</option>').join('') + '</select>' +
+      (canMitra() ? '<button class="p" data-a="mitranew" style="width:auto">+ Tambah</button>' : '') + '</div>' +
+    '<div class="tw"><table class="items"><thead><tr><th>Nama</th><th>Jenis</th><th>Alamat</th><th>Telepon</th><th class="n">Transaksi</th><th>Status</th><th></th></tr></thead><tbody>' +
+      (L.map(m => '<tr data-s="' + esc(m.nama.toLowerCase()) + '"><td><b>' + esc(m.nama) + '</b></td><td>' + esc(m.jenis) + '</td><td style="white-space:normal">' + esc(m.alamat || '') + '</td><td>' + esc(m.telp || '') + '</td><td class="n">' + used(m.nama) + '</td><td><span class="badge" style="background:' + (m.off ? '#94a3b8' : '#15803d') + '">' + (m.off ? 'Nonaktif' : 'Aktif') + '</span></td><td>' +
+        (canMitra() ? '<button class="s" data-a="mitraedit" data-v="' + esc(m.nama) + '">Ubah</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="7" class="mut">Belum ada data. Klik + Tambah.</td></tr>') +
+    '</tbody></table></div></div>';
+}
+function mitraModal(name, after, defJ) {
+  const m = name ? (cfg.mitra || []).find(x => x.nama === name) || {} : {jenis:defJ}, used = name && stoks.some(d => stDr(d).pihak === name);
+  const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = '<div class="modal" style="max-width:460px"><h3>' + (name ? 'Ubah' : 'Tambah') + ' customer / supplier</h3>' +
+    '<label>Nama</label><input id="mt-n" value="' + esc(name || '') + '"' + (used ? ' disabled' : '') + ' style="text-transform:uppercase">' + (used ? '<p class="mut" style="margin:4px 0 0">Nama tidak bisa diubah karena sudah dipakai di transaksi.</p>' : '') +
+    '<label>Jenis</label><select id="mt-j">' + M_JENIS.map(j => '<option' + (m.jenis === j ? ' selected' : '') + '>' + j + '</option>').join('') + '</select>' +
+    '<label>Alamat (opsional)</label><input id="mt-a" value="' + esc(m.alamat || '') + '">' +
+    '<label>Telepon / kontak (opsional)</label><input id="mt-t" value="' + esc(m.telp || '') + '">' +
+    '<label>Status</label><select id="mt-s"><option value="1"' + (m.off ? '' : ' selected') + '>Aktif</option><option value="0"' + (m.off ? ' selected' : '') + '>Nonaktif</option></select>' +
+    '<div class="row" style="gap:8px;margin-top:16px;justify-content:space-between">' + (name && !used ? '<button class="s d" data-m="del" type="button">Hapus</button>' : '<span></span>') + '<div class="row" style="gap:8px"><button class="s" data-m="no" type="button">Batal</button><button class="p" data-m="ok" type="button" style="width:auto">Simpan</button></div></div></div>';
+  document.body.appendChild(o);
+  o.querySelector(name ? '#mt-a' : '#mt-n').focus();
+  o.addEventListener('click', async e => {
+    const b = e.target.closest('[data-m]'); if (!b && e.target !== o) return;
+    const k = b ? b.dataset.m : 'no'; if (k === 'no') return o.remove();
+    let list = [...(cfg.mitra || [])];
+    if (k === 'del') { if (!confirm('Hapus ' + name + '?')) return; cfg = {...cfg, mitra:list.filter(x => x.nama !== name)}; o.remove(); return saveCfg(name + ' dihapus.'); }
+    const n = used ? name : o.querySelector('#mt-n').value.trim().toUpperCase();
+    if (!n) return alert('Isi nama.');
+    if (n !== name && list.some(x => x.nama === n)) return alert(n + ' sudah ada.');
+    const rec = {nama:n, jenis:o.querySelector('#mt-j').value, alamat:o.querySelector('#mt-a').value.trim(), telp:o.querySelector('#mt-t').value.trim(), ...(o.querySelector('#mt-s').value === '0' ? {off:1} : {})};
+    list = name ? list.map(x => x.nama === name ? rec : x) : [...list, rec];
+    cfg = {...cfg, mitra:list}; o.remove();
+    await saveCfg(name ? n + ' diperbarui.' : n + ' ditambahkan.');
+    if (after) after(rec);
+  });
+}
+const SRC_BY_JENIS = {Supplier:'BELI', PT:'PT', Customer:'TOLLING'};
+function recentTbl(list, head, row) { return list.length ? '<div class="tw">' + tb(head, list.map(row).join('')) + '</div>' : '<p class="mut">Belum ada transaksi 30 hari terakhir.</p>'; }
+function ppInPanel() {
+  if (!ST.tgl) ST.tgl = wibDate();
+  const lim = Date.now() - 30 * 864e5, L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && +d.ts > lim).sort((a, b) => b.ts - a.ts);
+  return '<div class="hero"><h2>Terima Barang (PPIC)</h2><p>Bahan masuk ke gudang PPIC dari supplier (pembelian), PT lain, atau titipan customer (tolling). Stok PPIC bertambah.</p></div>' +
+    '<div class="grid2"><div class="card"><h2>Terima barang</h2>' + field('Tanggal', dateInp('pi-tgl')) + field('Dari', selMitra('pi-pih', ['Supplier','PT','Customer'])) +
+      '<p class="mut" style="margin:4px 0 0">Supplier = pembelian · PT = dari PT lain · Customer = titipan tolling</p>' +
+      field('Bahan', selItems('pi-b', itemsFor('PPIC'))) + field('Berat (kg)', inp('pi-kg', 'number')) + field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan', inp('pi-ket')) +
+      '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' +
+    '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(stDr(d).bahan) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + '</td></tr>') + '</div></div>';
+}
+function ppOutPanel() {
+  if (!ST.tgl) ST.tgl = wibDate();
+  const lim = Date.now() - 30 * 864e5;
+  const L = stoks.filter(d => +d.ts > lim && ((d.jenis === 'TRF' && stDr(d).from === 'PPIC') || (d.jenis === 'KELUAR' && locOf(d) === 'PPIC'))).sort((a, b) => b.ts - a.ts);
+  const st = d => d.jenis !== 'TRF' ? '<span class="badge" style="background:#15803d">terkirim</span>' : ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
+  return '<div class="hero"><h2>Kirim Barang (PPIC)</h2><p>Kirim material dari gudang PPIC ke Produksi, ke customer, atau ke PT lain. Stok PPIC berkurang. Kiriman ke Produksi masuk stok Produksi setelah Produksi klik Terima.</p></div>' +
+    '<div class="grid2"><div class="card"><h2>Kirim barang</h2>' + field('Tanggal', dateInp('po-tgl')) + field('Tujuan', selMitra('po-pih', ['Customer','PT'], true)) +
+      field('Material', selItems('po-b', itemsFor('PPIC'))) + '<p class="mut" id="po-stk" style="margin:4px 0 0"></p>' + field('Berat (kg)', inp('po-kg', 'number')) + field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) +
+      '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
+    '<div class="card"><h2>Pengiriman 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(stDr(d).bahan) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + '</td><td>' + st(d) + '</td></tr>') + '</div></div>';
 }
 
 /* ---------- Menu Produk & Material (daftar item) ---------- */
@@ -1238,6 +1311,9 @@ const loginPanel = () => '<div class="card" style="max-width:460px;margin:30px a
    RENDER
    ===================================================================== */
 const NAV_IC = {
+  mitra:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14c2.4.6 4 2.8 4 6"/>',
+  ppIn:'<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
+  ppOut:'<path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 21h16"/>',
   itemP:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/>',
   itemM:'<rect x="3" y="4" width="18" height="5" rx="1"/><rect x="3" y="11" width="18" height="5" rx="1"/><path d="M7 20h10"/>',
   invPPIC:'<path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/>',
@@ -1258,7 +1334,8 @@ const navIc = k => '<svg viewBox="0 0 24 24">' + (NAV_IC[k] || NAV_IC[k.startsWi
 /* Menu per divisi: Admin / Manager / Factory Manager melihat semua; Supervisor = Produksi; PPIC; Finish Good */
 const PROD_ROLE = () => allDiv() || role === 'SPV';
 function tabOk(t) {
-  if (['itemP','itemM','hist','pin'].includes(t)) return true;
+  if (['itemP','itemM','mitra','hist','pin'].includes(t)) return true;
+  if (t === 'ppIn' || t === 'ppOut') return canLoc('PPIC');
   if (t === 'invPPIC') return canLoc('PPIC'); if (t === 'invPROD') return canLoc('PROD'); if (t === 'invFG') return canLoc('FG');
   if (t === 'plan') return PROD_ROLE() || role === 'PPIC';
   if (t === 'settings') return can('settings'); if (t === 'mst') return can('master');
@@ -1269,7 +1346,8 @@ function navHtml() {
   const b = (k, n) => tabOk(k) ? '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '>' + navIc(k) + '<span>' + n + '</span></button>' : '';
   const P = PROD_ROLE();
   return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : role === 'PPIC' ? 'PPIC' : role === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
-    '<small>PRODUK & MATERIAL</small>' + b('itemP', 'Produk') + b('itemM', 'Material') +
+    '<small>PRODUK & MATERIAL</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
+    (canLoc('PPIC') ? '<small>PPIC</small>' + b('ppIn', 'Terima Barang') + b('ppOut', 'Kirim Barang') : '') +
     '<small>STOK DIVISI</small>' + b('invPPIC', 'Stok PPIC') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
     (P || role === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') : '') +
     (P ? '<small>LAPORAN PRODUKSI</small><div class="sub">' + Object.entries(PROD_TABS).map(([k, n]) => b(k, n)).join('') + '</div>' +
@@ -1315,6 +1393,9 @@ function render() {
     else if (B.tab === 'invPROD') h = invPanel('PROD');
     else if (B.tab === 'invFG') h = invPanel('FG');
     else if (B.tab === 'itemP') h = itemPanel('produk');
+    else if (B.tab === 'mitra') h = mitraPanel();
+    else if (B.tab === 'ppIn') h = ppInPanel();
+    else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'itemM') h = itemPanel('material');
     else if (B.tab === 'settings') h = shiftPanel();
     else if (B.tab === 'pin') h = pinPanel();
@@ -1348,7 +1429,7 @@ const say = (t, k) => { note = [t, k]; render(); };
    PIN dikirim ke server sebagai "JABATAN:PIN" supaya Code.gs tahu PIN jabatan mana yang dicek. */
 const ROLES = [['ADM','Admin',4], ['SPV','Supervisor Produksi',1], ['PPIC','PPIC',1], ['FG','Finish Good',1], ['MGR','Manager',2], ['FM','Factory Manager',3]];
 const PERM = {status:1, plan:1, stok:1, pin:1, del:2, edit:2, master:2, settings:3, pinall:4};
-let role = (() => { try { return sessionStorage.getItem('swmRole') || ''; } catch (e) { return ''; } })();
+let role = (() => { try { const r0 = sessionStorage.getItem('swmRole') || '', u = new URLSearchParams(location.search).get('r'); if (u && r0 && u !== r0) { sessionStorage.removeItem('swmRole'); return ''; } return r0; } catch (e) { return ''; } })();
 const roleName = id => (ROLES.find(r => r[0] === id) || [, '-'])[1];
 const lvl = () => (ROLES.find(r => r[0] === role) || [, , 0])[2];
 const can = p => lvl() >= PERM[p];
@@ -1446,8 +1527,8 @@ function migrateLists() {
 /* Simpan Data Master + pastikan benar-benar masuk server.
    Semua Data Master tersimpan di satu sel (master!A1, batas 50.000 karakter). Kalau server menolak / belum berubah,
    layar tidak lagi diam-diam kembali ke data lama: muncul peringatan. */
-const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded'];
-const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl'];
+const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded','mitra'];
+const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl','mitra'];
 const jc = v => JSON.stringify(v === undefined ? null : v);
 const clone = v => JSON.parse(JSON.stringify(v));
 const iKey = x => (x && typeof x === 'object' ? String(x.nama || '') : String(x)).trim().toUpperCase();
@@ -1651,6 +1732,39 @@ async function act(a, v, k) {
       out.sort((p, q) => (p[1] > q[1] ? 1 : -1));
       return downloadCsv('mutasi-' + LOCS[k] + '-' + ST.f1 + '_' + ST.f2 + '.csv', [['Tanggal','Waktu WIB','Item','Jenis','Kg','Pcs','Arah','Keterangan','Oleh'], ...out]);
     }
+    case 'mitranew': {
+      const sel = lastBtn ? lastBtn.closest('.row')?.querySelector('select') : null;
+      const okJ = lastBtn && lastBtn.dataset.j ? lastBtn.dataset.j.split(',') : null, sid = sel ? sel.id : '';
+      const keep = sid ? [...document.querySelectorAll('#app input[id], #app select[id], #app textarea[id]')].filter(e => e.type !== 'file').map(e => [e.id, e.value]) : [];
+      return mitraModal('', rec => {
+        const s2 = sid && $(sid); if (!s2) return;
+        keep.forEach(([i, v]) => { const e = $(i); if (e && i !== sid && v !== '' && [...(e.options || [{value:v}])].some(o => o.value === v)) e.value = v; });
+        if (okJ && !okJ.includes(rec.jenis)) return alert(rec.nama + ' tersimpan sebagai ' + rec.jenis + ', jadi tidak muncul di pilihan form ini.');
+        if (![...s2.options].some(o => o.value === rec.nama)) { const op = document.createElement('option'); op.value = op.textContent = rec.nama; op.dataset.j = rec.jenis; s2.appendChild(op); }
+        s2.value = rec.nama; s2.dispatchEvent(new Event('change', {bubbles:true}));
+      }, okJ ? okJ[0] : '');
+    }
+    case 'mitraedit': return mitraModal(v);
+    case 'ppin': case 'ppout': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      if (!canLoc('PPIC')) return say('Hanya PPIC yang bisa mencatat ini.', 'er');
+      const P = a === 'ppin' ? 'pi-' : 'po-', g = id => ($(P + id) ? $(P + id).value.trim() : '');
+      const item = g('b'), kg = +g('kg'), pih = g('pih'), j = mitraJenis(P + 'pih'), tgl = g('tgl') || wibDate(), sj = g('sj'), ket = g('ket');
+      if (!pih) return say(a === 'ppin' ? 'Pilih asal barang (supplier / PT / customer).' : 'Pilih tujuan pengiriman.', 'er');
+      if (!item) return say('Pilih material.', 'er');
+      if (!(kg > 0)) return say('Isi berat lebih dari 0.', 'er');
+      const s = invOf(item, 'PPIC');
+      if (a === 'ppout' && s.tracked && kg > s.kg && !confirm(item + ' ' + fmt(kg) + ' kg melebihi saldo PPIC (' + fmt(s.kg) + ' kg). Tetap kirim?')) return;
+      ST.tgl = tgl;
+      try {
+        if (a === 'ppin') await invSave('MASUK', item, kg, ket, tgl, {loc:'PPIC', src:SRC_BY_JENIS[j] || 'BELI', pihak:pih, sj});
+        else if (pih === '__PROD') await invSave('TRF', item, kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj});
+        else await invSave('KELUAR', item, kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj});
+        say(a === 'ppin' ? item + ' +' + fmt(kg) + ' kg dari ' + pih + ' tersimpan. Saldo PPIC ' + fmt(invOf(item, 'PPIC').kg) + ' kg.'
+          : item + ' ' + fmt(kg) + ' kg dikirim ke ' + (pih === '__PROD' ? 'Produksi (menunggu diterima)' : pih) + '. Saldo PPIC ' + fmt(invOf(item, 'PPIC').kg) + ' kg.', 'ok');
+      } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
+      return;
+    }
     case 'itnew': return itemModal(v, '');
     case 'itedit': return itemModal(k, v);
     case 'itcsv': {
@@ -1758,7 +1872,7 @@ function printForm() {
       (() => { const ts = [...new Set(fin.map(r => r.tungku))].sort();
         return ts.map(t => { const f = fin.filter(r => r.tungku === t), fd = f.reduce((a, r) => a + drOf(r), 0), fl = f.reduce((a, r) => a + lelOf(r), 0), fe = f.reduce((a, r) => a + feOf(r), 0), mi = f.reduce((a, r) => a + inputOf(r), 0);
           return fd || fl || fe ? '<tr class="tt"><td colspan="8">Dross ' + esc(t) + '</td><td colspan="11" style="text-align:left">Dross ' + fmt(fd) + ' kg (' + pct(mi ? fd / mi : 0) + ' dari material) · Lelehan MRM ' + fmt(fl) + ' kg · Abu ' + fmt(f.reduce((a, r) => a + abuOf(r), 0)) + ' kg · Rec dross ' + (fd ? pct(fl / fd) : '-') + ' · Besi ' + fmt(fe) + ' kg</td></tr>' : ''; }).join('') +
-          (fin.length ? '<tr class="tt"><td colspan="19" style="text-align:left;font-weight:400">Recovery = (ingot + besi) ÷ (material + sisa awal − sisa akhir). Bahan tambahan & LELEHAN MRM yang dimasukkan lagi tidak dihitung. Abu = dross − lelehan bila tidak ditimbang.</td></tr>' : ''); })() +
+          (fin.length ? '<tr class="tt"><td colspan="19" style="text-align:left;font-weight:400">Recovery = (ingot + besi + lelehan) ÷ (material + sisa awal − sisa akhir). Lelehan yang dimasukkan lagi dihitung material. Bahan tambahan tidak dihitung. Abu = dross − lelehan bila tidak ditimbang.</td></tr>' : ''); })() +
       svRows + '</tbody></table>' +
       '<div style="margin-top:8px"><b>RIWAYAT TAHAPAN PROSES PER LOT</b>' + l.map(r => '<div style="break-inside:avoid;margin-top:5px"><b>' + esc(r.tungku) + ' · Lot ' + esc(r.lot) + ' · ' + esc(r.alloy) + '</b>' + procTable(r) + (r.dr && r.dr.qc ? '<div>QC OK oleh ' + esc(r.dr.qc.by) + (qcTxt(r.dr.qc) ? ' · ' + esc(qcTxt(r.dr.qc)) : '') + '</div>' : '') + (swOf(r) || saOf(r) ? '<div>Sisa cairan: awal ' + fmt(swOf(r)) + ' kg · akhir ' + fmt(saOf(r)) + ' kg · input bersih ' + fmt(netInOf(r)) + ' kg</div>' : '') + '</div>').join('') + '</div>';
   };
@@ -1777,10 +1891,13 @@ function printForm() {
    EVENT & KONEKSI
    ===================================================================== */
 $('who').addEventListener('click', () => act('photo'));
-$('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName === 'A') e.preventDefault(); if (b) act(b.dataset.a, b.dataset.v, b.dataset.k); });
+let lastBtn = null;
+$('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName === 'A') e.preventDefault(); if (b) { lastBtn = b; act(b.dataset.a, b.dataset.v, b.dataset.k); } });
 $('app').addEventListener('change', e => {
   const d = e.target.dataset;
   if (e.target.id === 'itc') { ST.cat = e.target.value; return render(); }
+  if (e.target.id === 'mtj') { MT.j = e.target.value; return render(); }
+  if (e.target.id === 'po-b') { const s2 = invOf(e.target.value, 'PPIC'); $('po-stk').textContent = s2.tracked ? 'Saldo PPIC: ' + fmt(s2.kg) + ' kg' : ''; return; }
   if (e.target.id === 'lot-all') { document.querySelectorAll('.lotc').forEach(c => { c.checked = e.target.checked; ST.sel[c.value] = c.checked; }); return; }
   if (e.target.classList.contains('lotc')) { ST.sel[e.target.value] = e.target.checked; return; }
   if (d.mp) { M[d.mp] = e.target.value; return render(); }
@@ -1797,6 +1914,7 @@ $('app').addEventListener('keydown', e => {
 });
 // Pencarian riwayat langsung saat mengetik
 $('app').addEventListener('input', e => {
+  if (e.target.id === 'mtq') { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('table.items tbody tr[data-s]').forEach(tr => { tr.style.display = !q || tr.dataset.s.includes(q) ? '' : 'none'; }); return; }
   if (e.target.id === 'itq') { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('table.items tbody tr[data-s]').forEach(tr => { tr.style.display = !q || tr.dataset.s.includes(q) ? '' : 'none'; }); return; } if (e.target.id === 'hq') { clearTimeout(H.tm); H.tm = setTimeout(() => { H.q = e.target.value; render(); }, 350); } });
 
 // Timer berjalan (tanpa menggambar ulang seluruh halaman)
