@@ -1228,7 +1228,7 @@ function ppInPanel() {
       '<p class="mut" style="margin:4px 0 0">Supplier = pembelian · PT = dari PT lain · Customer = titipan tolling</p>' +
       field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan', inp('pi-ket')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' +
-    '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(stDr(d).bahan) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + '</td></tr>') + '</div>';
+    '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(stDr(d).bahan) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
 }
 function ppOutPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
@@ -1241,7 +1241,7 @@ function ppOutPanel() {
       field('PO customer (kalau dijual ke customer)', selPo('po-po')) +
       field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
-    '<div class="card"><h2>Pengiriman 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(stDr(d).bahan) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + '</td><td>' + st(d) + '</td></tr>') + '</div>';
+    '<div class="card"><h2>Pengiriman 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(stDr(d).bahan) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
 }
 
 /* =====================================================================
@@ -1679,6 +1679,19 @@ function rptPanel(t) {
   const hint = {rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Terima Barang PPIC dan rencana material datang.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
   return '<div class="hero noprint"><h2>' + RPT_TABS[t] + ' · ' + MODES[P.m] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t) + nt + '<div class="rpwrap">' + doc + '</div>';
 }
+
+/* ---------- Petugas Gudang (nama untuk aplikasi HP gudang: PPIC, Sorting, FG) — diisi Manager divisi ---------- */
+const STAFF_BAG = {PPIC:'Gudang PPIC', SORT:'Sorting Plant', FG:'Finish Good'};
+const staffBags = () => allDiv() ? Object.keys(STAFF_BAG) : myJab() === 'M' && myDiv() === 'PPIC' ? ['PPIC', 'SORT'] : myJab() === 'M' && myDiv() === 'FG' ? ['FG'] : [];
+function staffPanel() {
+  const L = cfg.staff || [], bags = staffBags();
+  return '<div class="hero"><h2>Petugas Gudang</h2><p>Nama petugas yang bisa masuk ke <b>aplikasi Gudang di HP</b> (alamat: <b>' + esc(location.origin + location.pathname.replace(/backoffice(\.html)?$/, '')) + 'gudang</b>). Petugas memilih nama lalu memasukkan PIN bagian (PIN Admin / Supervisor / Manager divisinya).</p></div>' +
+    bags.map(b => { const G2 = L.filter(x => x.div === b);
+      return '<div class="card"><h2>' + STAFF_BAG[b] + ' (' + G2.filter(x => !x.off).length + ' aktif)</h2>' +
+        (G2.length ? '<div class="tw">' + tb([['No'], ['Nama'], ['Status'], ['']], G2.map((x, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(x.nama) + '</b></td><td>' + (x.off ? '<span class="badge" style="background:#94a3b8">Nonaktif</span>' : '<span class="badge" style="background:#15803d">Aktif</span>') + '</td><td style="white-space:nowrap;text-align:right"><button class="s" data-a="stoff" data-v="' + esc(x.nama) + '" style="width:auto">' + (x.off ? 'Aktifkan' : 'Nonaktifkan') + '</button> <button class="s d" data-a="stdel" data-v="' + esc(x.nama) + '" style="width:auto">Hapus</button></td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada petugas.</p>') +
+        '<div class="row" style="gap:8px;margin-top:12px"><input id="stn-' + b + '" placeholder="Nama petugas baru" style="flex:1"><button class="p" data-a="stadd" data-v="' + b + '" style="width:auto;padding:0 20px">+ Tambah</button></div></div>'; }).join('');
+}
+const fotoLink = d => { const f = d.foto || (stDr(d).fotoRef ? (stoks.find(x => x.id === stDr(d).fotoRef) || {}).foto : ''); return f ? ' <a href="' + esc(f) + '" target="_blank" rel="noopener" title="Lihat foto">📷</a>' : ''; };
 /* ---------- Menu Produk & Material (daftar item) ---------- */
 function itemPanel(kind) {
   const P = kind === 'produk';
@@ -1902,6 +1915,7 @@ const NAV_IC = {
   po:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
   rplan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   rDel:'<path d="M1 7h13v10H1zM14 10h4l3 3v4h-7"/><circle cx="5" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  staff:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/><rect x="16" y="3" width="6" height="10" rx="1.5"/>',
   rProd:'<path d="M4 20V9l4 3V9l4 3V9l4 3V4h4v16z"/>',
   rMgt:'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   rSort:'<path d="M4 4h16v4H4zM6 8v12h12V8"/><path d="M10 12h4"/>',
@@ -1935,6 +1949,7 @@ function tabOk(t) {
   if (t === 'rDel') return seeLoc('FG') || canLoc('PPIC') || isMgr();
   if (t === 'rMgt') return PROD_ROLE() || canLoc('PPIC');
   if (t === 'rProd') return PROD_ROLE();
+  if (t === 'staff') return staffBags().length > 0;
   if (t === 'rSort') return canLoc('PPIC') || isMgr();
   if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
   if (t === 'plan') return PROD_ROLE() || myDiv() === 'PPIC';
@@ -1958,7 +1973,7 @@ function navHtml() {
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
     '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
-    '<small>ADMINISTRASI</small>' + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
+    '<small>ADMINISTRASI</small>' + b('staff', 'Petugas Gudang (HP)') + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
     '<div class="logout"><button data-a="logout">' + navIc('logout') + '<span>Keluar</span></button></div></aside>';
 }
 /* Gambar ulang karena data baru dari server: isian form yang sedang diketik TIDAK boleh hilang */
@@ -2014,6 +2029,7 @@ function renderCore() {
     else if (B.tab === 'ppIn') h = ppInPanel();
     else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'sortir') h = sortirPanel();
+    else if (B.tab === 'staff') h = staffPanel();
     else if (B.tab === 'po') h = poPanel();
     else if (B.tab === 'rplan') h = rplanPanel();
     else if (RPT_TABS[B.tab]) h = rptPanel(B.tab);
@@ -2171,8 +2187,8 @@ function migrateLists() {
 /* Simpan Data Master + pastikan benar-benar masuk server.
    Semua Data Master tersimpan di satu sel (master!A1, batas 50.000 karakter). Kalau server menolak / belum berubah,
    layar tidak lagi diam-diam kembali ke data lama: muncul peringatan. */
-const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded','mitra','po'];
-const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl','mitra','po'];
+const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded','mitra','po','staff'];
+const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl','mitra','po','staff'];
 const jc = v => JSON.stringify(v === undefined ? null : v);
 const clone = v => JSON.parse(JSON.stringify(v));
 const iKey = x => (x && typeof x === 'object' ? String(x.nama || '') : String(x)).trim().toUpperCase();
@@ -2400,6 +2416,16 @@ async function act(a, v, k) {
         say('Laporan diunduh: ' + nm + '.' + v, 'ok');
       } catch (e) { say('Gagal membuat file: ' + (e.message || e), 'er'); }
       return;
+    }
+    case 'stadd': case 'stoff': case 'stdel': {
+      const L = cfg.staff || [];
+      if (a === 'stadd') { if (!staffBags().includes(v)) return say('Jabatan Anda tidak bisa menambah petugas bagian ini.', 'er');
+        const n = ($('stn-' + v).value || '').trim().replace(/\s+/g, ' '); if (!n) return sayK('Isi nama petugas.', 'er');
+        const ex = L.find(x => x.nama.toLowerCase() === n.toLowerCase()); if (ex) return sayK(n + ' sudah terdaftar di ' + STAFF_BAG[ex.div] + '.', 'er');
+        cfg = {...cfg, staff:L.concat({nama:n, div:v})}; return saveCfg(n + ' ditambahkan ke ' + STAFF_BAG[v] + '.'); }
+      const x = L.find(y => y.nama === v); if (!x || !staffBags().includes(x.div)) return;
+      if (a === 'stdel') { if (!confirm('Hapus petugas ' + v + '? Riwayat transaksinya tetap tersimpan.')) return; cfg = {...cfg, staff:L.filter(y => y.nama !== v)}; return saveCfg(v + ' dihapus.'); }
+      cfg = {...cfg, staff:L.map(y => y.nama === v ? (y.off ? {nama:y.nama, div:y.div} : {...y, off:1}) : y)}; return saveCfg(v + (x.off ? ' diaktifkan.' : ' dinonaktifkan.'));
     }
     case 'invreset': {
       if (!col) return say('Database belum tersambung.', 'er');
