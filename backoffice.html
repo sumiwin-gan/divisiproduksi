@@ -1050,6 +1050,10 @@ function invPanel(loc) {
     h = mutasiCard(loc);
   } else if (S === 'opn') {
     h = ok && can('opname') ? opn(loc === 'PPIC' ? mats : loc === 'PROD' ? [...itemsFor('PROD')] : prods, loc !== 'PPIC') : '<p class="mut">Stok opname hanya untuk Supervisor / Manager.</p>';
+    if (ok && can('delstok')) { const nz = L.filter(x => x.kg || x.pcs).length;
+      h += '<div class="card" style="border-color:#fca5a5"><h2 style="color:#b91c1c">Reset stok ' + LOCS[loc] + ' ke 0</h2><p class="mut" style="margin-top:0">Khusus Manager. Semua item yang masih ada stoknya (' + nz + ' item) di-opname menjadi 0 kg / 0 pcs sekaligus. Riwayat lama tetap tersimpan di kartu stok, tapi tidak dihitung lagi. Barang yang masih dalam pengiriman (belum diterima) tidak ikut di-reset.</p>' +
+        field('Keterangan', inp('rs-ket', '', 'mis. reset sebelum pemakaian resmi')) +
+        '<div style="margin-top:12px"><button class="s" data-a="invreset" data-k="' + loc + '" style="background:#b91c1c;color:#fff;border-color:#b91c1c;width:auto"' + (nz ? '' : ' disabled') + '>Reset semua stok ' + LOCS[loc] + ' ke 0</button></div></div>'; }
   }
   return '<div class="hero"><h2>Stok ' + LOCS[loc] + ' · ' + esc(subName(t)) + '</h2><p>' + intro + '</p></div>' + subBar(t) + h;
 }
@@ -1676,7 +1680,7 @@ async function saveCfg(okMsg) {
 
 async function act(a, v, k) {
   if (!['del','delbad','stokdel','trfcancel'].includes(a)) B.sure = null;   // aksi dengan konfirmasi 2x klik
-  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'delstok', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
+  const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'delstok', invreset:'delstok', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
             || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
   if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
   switch (a) {
@@ -1786,6 +1790,19 @@ async function act(a, v, k) {
       const n = LN[v] || 1, i = +k;
       for (let j = i; j < n - 1; j++) ['b', 'kg', 'pcs', 'lot'].forEach(f => { const a1 = $(v + f + j), a2 = $(v + f + (j + 1)); if (a1 && a2) a1.value = a2.value; });
       LN[v] = Math.max(1, n - 1); bgRender(); lnHints(); return;
+    }
+    case 'invreset': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      const loc = k; if (!canLoc(loc) || !can('delstok')) return sayK('Reset stok hanya untuk Manager divisi ' + LOCS[loc] + '.', 'er');
+      const L = itemsAt(loc).map(n => invOf(n, loc)).filter(x => x.tracked && (x.kg || x.pcs));
+      if (!L.length) return sayK('Semua stok ' + LOCS[loc] + ' sudah 0.', 'ok');
+      const ans = prompt('RESET stok ' + LOCS[loc] + ': ' + L.length + ' item akan dijadikan 0.\n\n' + L.slice(0, 15).map(x => x.item + ' — ' + fmt(x.kg) + ' kg').join('\n') + (L.length > 15 ? '\n… dan ' + (L.length - 15) + ' item lain' : '') + '\n\nKetik RESET untuk melanjutkan:');
+      if (String(ans || '').trim().toUpperCase() !== 'RESET') return sayK('Reset dibatalkan.', 'er');
+      const ket = 'RESET STOK' + ($('rs-ket') && $('rs-ket').value.trim() ? ' · ' + $('rs-ket').value.trim() : ''), tgl = wibDate();
+      try { for (const x of L) await invSave('OPNAME', x.item, 0, ket, tgl, {loc}, 0);
+        ST.b = ''; say('Stok ' + LOCS[loc] + ' direset: ' + L.length + ' item sekarang 0. Lanjutkan dengan opname angka fisik bila perlu.', 'ok');
+      } catch (e) { say('Gagal reset: ' + (e.message || e.code) + '. Sebagian item mungkin sudah 0 — klik reset lagi untuk sisanya.', 'er'); }
+      return;
     }
     case 'invcust': case 'invopn': {
       if (!col) return say('Database belum tersambung.', 'er');
