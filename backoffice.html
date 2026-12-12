@@ -827,7 +827,7 @@ function prodPanel() {
   const l = prodData(), key = prodKey(), g = prodGroup(l, key), t = prodGroup(l, () => 'TOTAL')[0] || {n:0, i:0, ni:0, o:0, ro:0, fe:0, d:0, l:0}, [a, b] = periodRange(P);
   const names = [...new Set(l.map(key))].sort();
   const shiftCmp = names.map(n => [n, SHIFTS.map(s => l.filter(r => key(r) === n && r.shift === s).reduce((x, r) => x + (+r.out || 0), 0))]);
-  return '<div class="hero"><h2>' + PROD_TABS[B.tab] + '</h2><p>Charging selesai · ' + esc(a ? dmy(a) + ' s/d ' + dmy(b) : 'seluruh histori') + '</p></div>' +
+  return '<div class="hero"><h2>' + PROD_TABS[B.tab] + '</h2><p>Charging selesai · ' + esc(a ? dmy(a) + ' s/d ' + dmy(b) : 'seluruh histori') + '</p></div>' + arcBar(a, b) +
     '<div class="card noprint">' + periodFilters(P, 'prod', true) + '<div class="chips"><button class="s" data-a="prodcsv">Unduh CSV</button><button class="s" data-a="print">Cetak / PDF</button></div></div>' +
     '<div class="sum">' + [['Lot selesai', t.n], ['Material kg', fmt(t.i)], ['Output ingot kg', fmt(t.o)], ['Besi kg', fmt(t.fe)], ['Recovery', t.ni ? (100 * t.ro / t.ni).toFixed(2) + '%' : '—'], ['Dross kg', fmt(t.d)], ['Rec dross', t.d ? (100 * t.l / t.d).toFixed(2) + '%' : '—']].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
     '<div class="card">' + chart('Output produksi (kg)', g.map(x => [x.name, [x.o]]), ['Output'], ['#2563eb'], 'kg') + prodTable(g, 'Kelompok') +
@@ -882,7 +882,7 @@ function histPanel() {
   const l = histFiltered(), opt = (a, v) => a.map(([k, n]) => '<option value="' + esc(k) + '"' + (k === v ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
   const acts = [['','Semua aksi'],['QC','QC Spec OK / No Lot'],['MULAI','Mulai charging'],['TAMBAH','Tambah material/tambahan'],['HAPUS','Hapus'],['PROSES','Ganti tahap proses'],['DROSS','Catatan dross'],['FINISH','Finish'],['STATUS','Status tungku'],['KURAS','Kuras'],['KOREKSI','Koreksi sisa']];
   const byPerson = {}; l.forEach(x => { const k = x.by || '-'; byPerson[k] = (byPerson[k] || 0) + 1; });
-  return '<div class="hero"><h2>Riwayat Transaksi</h2><p>Siapa input apa, kapan, dan dari perangkat mana · WIB</p></div>' +
+  return '<div class="hero"><h2>Riwayat Transaksi</h2><p>Siapa input apa, kapan, dan dari perangkat mana · WIB</p></div>' + arcBar(H.f1, H.f2) +
     '<div class="card noprint"><div class="row">' +
       '<div><label>Dari</label><input type="date" data-h="f1" value="' + esc(H.f1) + '"></div><div><label>Sampai</label><input type="date" data-h="f2" value="' + esc(H.f2) + '"></div>' +
       '<div><label>Tungku</label><select data-h="t">' + opt([['','Semua'], ...cfg.tungku.map(t => [t, t])], H.t) + '</select></div>' +
@@ -957,7 +957,7 @@ function invEvents(item, loc) {
       return;
     }
     if (locOf(d) !== loc) return;
-    if (d.jenis === 'OPNAME') ev.push({ts:+d.ts, tgl:d.tgl, j:'OPNAME', lb:'Opname', set:+d.kg || 0, setp:+d.pcs || 0, q:0, p:0, ket:d.ket || '', by:who(d), id:d.id});
+    if (d.jenis === 'OPNAME') ev.push({ts:+d.ts, tgl:d.tgl, j:'OPNAME', lb:x.arsip ? 'Saldo awal (arsip)' : 'Opname', set:+d.kg || 0, setp:+d.pcs || 0, q:0, p:0, ket:d.ket || '', by:who(d), id:d.id});
     else { const sg = d.jenis === 'KELUAR' ? -1 : 1;
       ev.push({ts:+d.ts, tgl:d.tgl, j:d.jenis, lb:jLabel(d), q:sg * (+d.kg || 0), p:sg * (+d.pcs || 0), ket:[x.pihak, x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', d.ket].filter(Boolean).join(' · '), by:who(d), id:d.id}); }
   });
@@ -1068,7 +1068,7 @@ function mutasiCard(loc) {
   const M = itemsAt(loc).map(n => { const ev = invEvents(n, loc).filter(e => e.j !== 'OPNAME' && inR(e.tgl)), g = {};
     ev.forEach(e => { g[e.lb] = (g[e.lb] || 0) + e.q; }); return {n, g}; }).filter(x => Object.keys(x.g).length);
   const cols = [...new Set(M.flatMap(x => Object.keys(x.g)))].sort();
-  return '<div class="card" id="mutasi"><h2>Mutasi ' + LOCS[loc] + ' per periode</h2><div class="chips noprint" style="align-items:center"><label style="margin:0">Dari</label><input type="date" id="st-f1" value="' + esc(ST.f1) + '" style="width:auto"><label style="margin:0">s/d</label><input type="date" id="st-f2" value="' + esc(ST.f2) + '" style="width:auto"><button class="s" data-a="stokper" data-k="' + loc + '">Tampilkan</button><button class="s" data-a="stokmut" data-k="' + loc + '">Unduh CSV</button></div>' +
+  return arcBar(ST.f1, ST.f2) + '<div class="card" id="mutasi"><h2>Mutasi ' + LOCS[loc] + ' per periode</h2><div class="chips noprint" style="align-items:center"><label style="margin:0">Dari</label><input type="date" id="st-f1" value="' + esc(ST.f1) + '" style="width:auto"><label style="margin:0">s/d</label><input type="date" id="st-f2" value="' + esc(ST.f2) + '" style="width:auto"><button class="s" data-a="stokper" data-k="' + loc + '">Tampilkan</button><button class="s" data-a="stokmut" data-k="' + loc + '">Unduh CSV</button></div>' +
     (M.length ? '<div class="tw"><table><thead><tr><th>No</th><th>Item</th>' + cols.map(c => '<th class="n">' + esc(c) + '</th>').join('') + '<th class="n">Stok sekarang</th></tr></thead><tbody>' +
       M.map((x, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(x.n) + '</b></td>' + cols.map(c => '<td class="n">' + (x.g[c] ? fmt(Math.abs(x.g[c])) : '') + '</td>').join('') + '<td class="n">' + fmt(invOf(x.n, loc).kg) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="mut">Tidak ada mutasi pada periode ini.</p>') + '</div>';
 }
@@ -1265,7 +1265,10 @@ const pdr = p => { try { return typeof p.dr === 'string' ? JSON.parse(p.dr) : (p
 const canPo = () => allDiv() || myDiv() === 'FG';
 const poList = () => cfg.po || [];
 const isDeliv = d => d.jenis === 'KELUAR' && (locOf(d) === 'FG' || (locOf(d) === 'PPIC' && ['JUAL','PT'].includes(srcOf(d))));
-const poDeliv = (po, to) => stoks.filter(d => isDeliv(d) && stDr(d).po === po.nama && (!to || d.tgl <= to)).reduce((a, d) => a + (+d.kg || 0), 0);
+const monEnd = d => rAdd(rAdd(d.slice(0, 8) + '01', 32).slice(0, 8) + '01', -1);
+/* Delivery PO s/d tanggal `to`: transaksi aktif + ringkasan bulanan arsip (POARC); data arsip yang dimuat hanya dipakai untuk bulan berjalan dari `to` */
+const poDeliv = (po, to) => stoks.filter(d => isDeliv(d) && stDr(d).po === po.nama && (!to || d.tgl <= to) && (!d.arc || (to && to < monEnd(d.tgl)))).reduce((a, d) => a + (+d.kg || 0), 0) +
+  rptDocs.filter(d => d.jenis === 'POARC' && stDr(d).po === po.nama && (!to || d.tgl <= to)).reduce((a, d) => a + (+d.kg || 0), 0);
 const autoPo = (pihak, item) => { const L = poList().filter(p => p.st !== 'CLOSE' && p.cust === pihak && String(p.type || '').toUpperCase() === String(item).toUpperCase()).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl))); return L.length ? L[0].nama : ''; };
 const poLabel = p => (p.no ? p.no + ' · ' : '') + p.cust + ' · ' + p.type + ' · sisa ' + kgI((+p.qty || 0) - poDeliv(p)) + ' kg';
 const selPo = (id, cust) => '<select id="' + id + '"><option value="">— otomatis (cocokkan customer + produk) —</option>' + poList().filter(p => p.st !== 'CLOSE' && (!cust || p.cust === cust)).map(p => '<option value="' + esc(p.nama) + '">' + esc(poLabel(p)) + '</option>').join('') + '</select>';
@@ -1532,7 +1535,7 @@ function rptDel(P) {
   stoks.filter(d => isDeliv(d) && cIn(d.tgl)).forEach(d => { const x = stDr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0, plan:false}; o.act += +d.kg || 0; if (!o.mat.includes(x.bahan)) o.mat.push(x.bahan); });
   plansR().filter(d => pdr(d).tipe === 'DLV' && cIn(d.tgl)).forEach(d => { const x = pdr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0}; o.tgt += +d.kg || 0; o.plan = true; if (!o.mat.length && x.mat) o.mat = [x.mat]; });
   const CL = Object.values(C).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)) || String(a.truk).localeCompare(String(b.truk)) || (+a.rit || 0) - (+b.rit || 0)), TG = !P.one;
-  const dl = (L, withAct, tg) => L.map((o, i) => '<tr>' + tdR(i + 1, 'cc') + (tg ? tdR(dmy(o.tgl), 'cc') : '') + tdR(esc(o.truk || '—')) + tdR(esc(o.rit || ''), 'cc') + tdR(esc(o.pihak || '')) + tdR(esc(o.mat.join(', '))) + tdR(o.tgt ? kgI(o.tgt) : '—', 'n') + tdR(withAct && o.act ? kgI(o.act) : '', 'n hl') + tdR(withAct && o.tgt && o.act ? kgI(o.act - o.tgt) : '', selCls(o.act - o.tgt)) + '</tr>').join('');
+  const dl = (L, withAct, tg) => L.map((o, i) => '<tr>' + tdR(i + 1, 'cc') + (tg ? tdR(dmy(o.tgl), 'cc') : '') + tdR(esc(o.truk || '—')) + tdR(esc(o.rit || ''), 'cc') + tdR(esc(o.pihak || '')) + tdR(esc(o.mat.slice().sort().join(', '))) + tdR(o.tgt ? kgI(o.tgt) : '—', 'n') + tdR(withAct && o.act ? kgI(o.act) : '', 'n hl') + tdR(withAct && o.tgt && o.act ? kgI(o.act - o.tgt) : '', selCls(o.act - o.tgt)) + '</tr>').join('');
   const sumT = L => L.reduce((a, o) => a + o.tgt, 0), sumA = L => L.reduce((a, o) => a + o.act, 0);
   const H8 = [['No', 0, '50px'], ['Truk'], ['Rit', 0, '50px'], ['Customer'], ['Tipe Material'], ['Target (kg)', 1], ['Actual (kg)', 1], ['Selisih (kg)', 1]];
   const H9 = TG ? [H8[0], ['Tanggal'], ...H8.slice(1)] : H8;
@@ -1703,7 +1706,7 @@ function rptPanel(t) {
   const doc = t === 'rSt' ? rptSt(P) : t === 'rProd' ? rptProd(P, sh) : t === 'rDel' ? rptDel(P) : t === 'rMgt' ? rptMgt(P) : rptSort(P);
   const code = {rSt:'STR', rProd:'PRD', rDel:'DEL', rMgt:'MGT', rSort:'SRT'}[t], nt = noteForm(code, P.key, P.one ? dmy(P.from) : P.label);
   const hint = {rSt:'Kiriman antar divisi (PPIC → Produksi, Produksi → FG): berat kirim vs berat terima, selisih timbangan, petugas, dan foto. Data dari backoffice dan aplikasi HP.', rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Terima Barang PPIC dan rencana material datang.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
-  return '<div class="hero noprint"><h2>' + RPT_TABS[t] + ' · ' + MODES[P.m] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t) + nt + '<div class="rpwrap">' + doc + '</div>';
+  return '<div class="hero noprint"><h2>' + RPT_TABS[t] + ' · ' + MODES[P.m] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t) + arcBar(t === 'rDel' && P.m === 'D' ? P.d.slice(0, 8) + '01' : P.from, P.to) + nt + '<div class="rpwrap">' + doc + '</div>';
 }
 
 /* ---------- Petugas Gudang (nama untuk aplikasi HP gudang: PPIC, Sorting, FG) — diisi Manager divisi ---------- */
@@ -1721,6 +1724,38 @@ function staffPanel() {
 const fotoSrc = d => { if (!d) return {}; const x = stDr(d), r = x.fotoRef ? stoks.find(y => y.id === x.fotoRef) : null; return {f:d.foto || (r && r.foto) || '', th:x.th || (r && stDr(r).th) || ''}; };
 const fotoLink = d => { const a = fotoSrc(d), x = stDr(d); return (a.f || a.th ? ' <a href="' + esc(a.f || a.th) + '" target="_blank" rel="noopener" title="Lihat foto">📷</a>' : '') + (x.fotoT || x.thT ? ' <a href="' + esc(x.fotoT || x.thT) + '" target="_blank" rel="noopener" title="Lihat foto penerima">📷<small>terima</small></a>' : ''); };
 const fotoThumb = (f, th) => !f && !th ? '—' : th ? '<a href="' + esc(f || th) + '" target="_blank" rel="noopener"><img src="' + esc(th) + '" alt="foto" style="width:64px;height:64px;object-fit:cover;border-radius:6px;display:block;margin:auto"></a>' : '<a href="' + esc(f) + '" target="_blank" rel="noopener">📷 Lihat</a>';
+
+/* ---------- Arsip & Kesehatan Sistem ----------
+   Data lebih lama dari 3 bulan dipindah server ke file arsip. Stok tetap benar karena ada "Saldo awal arsip".
+   Untuk melihat laporan / riwayat periode lama, klik "Muat arsip" — data arsip digabung sementara (hanya di layar ini). */
+let lastSrv = [], arcRows = [], arcLoaded = [], arsipApi = null, applyAll = () => {}, sehat = null, sehat_busy = 0;
+const arsipCut = () => window.__arsipCut || '';
+const arcHas = (a, b) => arcLoaded.some(x => x[0] <= a && x[1] >= b);
+function arcBar(from, to) {
+  const C = arsipCut(); if (!C || !arsipApi) return '';
+  const a = from && from < C ? from : '', b = to ? (to < C ? to : rAdd(C, -1)) : rAdd(C, -1);
+  if (a && arcHas(a, b)) return '<div class="msg ok noprint">Data arsip ' + dmy(a) + ' – ' + dmy(b) + ' sudah dimuat dan ikut dihitung.</div>';
+  return '<div class="msg noprint" style="background:#eff6ff;color:#1e40af;display:flex;gap:10px;align-items:center;flex-wrap:wrap">📦 Data sebelum <b>' + dmy(C) + '</b> ada di arsip.' +
+    (a ? ' Periode ini memakai data ' + dmy(a) + ' – ' + dmy(b) + '.' : '') + '<span style="flex:1"></span>' +
+    '<input type="date" id="arc-a" value="' + (a || rAdd(C, -30)) + '" style="width:auto"> – <input type="date" id="arc-b" value="' + b + '" style="width:auto"><button class="s" data-a="arcload" style="width:auto">Muat arsip</button></div>';
+}
+function sehatPanel() {
+  const x = sehat;
+  const ago = ts => ts ? wib(ts) + ' (' + Math.round((Date.now() - ts) / 3600000) + ' jam lalu)' : '<b style="color:#c00000">belum pernah</b>';
+  const pctC = x ? x.cells / x.maxCells : 0, warn = [];
+  if (x) { if (!x.lastBackup || Date.now() - x.lastBackup > 36 * 3600000) warn.push('Cadangan harian belum jalan / sudah lebih dari 1,5 hari. Klik "Pasang jadwal otomatis".');
+    if (x.rows > 25000) warn.push('Data aktif ' + x.rows.toLocaleString('id-ID') + ' baris. Jalankan arsip supaya tetap cepat.');
+    if (pctC > .6) warn.push('Spreadsheet memakai ' + Math.round(pctC * 100) + '% batas sel Google Sheets.');
+    if (!['backupHarian', 'arsipOtomatis'].every(h => (x.triggers || []).includes(h))) warn.push('Jadwal otomatis belum terpasang lengkap.'); }
+  return '<div class="hero"><h2>Kesehatan Sistem</h2><p>Kondisi database Google Sheet, cadangan harian, dan arsip bulanan.</p></div>' +
+    (!x ? '<div class="card"><p class="mut">Memuat info server…</p><button class="s" data-a="sehatload" style="width:auto">Muat ulang</button></div>' :
+    (warn.length ? '<div class="msg er">' + warn.map(esc).join('<br>') + '</div>' : '<div class="msg ok">Semua sehat ✓</div>') +
+    '<div class="sum">' + [['Baris data aktif', x.rows.toLocaleString('id-ID')], ['Pemakaian sel', Math.round(pctC * 1000) / 10 + '%'], ['Ukuran Data Master', Math.round(x.master / 1000) + ' rb karakter'], ['Data aktif', x.arsipBulan + ' bulan terakhir']].map(z => '<div><b>' + z[1] + '</b><span>' + z[0] + '</span></div>').join('') + '</div>' +
+    '<div class="card"><h2>Cadangan & arsip</h2><div class="tw">' + tb([['Item'], ['Status']], [['Cadangan harian terakhir (folder Drive "SWM Backup", 30 disimpan)', ago(x.lastBackup)], ['Arsip terakhir', ago(x.lastArsip)], ['Batas arsip (data sebelum tanggal ini ada di arsip)', x.arsipCut ? dmy(x.arsipCut) : '— belum ada arsip'],
+      ['File arsip', x.arsip.length ? x.arsip.map(a => '<a href="' + esc(a.url) + '" target="_blank">Arsip ' + a.y + '</a>').join(' · ') : '—'], ['Jadwal otomatis', esc((x.triggers || []).join(', ') || '— belum terpasang')]].map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('')) + '</div>' +
+    '<div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="p" data-a="sysrun" data-v="jadwal" style="width:auto">Pasang jadwal otomatis</button><button class="s" data-a="sysrun" data-v="backup" style="width:auto">Cadangkan sekarang</button><button class="s" data-a="sysrun" data-v="arsip" style="width:auto">Jalankan arsip sekarang</button><button class="s" data-a="sehatload" style="width:auto">Segarkan</button></div></div>' +
+    '<div class="card"><h2>Isi spreadsheet</h2><div class="tw">' + tb([['Sheet'], ['Baris', 1], ['Kolom', 1]], x.sheets.map(z => '<tr><td>' + esc(z.n) + '</td><td class="n">' + z.r.toLocaleString('id-ID') + '</td><td class="n">' + z.c + '</td></tr>').join('')) + '</div></div>');
+}
 /* ---------- Menu Produk & Material (daftar item) ---------- */
 function itemPanel(kind) {
   const P = kind === 'produk';
@@ -1944,6 +1979,7 @@ const NAV_IC = {
   po:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
   rplan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   rDel:'<path d="M1 7h13v10H1zM14 10h4l3 3v4h-7"/><circle cx="5" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  sehat:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   staff:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c.8-3.5 3.6-5.5 7-5.5s6.2 2 7 5.5"/><rect x="16" y="3" width="6" height="10" rx="1.5"/>',
   rSt:'<path d="M7 7h10l-3-3M17 17H7l3 3"/>',
   rProd:'<path d="M4 20V9l4 3V9l4 3V9l4 3V4h4v16z"/>',
@@ -1981,6 +2017,7 @@ function tabOk(t) {
   if (t === 'rProd') return PROD_ROLE();
   if (t === 'rSt') return seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG');
   if (t === 'staff') return staffBags().length > 0;
+  if (t === 'sehat') return allDiv();
   if (t === 'rSort') return canLoc('PPIC') || isMgr();
   if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
   if (t === 'plan') return PROD_ROLE() || myDiv() === 'PPIC';
@@ -2004,7 +2041,7 @@ function navHtml() {
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
     '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
-    '<small>ADMINISTRASI</small>' + b('staff', 'Petugas Gudang (HP)') + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
+    '<small>ADMINISTRASI</small>' + b('sehat', 'Kesehatan Sistem') + b('staff', 'Petugas Gudang (HP)') + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
     '<div class="logout"><button data-a="logout">' + navIc('logout') + '<span>Keluar</span></button></div></aside>';
 }
 /* Gambar ulang karena data baru dari server: isian form yang sedang diketik TIDAK boleh hilang */
@@ -2061,6 +2098,7 @@ function renderCore() {
     else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'sortir') h = sortirPanel();
     else if (B.tab === 'staff') h = staffPanel();
+    else if (B.tab === 'sehat') { if (!sehat && arsipApi && !sehat_busy) { sehat_busy = 1; arsipApi.info().then(v => { sehat = v; sehat_busy = 0; if (B.tab === 'sehat') render(); }).catch(() => { sehat_busy = 0; }); } h = sehatPanel(); }
     else if (B.tab === 'po') h = poPanel();
     else if (B.tab === 'rplan') h = rplanPanel();
     else if (RPT_TABS[B.tab]) h = rptPanel(B.tab);
@@ -2458,6 +2496,24 @@ async function act(a, v, k) {
       if (a === 'stdel') { if (!confirm('Hapus petugas ' + v + '? Riwayat transaksinya tetap tersimpan.')) return; cfg = {...cfg, staff:L.filter(y => y.nama !== v)}; return saveCfg(v + ' dihapus.'); }
       cfg = {...cfg, staff:L.map(y => y.nama === v ? (y.off ? {nama:y.nama, div:y.div} : {...y, off:1}) : y)}; return saveCfg(v + (x.off ? ' diaktifkan.' : ' dinonaktifkan.'));
     }
+    case 'arcload': {
+      if (!arsipApi) return say('Fitur arsip belum tersedia di server (deploy Code.gs terbaru).', 'er');
+      const a = $('arc-a').value, b2 = $('arc-b').value; if (!a || !b2 || a > b2) return sayK('Isi rentang tanggal arsip.', 'er');
+      say('Memuat arsip ' + dmy(a) + ' – ' + dmy(b2) + '…', 'ok');
+      try { const L = await arsipApi.load(a, b2), ids = new Set(arcRows.map(r => r.id)); L.forEach(r => { if (!ids.has(r.id)) { r.arc = 1; arcRows.push(r); } });
+        arcLoaded.push([a, b2]); applyAll(true); say(L.length.toLocaleString('id-ID') + ' data arsip dimuat (' + dmy(a) + ' – ' + dmy(b2) + ').', 'ok'); }
+      catch (e) { say('Gagal memuat arsip: ' + (e.message || e), 'er'); }
+      return;
+    }
+    case 'sehatload': sehat = null; sehat_busy = 0; return render();
+    case 'sysrun': {
+      if (!allDiv()) return;
+      if (!arsipApi) return say('Deploy Code.gs terbaru dulu.', 'er');
+      if (v === 'arsip' && !confirm('Jalankan arsip sekarang? Data lebih lama dari ' + ((sehat || {}).arsipBulan || 3) + ' bulan dipindah ke file arsip (cadangan dibuat dulu). Semua perangkat akan memuat ulang data.')) return;
+      say(v === 'backup' ? 'Membuat cadangan…' : v === 'arsip' ? 'Menjalankan arsip… (bisa 1–3 menit)' : 'Memasang jadwal…', 'ok');
+      try { const r = await arsipApi.run(v); sehat = null; sehat_busy = 0; say(r.msg || 'Selesai.', 'ok'); } catch (e) { say('Gagal: ' + (e.message || e), 'er'); }
+      return;
+    }
     case 'invreset': {
       if (!col) return say('Database belum tersambung.', 'er');
       const loc = k; if (!canLoc(loc) || !can('delstok')) return sayK('Reset stok hanya untuk Manager divisi ' + LOCS[loc] + '.', 'er');
@@ -2774,9 +2830,10 @@ render();
         }
         cfg = next; cfgBase = clone(next); cfgLoaded = true; if (!ensureLel()) migrateLists(); bgRender();
       });
-      col.onSnapshot(s => {
-        const all = s.docs.map(d => ({id:d.id, ...d.data()}));
-        const sig = JSON.stringify(all); if (sig === dataSig) return; dataSig = sig;  // data sama → tidak perlu gambar ulang
+      col.onSnapshot(s => { lastSrv = s.docs.map(d => ({id:d.id, ...d.data()})); applyAll(); });
+      applyAll = force => {
+        const ids = new Set(lastSrv.map(r => r.id)), all = arcRows.filter(r => !ids.has(r.id)).concat(lastSrv);   // arsip (lebih lama) di depan, urutan sama seperti sebelum diarsip
+        const sig = lastSrv.length + '|' + arcRows.length + '|' + JSON.stringify(lastSrv); if (!force && sig === dataSig) return; dataSig = sig;  // data sama → tidak perlu gambar ulang
         events = all.filter(r => r.kind === 'furnace_status');
         kuras = all.filter(r => r.kind === 'kuras'); logs = all.filter(r => r.kind === 'log'); sisaDocs = all.filter(r => r.kind === 'sisa');
         rows = all.filter(r => !['sisa','furnace_status','kuras','log','plan','stok','rpt'].includes(r.kind)).map(dec);
@@ -2785,7 +2842,8 @@ render();
         plans = all.filter(r => r.kind === 'plan');
         sisa = {}; all.filter(r => r.kind === 'sisa').forEach(r => sisa[r.key] = r.v);
         if (!['INPUT','SELECT'].includes(document.activeElement?.tagName)) bgRender();
-      });
+      };
+      try { arsipApi = await claude.use('arsip'); } catch (e) {}
     }
   } catch (e) { dbOk = false; }
   render();
