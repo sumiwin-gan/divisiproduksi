@@ -150,6 +150,8 @@ function lotsInFG() {
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
 }
 const isDeliv = d => d.jenis === 'KELUAR' && (locOf(d) === 'FG' || (locOf(d) === 'PPIC' && ['JUAL','PT'].includes(srcOf(d))));
+const sjNext = tgl => { const pre = 'SJ/' + (document.title.includes('GAN') ? 'GAN' : 'SWM') + '/' + String(tgl).slice(2, 4) + String(tgl).slice(5, 7) + '/'; let mx = 0;   // nomor surat jalan otomatis (sama dengan Backoffice)
+  stoks.forEach(d => { const s2 = String(stDr(d).sj || ''); if (s2.indexOf(pre) === 0) mx = Math.max(mx, +s2.slice(pre.length) || 0); }); return pre + String(mx + 1).padStart(4, '0'); };
 const poDeliv = po => stoks.filter(d => isDeliv(d) && stDr(d).po === po.nama).reduce((a, d) => a + (+d.kg || 0), 0) + rptDocs.filter(d => d.jenis === 'POARC' && stDr(d).po === po.nama).reduce((a, d) => a + (+d.kg || 0), 0);
 const autoPo = (pihak, item) => { const L = (cfg.po || []).filter(p => p.st !== 'CLOSE' && p.cust === pihak && String(p.type || '').toUpperCase() === String(item).toUpperCase()).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl))); return L.length ? L[0].nama : ''; };
 const mitraOf = jenis => (cfg.mitra || []).filter(m => jenis.includes(m.jenis) && !m.off).map(m => m.nama);
@@ -232,7 +234,7 @@ function vOut() {
   return head('Kirim Barang', 'Dari gudang PPIC') + '<div class="card">' + fld('Tanggal', inp('tgl', ' type="date"')) +
     fld('Tujuan', sel('pih', [['__PROD', 'PRODUKSI (internal)'], ...mitraOf(['PT']).map(n => [n, n + ' · PT lain']), ...mitraOf(['Customer']).map(n => [n, n + ' · Customer'])])) +
     '<div class="two"><div>' + fld('Truk', inp('truk', ' list="trl" autocomplete="off" placeholder="mis. Truk GAN"')) + '</div><div>' + fld('Rit', inp('rit', ' type="number" inputmode="numeric" placeholder="1"')) + '</div></div><datalist id="trl">' + trukList().map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>' +
-    fld('No. Surat Jalan', inp('sj')) + fld('Keterangan', inp('ket', ' placeholder="opsional"')) + '</div><div class="card">' + itemList({lbl:'Material yang dikirim', unit:'material'}) + '</div><div class="card">' + fotoBox() + '</div>' + footBtn('Kirim', 'saveout');
+    fld('No. Surat Jalan', inp('sj', ' placeholder="kosongkan = nomor otomatis"')) + fld('Keterangan', inp('ket', ' placeholder="opsional"')) + '</div><div class="card">' + itemList({lbl:'Material yang dikirim', unit:'material'}) + '</div><div class="card">' + fotoBox() + '</div>' + footBtn('Kirim', 'saveout');
 }
 function vSort() {
   if (!G.f.sh) G.f.sh = shiftNow().shift;
@@ -265,7 +267,7 @@ function vFgout() {
   return head('Kirim ke Customer', 'Dari Finish Good') + '<div class="card">' + fld('Tanggal', inp('tgl', ' type="date"')) + fld('Customer', sel('pih', [...mitraOf(['Customer']), ...mitraOf(['PT'])])) +
     '<div class="two"><div>' + fld('Truk', inp('truk', ' list="trl" autocomplete="off" placeholder="mis. WB Hijau SWM"')) + '</div><div>' + fld('Rit', inp('rit', ' type="number" inputmode="numeric" placeholder="1"')) + '</div></div><datalist id="trl">' + trukList().map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>' +
     fld('PO customer', sel('po', pos.map(p => [p.nama, (p.no ? p.no + ' · ' : '') + p.type + ' · sisa ' + fmt((+p.qty || 0) - poDeliv(p)) + ' kg']), '— otomatis (cocokkan customer + produk) —')) +
-    fld('No. Surat Jalan', inp('sj')) + fld('Keterangan', inp('ket', ' placeholder="opsional"')) + '</div><div class="card">' + itemList({lbl:'Produk yang dikirim', unit:'produk'}) + '</div><div class="card">' + fotoBox() + '</div>' + footBtn('Simpan Pengiriman', 'savefgout');
+    fld('No. Surat Jalan', inp('sj', ' placeholder="kosongkan = nomor otomatis"')) + fld('Keterangan', inp('ket', ' placeholder="opsional"')) + '</div><div class="card">' + itemList({lbl:'Produk yang dikirim', unit:'produk'}) + '</div><div class="card">' + fotoBox() + '</div>' + footBtn('Simpan Pengiriman', 'savefgout');
 }
 function vStok() {
   const loc = BAG[S.bag].loc, q = (G.q || '').toLowerCase();
@@ -369,8 +371,8 @@ async function act(a, v, el) {
   if (a === 'saveout') {
     if (!f.pih) return toast('Pilih tujuan.'); if (!G.items.length) return toast('Tambahkan minimal 1 material.');
     const ov = over(); if (!await confirmSheet('Kirim ke ' + (f.pih === '__PROD' ? 'PRODUKSI' : f.pih) + '?', [...lines(), ...ov.map(t => '<div style="color:var(--bad)">⚠ Melebihi stok: ' + esc(t) + '</div>')])) return;
-    const j = mitraJ(f.pih);
-    return run(async () => { let first = ''; for (const x of G.items) { const base = {sj:f.sj || '', truk:f.truk || '', rit:f.rit || '', ...(first ? {fotoRef:first} : {})};
+    const j = mitraJ(f.pih), sjNo = f.pih === '__PROD' ? (f.sj || '') : (f.sj || sjNext(tgl));
+    return run(async () => { let first = ''; for (const x of G.items) { const base = {sj:sjNo, truk:f.truk || '', rit:f.rit || '', ...(first ? {fotoRef:first} : {})};
         const id = f.pih === '__PROD' ? await save('TRF', x.item, x.kg, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', ...base}, 0, first ? '' : G.foto)
           : await save('KELUAR', x.item, x.kg, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:f.pih, po:autoPo(f.pih, x.item), ...base}, 0, first ? '' : G.foto); if (!first) first = id; }
       await writeLog('STOK KIRIM · PPIC (HP)', G.items.map(x => x.item + ' ' + fmt(x.kg) + ' kg').join(', ') + ' → ' + (f.pih === '__PROD' ? 'Produksi' : f.pih)); },
@@ -389,9 +391,10 @@ async function act(a, v, el) {
   if (a === 'savefgout') {
     if (!f.pih) return toast('Pilih customer.'); if (!G.items.length) return toast('Tambahkan minimal 1 produk.');
     const ov = over(); if (!await confirmSheet('Kirim ke ' + f.pih + '?', [...lines(), ...ov.map(t => '<div style="color:var(--bad)">⚠ Melebihi stok: ' + esc(t) + '</div>')])) return;
-    return run(async () => { let first = ''; for (const x of G.items) { const id = await save('KELUAR', x.item, x.kg, tgl, {loc:'FG', src:'CUST', pihak:f.pih, sj:f.sj || '', lot:x.lot || '', truk:f.truk || '', rit:f.rit || '', po:f.po || autoPo(f.pih, x.item), ...(first ? {fotoRef:first} : {})}, x.pcs, first ? '' : G.foto); if (!first) first = id; }
+    const sjNo = f.sj || sjNext(tgl);
+    return run(async () => { let first = ''; for (const x of G.items) { const id = await save('KELUAR', x.item, x.kg, tgl, {loc:'FG', src:'CUST', pihak:f.pih, sj:sjNo, lot:x.lot || '', truk:f.truk || '', rit:f.rit || '', po:f.po || autoPo(f.pih, x.item), ...(first ? {fotoRef:first} : {})}, x.pcs, first ? '' : G.foto); if (!first) first = id; }
       await writeLog('STOK KIRIM CUSTOMER · FG (HP)', G.items.map(x => x.item + (x.lot ? ' Lot ' + x.lot : '') + ' ' + fmt(x.kg) + ' kg').join(', ') + ' → ' + f.pih); },
-      'Pengiriman tersimpan', G.items.length + ' produk · ' + fmt(G.items.reduce((s, x) => s + x.kg, 0)) + ' kg → ' + f.pih, 'fgout');
+      'Pengiriman tersimpan', G.items.length + ' produk · ' + fmt(G.items.reduce((s, x) => s + x.kg, 0)) + ' kg → ' + f.pih + ' · SJ ' + sjNo, 'fgout');
   }
   if (a === 'trfok' || a === 'trfno') {
     const d = stoks.find(x => x.id === v); if (!d) return; const x = stDr(d); if (x.st !== 'KIRIM') return toast('Kiriman ini sudah diproses.');
