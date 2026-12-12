@@ -1745,16 +1745,16 @@ function sehatPanel() {
   const pctC = x ? x.cells / x.maxCells : 0, warn = [];
   if (x) { if (!x.lastBackup || Date.now() - x.lastBackup > 36 * 3600000) warn.push('Cadangan harian belum jalan / sudah lebih dari 1,5 hari. Klik "Pasang jadwal otomatis".');
     if (x.rows > 25000) warn.push('Data aktif ' + x.rows.toLocaleString('id-ID') + ' baris. Jalankan arsip supaya tetap cepat.');
-    if (pctC > .6) warn.push('Spreadsheet memakai ' + Math.round(pctC * 100) + '% batas sel Google Sheets.');
+    if (pctC > .6) warn.push('Kapasitas server database sudah terpakai ' + Math.round(pctC * 100) + '%. Jalankan arsip.');
     if (!['backupHarian', 'arsipOtomatis'].every(h => (x.triggers || []).includes(h))) warn.push('Jadwal otomatis belum terpasang lengkap.'); }
-  return '<div class="hero"><h2>Kesehatan Sistem</h2><p>Kondisi database Google Sheet, cadangan harian, dan arsip bulanan.</p></div>' +
+  return '<div class="hero"><h2>Kesehatan Sistem</h2><p>Kondisi server database, cadangan harian, dan arsip bulanan.</p></div>' +
     (!x ? '<div class="card"><p class="mut">Memuat info server…</p><button class="s" data-a="sehatload" style="width:auto">Muat ulang</button></div>' :
     (warn.length ? '<div class="msg er">' + warn.map(esc).join('<br>') + '</div>' : '<div class="msg ok">Semua sehat ✓</div>') +
-    '<div class="sum">' + [['Baris data aktif', x.rows.toLocaleString('id-ID')], ['Pemakaian sel', Math.round(pctC * 1000) / 10 + '%'], ['Ukuran Data Master', Math.round(x.master / 1000) + ' rb karakter'], ['Data aktif', x.arsipBulan + ' bulan terakhir']].map(z => '<div><b>' + z[1] + '</b><span>' + z[0] + '</span></div>').join('') + '</div>' +
-    '<div class="card"><h2>Cadangan & arsip</h2><div class="tw">' + tb([['Item'], ['Status']], [['Cadangan harian terakhir (folder Drive "SWM Backup", 30 disimpan)', ago(x.lastBackup)], ['Arsip terakhir', ago(x.lastArsip)], ['Batas arsip (data sebelum tanggal ini ada di arsip)', x.arsipCut ? dmy(x.arsipCut) : '— belum ada arsip'],
+    '<div class="sum">' + [['Baris data aktif', x.rows.toLocaleString('id-ID')], ['Kapasitas server terpakai', Math.round(pctC * 1000) / 10 + '%'], ['Ukuran Data Master', Math.round(x.master / 1000) + ' rb karakter'], ['Data aktif', x.arsipBulan + ' bulan terakhir']].map(z => '<div><b>' + z[1] + '</b><span>' + z[0] + '</span></div>').join('') + '</div>' +
+    '<div class="card"><h2>Cadangan & arsip</h2><div class="tw">' + tb([['Item'], ['Status']], [['Cadangan harian terakhir (30 cadangan terakhir disimpan)', ago(x.lastBackup)], ['Arsip terakhir', ago(x.lastArsip)], ['Batas arsip (data sebelum tanggal ini ada di arsip)', x.arsipCut ? dmy(x.arsipCut) : '— belum ada arsip'],
       ['File arsip', x.arsip.length ? x.arsip.map(a => '<a href="' + esc(a.url) + '" target="_blank">Arsip ' + a.y + '</a>').join(' · ') : '—'], ['Jadwal otomatis', esc((x.triggers || []).join(', ') || '— belum terpasang')]].map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('')) + '</div>' +
     '<div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="p" data-a="sysrun" data-v="jadwal" style="width:auto">Pasang jadwal otomatis</button><button class="s" data-a="sysrun" data-v="backup" style="width:auto">Cadangkan sekarang</button><button class="s" data-a="sysrun" data-v="arsip" style="width:auto">Jalankan arsip sekarang</button><button class="s" data-a="sehatload" style="width:auto">Segarkan</button></div></div>' +
-    '<div class="card"><h2>Isi spreadsheet</h2><div class="tw">' + tb([['Sheet'], ['Baris', 1], ['Kolom', 1]], x.sheets.map(z => '<tr><td>' + esc(z.n) + '</td><td class="n">' + z.r.toLocaleString('id-ID') + '</td><td class="n">' + z.c + '</td></tr>').join('')) + '</div></div>');
+    '<div class="card"><h2>Isi database</h2><div class="tw">' + tb([['Tabel'], ['Baris', 1], ['Kolom', 1]], x.sheets.map(z => '<tr><td>' + esc(({data:'Data transaksi', master:'Data Master', master_backup:'Cadangan Data Master', _hapus:'Catatan data dihapus'})[z.n] || (/^data_/.test(z.n) ? 'Data sementara' : 'Laporan mesin ' + z.n)) + '</td><td class="n">' + z.r.toLocaleString('id-ID') + '</td><td class="n">' + z.c + '</td></tr>').join('')) + '</div></div>');
 }
 /* ---------- Menu Produk & Material (daftar item) ---------- */
 function itemPanel(kind) {
@@ -1941,7 +1941,7 @@ function listEd(k, title) {
     '</div><div class="row"><input id="in-' + k + '" placeholder="Tambah…"><button class="s" data-a="al" data-k="' + k + '">Tambah</button></div></div>';
 }
 function masterPanel() {
-  const fresh = cfgFresh ? '<div class="card" style="border-left:4px solid var(--pri)"><h2>Database baru</h2><p>Data Master di Google Sheet masih kosong. Daftar di bawah adalah daftar bawaan dan <b>belum tersimpan</b>. Periksa / ubah dulu, lalu klik tombol ini (atau simpan perubahan apa saja).</p><button class="p" data-a="initcfg" style="max-width:320px">Simpan Data Master ke server</button></div>' : '';
+  const fresh = cfgFresh ? '<div class="card" style="border-left:4px solid var(--pri)"><h2>Database baru</h2><p>Data Master di server masih kosong. Daftar di bawah adalah daftar bawaan dan <b>belum tersimpan</b>. Periksa / ubah dulu, lalu klik tombol ini (atau simpan perubahan apa saja).</p><button class="p" data-a="initcfg" style="max-width:320px">Simpan Data Master ke server</button></div>' : '';
   if (!cfgLoaded) return '<div class="msg er">Memuat Data Master dari server… Data Master baru bisa diubah setelah termuat (supaya data lama tidak tertimpa). Kalau lama, muat ulang halaman.</div>';
   const tk = (on, a, v, k) => '<button class="c' + (on ? ' on' : '') + '" data-a="' + a + '" data-v="' + esc(v) + '"' + (k !== undefined ? ' data-k="' + esc(k) + '"' : '') + '>' + esc(k ?? v) + '</button>';
   const S = subOf('mst');
