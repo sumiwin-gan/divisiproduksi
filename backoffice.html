@@ -1059,6 +1059,21 @@ const katOf = x => x && x.kat === KAT_T ? KAT_T : KAT_N;
 const katTag = k => '<span class="badge" style="background:' + (k === KAT_T ? '#7c3aed' : '#64748b') + '">' + k + '</span>';
 const katLotFG = lot => { const d = stoks.filter(z => z.jenis === 'TRF' && stDr(z).to === 'FG' && stDr(z).lot === lot && !['TOLAK','BATAL'].includes(stDr(z).st)).sort((a, b) => b.ts - a.ts)[0]; return d ? katOf(stDr(d)) : KAT_N; };
 const katDeliv = (lot, po) => lot && lot !== '-' ? katLotFG(lot) : katOf((cfg.po || []).find(p => p.nama === po));
+/* Material Tolling di PPIC: masuk dari Customer (src TOLLING) otomatis Tolling; keluar Tolling bila "Ambil dari stok: Tolling" (dr.kat).
+   Tolling = masuk Tolling − keluar Tolling (dihitung ulang dari 0 setelah Reset stok). Non Tolling = stok PPIC − Tolling. */
+function ppicTol(item) {
+  const r0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && /^RESET/.test(d.ket || '')).reduce((m, d) => Math.max(m, +d.ts || 0), 0);
+  return stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
+    if (d.jenis === 'MASUK' && locOf(d) === 'PPIC' && (srcOf(d) === 'TOLLING' || x.kat === KAT_T)) return a + (+d.kg || 0);
+    if (x.kat === KAT_T && ((d.jenis === 'TRF' && x.from === 'PPIC' && !['TOLAK','BATAL'].includes(x.st)) || (d.jenis === 'KELUAR' && locOf(d) === 'PPIC'))) return a - (+d.kg || 0);
+    return a; }, 0);
+}
+function ppicKatCard() {
+  const L = itemsAt('PPIC').map(n => { const s2 = invOf(n, 'PPIC'), t = ppicTol(n); return {n, tot:s2.kg, t, nt:s2.kg - t, tracked:s2.tracked}; }).filter(x => x.tracked && (Math.abs(x.tot) > 0.0001 || Math.abs(x.t) > 0.0001)), S2 = k => L.reduce((a, x) => a + x[k], 0);
+  return '<div class="card"><h2>Stok PPIC per jenis</h2><p class="mut" style="margin-top:0">Tolling = material titipan customer (Incoming dari Customer) dikurangi yang dikirim dengan pilihan "Ambil dari stok: Tolling". Non Tolling = sisa stok lainnya.</p>' +
+    (L.length ? '<div class="tw">' + tb([['Material'], ['Non Tolling (kg)', 1], ['Tolling (kg)', 1], ['Total (kg)', 1]], L.map(x => '<tr><td><b>' + esc(itemLbl(x.n)) + '</b></td><td class="n">' + fmt(x.nt) + '</td><td class="n"' + (x.t > 0.0001 ? ' style="color:#7c3aed;font-weight:700"' : '') + '>' + fmt(x.t) + '</td><td class="n"><b>' + fmt(x.tot) + '</b></td></tr>').join('') +
+      '<tr class="tot"><td>TOTAL</td><td class="n">' + fmt(S2('nt')) + '</td><td class="n">' + fmt(S2('t')) + '</td><td class="n">' + fmt(S2('tot')) + '</td></tr>') + '</div>' : '<p class="mut">Belum ada stok.</p>') + '</div>';
+}
 /* ABU = hasil dross yang tidak jadi lelehan (abu ditimbang, atau dross − lelehan) → masuk stok Produksi otomatis */
 const ABU_ITEM = 'ABU';
 /* Lot yang ada di FG: diterima dari produksi dikurangi yang sudah dikirim ke customer (per No Lot) */
@@ -1176,6 +1191,7 @@ function invPanel(loc) {
   let h = '';
   if (S === 'sum') {
     h = sum + pendingCard(loc);
+    if (loc === 'PPIC') h += ppicKatCard();
     if (loc === 'PPIC') h += '<div class="card"><h2>Transaksi PPIC</h2>' + (ok ? '<div class="acts">' + [['ppIn', 'Incoming', 'Bahan masuk dari supplier, PT lain, atau tolling', '#15803d'], ['ppOut', 'Kirim Barang', 'Ke Produksi, customer, atau PT lain (GAN)', '#2563eb'], ['sortir', 'Hasil Sortir', 'Catat hasil sortir per shift', '#0f7c8c']]
         .map(([k, n, d, c]) => '<button class="act" data-a="tab" data-v="' + k + '" style="--ac:' + c + '"><span class="ai"><svg viewBox="0 0 24 24">' + NAV_IC[k] + '</svg></span><span><b>' + n + '</b><small>' + d + '</small></span></button>').join('') + '</div>' : '') +
       '<div class="chips" style="margin-top:12px">' + go('item', 'Lihat stok per item') + go('mut', 'Mutasi per periode') + '</div></div>';
@@ -1317,7 +1333,7 @@ function ppInPanel() {
       '<p class="mut" style="margin:4px 0 0">Supplier = pembelian · PT = dari PT lain · Customer = titipan tolling</p>' +
       field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan', inp('pi-ket')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' +
-    '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+    '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
 }
 function ppOutPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
@@ -1328,9 +1344,10 @@ function ppOutPanel() {
     '<div class="card"><h2>Kirim barang</h2>' + field('Tanggal', dateInp('po-tgl')) + field('Tujuan', selMitra('po-pih', ['Customer','PT'], true)) + trukDl +
       field('Truk', trukInp('po-truk')) + field('Rit', '<input id="po-rit" type="number" step="1" placeholder="1">') +
       field('PO customer (kalau dijual ke customer)', selPo('po-po')) +
+      (itemsAt('PPIC').some(n => ppicTol(n) > 0.0001) ? field('Ambil dari stok', '<select id="po-kat"><option value="">NON TOLLING (stok sendiri)</option><option value="TOLLING">TOLLING (titipan customer)</option></select>') : '') +
       field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
-    '<div class="card"><h2>Pengiriman 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+    '<div class="card"><h2>Pengiriman 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
 }
 
 /* =====================================================================
@@ -3179,12 +3196,15 @@ async function act(a, v, k) {
       let L; try { L = lnGet(p); } catch (m) { return sayK(m, 'er'); }
       const sjOut = a === 'ppout' && pih !== '__PROD' ? (sj || sjNext(tgl)) : sj;
       if (a === 'ppout') { const ov = overStock(L, 'PPIC'); if (ov.length && !confirm('Melebihi stok PPIC:\n' + ov.join('\n') + '\n\nTetap kirim?')) return; }
+      const kOut = a === 'ppout' && g('kat') === KAT_T ? {kat:KAT_T} : {};
+      if (kOut.kat) { const T2 = {}; L.forEach(x => T2[x.item] = (T2[x.item] || 0) + x.kg); const ovT = Object.entries(T2).filter(([n, kg]) => kg > ppicTol(n) + 0.0001).map(([n, kg]) => n + ' ' + fmt(kg) + ' kg (stok Tolling ' + fmt(ppicTol(n)) + ' kg)');
+        if (ovT.length && !confirm('Melebihi stok Tolling:\n' + ovT.join('\n') + '\n\nTetap kirim?')) return; }
       ST.tgl = tgl;
       try {
         for (const x of L) {
           if (a === 'ppin') await invSave('MASUK', x.item, x.kg, ket, tgl, {loc:'PPIC', src:SRC_BY_JENIS[j] || 'BELI', pihak:pih, sj, ...(x.sj ? {kgSJ:x.sj} : {})});
-          else if (pih === '__PROD') await invSave('TRF', x.item, x.kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj, truk:g('truk'), rit:g('rit')});
-          else await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj:sjOut, truk:g('truk'), rit:g('rit'), po:g('po') || autoPo(pih, x.item)});
+          else if (pih === '__PROD') await invSave('TRF', x.item, x.kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj, truk:g('truk'), rit:g('rit'), ...kOut});
+          else await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj:sjOut, truk:g('truk'), rit:g('rit'), po:g('po') || autoPo(pih, x.item), ...kOut});
         }
         LN[p] = 1;
         say(a === 'ppin' ? L.length + ' item (' + lnSum(L) + ') dari ' + pih + ' tersimpan. Stok PPIC bertambah.'
