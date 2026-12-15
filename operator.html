@@ -668,8 +668,9 @@ function textBox(title) {
       done(t.value.trim());
     });
 }
+const itemLbl = n => { const m = (cfg.itemMeta || {})[n] || {}; return (m.induk || n) + (m.kat ? ' · ' + m.kat : ''); };   // nama + kategori (sama dengan Backoffice)
 function pickBox(title, items, subs) {
-  return sheet('<h3>' + esc(title) + '</h3><div class="pick">' + items.map((x, i) => '<button data-i="' + i + '">' + esc(x) + (subs && subs[i] ? '<small class="stk' + (subs[i][1] ? ' neg' : '') + '">' + esc(subs[i][0]) + '</small>' : '') + '</button>').join('') +
+  return sheet('<h3>' + esc(title) + '</h3><div class="pick">' + items.map((x, i) => '<button data-i="' + i + '">' + esc(itemLbl(x)) + (subs && subs[i] ? '<small class="stk' + (subs[i][1] ? ' neg' : '') + '">' + esc(subs[i][0]) + '</small>' : '') + '</button>').join('') +
     '</div><div class="gap"></div><button class="btn line" data-k="no">Batal</button>',
     (e, done) => { const b = e.target.closest('[data-i],[data-k]'); if (!b) return; done(b.dataset.k ? null : items[+b.dataset.i]); });
 }
@@ -893,7 +894,7 @@ function weighList(act) {
   const tm = ts => { if (!+ts) return ''; const x = new Date(+ts); return p2(x.getHours()) + ':' + p2(x.getMinutes()); };
   const rowsW = [...(act.mat || []).map((x, i) => ({x, i, k:'m'})), ...(act.add || []).map((x, i) => ({x, i, k:'a'}))].sort((p, q) => (+q.x[2] || 0) - (+p.x[2] || 0));
   if (!rowsW.length) return '<div class="empty">' + ic('box') + 'Belum ada bahan. Ketuk “+ Material”.</div>';
-  return '<div class="wl">' + rowsW.map(({x, i, k}) => '<div class="r"><span class="t">' + tm(x[2]) + '</span><span>' + (k === 'a' ? '<span class="tag">TAMBAHAN</span>' : '') + esc(x[0]) + '</span><b>' + fmt(x[1]) + ' kg</b><button data-a="rm" data-v="' + k + ':' + i + '" aria-label="Hapus">×</button></div>').join('') + '</div>';
+  return '<div class="wl">' + rowsW.map(({x, i, k}) => '<div class="r"><span class="t">' + tm(x[2]) + '</span><span>' + (k === 'a' ? '<span class="tag">TAMBAHAN</span>' : '') + esc(itemLbl(x[0])) + '</span><b>' + fmt(x[1]) + ' kg</b><button data-a="rm" data-v="' + k + ':' + i + '" aria-label="Hapus">×</button></div>').join('') + '</div>';
 }
 
 /* =====================================================================
