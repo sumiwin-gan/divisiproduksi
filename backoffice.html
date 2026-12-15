@@ -1081,7 +1081,7 @@ function lotsInFG(item) {
   const m = new Map();
   stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === 'FG' && stDr(d).st === 'TERIMA' && (!item || stDr(d).bahan === item)).forEach(d => {
     const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d))}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; m.set(k, o); });
-  stoks.filter(d => d.jenis === 'KELUAR' && locOf(d) === 'FG' && stDr(d).lot).forEach(d => { const o = m.get(stDr(d).lot); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });
+  stoks.filter(d => stDr(d).lot && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(stDr(d).lot); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
 }
 /* Stok FG per jenis: Tolling = sisa lot bertanda Tolling; Non Tolling = stok item − Tolling (termasuk stok umum tanpa lot / opname) */
@@ -1334,6 +1334,21 @@ function ppInPanel() {
       field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan', inp('pi-ket')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' +
     '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+}
+/* ---------- Kirim FG ke PPIC / Produksi (menu sendiri): produk jadi dikirim ke gudang PPIC atau langsung ke Produksi untuk dilebur ulang.
+   TRF from FG → to PPIC/PROD, per lot. Stok FG (dan lot) berkurang saat dikirim; tujuan bertambah setelah tujuan klik Terima. Nama produk tetap. */
+function fgTrfPanel() {
+  if (!ST.tgl) ST.tgl = wibDate();
+  const ok = canLoc('FG'), lots = lotsInFG(), lim = Date.now() - 30 * 864e5;
+  const L = stoks.filter(d => +d.ts > lim && d.jenis === 'TRF' && stDr(d).from === 'FG').sort((a, b) => b.ts - a.ts);
+  const st = d => ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
+  return '<div class="hero"><h2>Kirim FG ke PPIC / Produksi</h2><p>Kirim produk dari Finish Good ke gudang PPIC atau langsung ke Produksi (mis. untuk dilebur ulang). Stok FG berkurang saat dikirim; stok tujuan bertambah setelah tujuan klik Terima. Nama produk tetap dan bisa dipakai operator sebagai material.</p></div>' +
+    (ok ? '<div class="card"><h2>Kirim</h2>' + field('Tanggal', dateInp('ft-tgl')) + field('Tujuan', '<select id="ft-to"><option value="PPIC">Gudang PPIC</option><option value="PROD">Langsung ke Produksi</option></select>') +
+      field('No. bon / surat jalan (opsional)', inp('ft-sj')) + field('Keterangan', inp('ft-ket', '', 'mis. ingot NG untuk remelt')) +
+      lines('ft', cfg.alloy.filter(isActive), {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
+      '<div style="margin-top:12px"><button class="p" data-a="fgtrf" style="background:#0f766e">Kirim</button></div></div>' : '<div class="card"><p class="mut">' + roleName(role) + ' hanya bisa melihat. Pengiriman dicatat oleh Finish Good.</p></div>') +
+    '<div class="card"><h2>Kiriman FG 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Produk / lot'], ['Kg', 1], ['Pcs', 1], ['Status'], ['Petugas']], d => { const x = stDr(d);
+      return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(LOCS[x.to] || x.to) + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>'; }) + '</div>';
 }
 function ppOutPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
@@ -2487,6 +2502,7 @@ const NAV_IC = {
   rSort:'<path d="M4 4h16v4H4zM6 8v12h12V8"/><path d="M10 12h4"/>',
   mitra:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14c2.4.6 4 2.8 4 6"/>',
   ppIn:'<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
+  fgTrf:'<path d="M20 12H4M10 6l-6 6 6 6"/>',
   ppOut:'<path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 21h16"/>',
   itemP:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/>',
   itemM:'<rect x="3" y="4" width="18" height="5" rx="1"/><rect x="3" y="11" width="18" height="5" rx="1"/><path d="M7 20h10"/>',
@@ -2510,6 +2526,7 @@ const PROD_ROLE = () => allDiv() || myDiv() === 'PROD' || myJab() === 'M';   // 
 function tabOk(t) {
   if (['itemP','itemM','mitra','hist','pin'].includes(t)) return true;
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
+  if (t === 'fgTrf') return seeLoc('FG');
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'rplan') return canLoc('FG') || canLoc('PPIC') || isMgr();
   if (t === 'rDel') return seeLoc('FG') || canLoc('PPIC') || isMgr();
@@ -2538,7 +2555,7 @@ function navHtml() {
     (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
   return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
     (seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG') ? '<small>STOK & TRANSAKSI</small>' : '') +
-      b('invPPIC', 'Stok PPIC') + b('ppIn', 'Incoming') + b('ppOut', 'Kirim Barang') + b('sortir', 'Hasil Sortir') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') +
+      b('invPPIC', 'Stok PPIC') + b('ppIn', 'Incoming') + b('ppOut', 'Kirim Barang') + b('sortir', 'Hasil Sortir') + b('invPROD', 'Stok Produksi') + b('invFG', 'Stok Finish Good') + b('fgTrf', 'Kirim FG ke PPIC/Produksi') +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
     (tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
@@ -2601,6 +2618,7 @@ function renderCore() {
     else if (B.tab === 'mitra') h = mitraPanel();
     else if (B.tab === 'ppIn') h = ppInPanel();
     else if (B.tab === 'ppOut') h = ppOutPanel();
+    else if (B.tab === 'fgTrf') h = fgTrfPanel();
     else if (B.tab === 'sortir') h = sortirPanel();
     else if (B.tab === 'staff') h = staffPanel();
     else if (B.tab === 'sj') h = sjPanel();
@@ -3209,6 +3227,20 @@ async function act(a, v, k) {
         LN[p] = 1;
         say(a === 'ppin' ? L.length + ' item (' + lnSum(L) + ') dari ' + pih + ' tersimpan. Stok PPIC bertambah.'
           : L.length + ' item (' + lnSum(L) + ') dikirim ke ' + (pih === '__PROD' ? 'Produksi (menunggu diterima)' : pih) + '. Stok PPIC berkurang.', 'ok');
+      } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
+      return;
+    }
+    case 'fgtrf': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      if (!canLoc('FG')) return sayK('Hanya Finish Good yang bisa mengirim.', 'er');
+      const g = id => ($('ft-' + id) ? $('ft-' + id).value.trim() : ''), to = g('to') === 'PROD' ? 'PROD' : 'PPIC', tgl = g('tgl') || wibDate(), sj = g('sj'), ket = g('ket');
+      let L; try { L = lnGet('ft'); } catch (m) { return sayK(m, 'er'); }
+      const ov = overStock(L, 'FG'); if (ov.length && !confirm('Melebihi stok Finish Good:\n' + ov.join('\n') + '\n\nTetap kirim?')) return;
+      if (!confirm('Kirim ' + L.length + ' item (' + lnSum(L) + ') dari Finish Good ke ' + LOCS[to] + '?')) return;
+      ST.tgl = tgl;
+      try {
+        for (const x of L) await invSave('TRF', x.item, x.kg, ket, tgl, {from:'FG', to, st:'KIRIM', lot:x.lot || '', sj, ...(x.lot && katLotFG(x.lot) === KAT_T ? {kat:KAT_T} : {})}, x.pcs);
+        LN.ft = 1; say(L.length + ' item (' + lnSum(L) + ') dikirim ke ' + LOCS[to] + ' — menunggu diterima ' + LOCS[to] + '.', 'ok');
       } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
       return;
     }
