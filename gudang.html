@@ -217,7 +217,7 @@ function vLogin() {
 function vHome() {
   const b = S.bag, loc = BAG[b].loc, today = wibDate(), my = stoks.filter(d => d.tgl === today && (d.crew || []).some(c => c === 'Gudang · ' + S.nama));
   const T = [];
-  if (b === 'PPIC') T.push(['in', 'Terima Barang', 'Bahan masuk dari supplier / PT', '#15803d'], ['out', 'Kirim Barang', 'Ke Produksi, GAN, customer', '#2563eb'], ['stok', 'Stok PPIC', 'Cek stok bahan', '#7c3aed'], ['hist', 'Riwayat', 'Transaksi hari ini', '#64748b']);
+  if (b === 'PPIC') T.push(['in', 'Incoming', 'Bahan masuk dari supplier / PT', '#15803d'], ['out', 'Kirim Barang', 'Ke Produksi, GAN, customer', '#2563eb'], ['stok', 'Stok PPIC', 'Cek stok bahan', '#7c3aed'], ['hist', 'Riwayat', 'Transaksi hari ini', '#64748b']);
   if (b === 'SORT') T.push(['sort', 'Input Hasil Sortir', 'Per shift', '#0f7c8c'], ['stok', 'Stok Material', 'Cek stok bahan', '#7c3aed'], ['hist', 'Riwayat', 'Transaksi hari ini', '#64748b']);
   if (b === 'PROD') T.push(['prin', 'Terima dari PPIC', 'Timbang ulang & cek selisih', '#2563eb', pendingTo('PROD').length], ['hist', 'Riwayat Penerimaan', 'Kirim vs terima & selisih', '#64748b']);
   if (b === 'FG') T.push(['fgin', 'Terima dari Produksi', 'Lot yang dikirim produksi', '#15803d', pendingTo('FG').length], ['fgout', 'Kirim ke Customer', 'Truk, rit, PO', '#c2410c'], ['stok', 'Stok Finish Good', 'Cek stok produk', '#7c3aed'], ['hist', 'Riwayat', 'Transaksi hari ini', '#64748b']);
@@ -227,7 +227,7 @@ function vHome() {
     (b === 'PROD' ? '' : '<div class="card"><h3>Input saya hari ini</h3><div class="sum"><div><span>Transaksi</span><b>' + my.length + '</b></div><div><span>' + (b === 'SORT' ? 'Hasil sortir' : 'Masuk') + '</span><b>' + fmt(b === 'SORT' ? my.filter(d => d.jenis === 'MASUK').reduce((a, d) => a + (+d.kg || 0), 0) : kin) + ' kg</b></div>' + (b !== 'SORT' ? '<div><span>Keluar</span><b>' + fmt(kout) + ' kg</b></div>' : '') + '</div></div>') + (b === 'PROD' ? vRecvSum() : '');
 }
 function vIn() {
-  return head('Terima Barang', 'Bahan masuk ke gudang PPIC') + '<div class="card">' + fld('Tanggal', inp('tgl', ' type="date"')) +
+  return head('Incoming', 'Bahan masuk ke gudang PPIC') + '<div class="card">' + fld('Tanggal', inp('tgl', ' type="date"')) +
     fld('Dari (supplier / PT / customer tolling)', sel('pih', [...mitraOf(['Supplier']).map(n => [n, n + ' · Supplier']), ...mitraOf(['PT']).map(n => [n, n + ' · PT lain']), ...mitraOf(['Customer']).map(n => [n, n + ' · Tolling'])])) +
     fld('No. Surat Jalan', inp('sj')) + fld('Keterangan', inp('ket', ' placeholder="opsional"')) + '</div><div class="card">' + itemList({lbl:'Bahan yang diterima', unit:'bahan'}) + '</div><div class="card">' + fotoBox() + '</div>' + footBtn('Simpan Penerimaan', 'savein');
 }
