@@ -2123,68 +2123,70 @@ function itemPanel(kind) {
   const cat = P ? '' : ST.cat;
   const R0 = list.filter(x => !cat || x[1] === cat).map(([n, j]) => { const st = locs.map(l => invOf(n, l)); return {n, j, st, tot:st.reduce((a, s) => a + s.kg, 0), tp:st.reduce((a, s) => a + s.pcs, 0), tr:locs.reduce((a, l) => a + transit(n, l), 0), m:metaOf(n)}; });
   const tot = R0.reduce((a, x) => a + Math.max(0, x.tot), 0), minus = R0.filter(x => x.st.some(s => s.kg < 0)).length;
-  // material per kategori sortir (meta.induk): dikelompokkan di bawah induknya, induk menampilkan total
-  const R = [], kids = {}; R0.forEach(x => { if (x.m.induk) (kids[x.m.induk] = kids[x.m.induk] || []).push(x); });
-  const grp = (ind, own) => { const K = kids[ind] || [], all = (own ? [own] : []).concat(K); return {n:ind, j:(own || K[0]).j, grp:K.length, st:locs.map((l, i) => ({kg:all.reduce((a, x) => a + x.st[i].kg, 0), pcs:all.reduce((a, x) => a + x.st[i].pcs, 0), tracked:all.some(x => x.st[i].tracked)})),
-    tot:all.reduce((a, x) => a + x.tot, 0), tp:all.reduce((a, x) => a + x.tp, 0), tr:all.reduce((a, x) => a + x.tr, 0), m:own ? own.m : {}, own, virt:!own}; };
-  const done = {};
-  R0.forEach(x => { if (x.m.induk && R0.some(y => y.n === x.m.induk)) return;
-    if (x.m.induk) { if (done[x.m.induk]) return; done[x.m.induk] = 1; R.push(grp(x.m.induk, null)); kids[x.m.induk].forEach(c => R.push({...c, kid:1})); return; }
-    if (kids[x.n]) { R.push(grp(x.n, x)); R.push({...x, kid:1, ownRow:1}); kids[x.n].forEach(c => R.push({...c, kid:1})); } else R.push(x); });
+  const first = {}; R0.forEach((x, i) => { const k = itNama(x.n); if (!(k in first)) first[k] = i; });
+  const R = R0.slice().sort((a, b) => first[itNama(a.n)] - first[itNama(b.n)] || itKat(a.n).localeCompare(itKat(b.n)));   // nama sama berdampingan
   return '<div class="hero"><h2>' + (P ? 'Produk' : 'Material') + '</h2><p>' + (P ? 'Barang jadi (ingot). Stok ada di Produksi (hasil lot yang belum diserahkan) dan Finish Good.' : 'Bahan baku & bahan tambahan. Stok ada di PPIC (gudang bahan) dan Produksi (sudah dikirim ke area produksi).') + '</p></div>' +
     '<div class="sum">' + [['Jumlah ' + (P ? 'produk' : 'material'), R.length], ['Total stok', fmt(tot) + ' kg'], ['Stok minus', minus]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
     '<div class="card"><div class="itbar"><input id="itq" placeholder="Cari nama atau kode…" autocomplete="off">' +
       (P ? '' : '<select id="itc"><option value="">Semua jenis</option>' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (cat === c ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>') +
       '<button class="s" data-a="itcsv" data-v="' + kind + '">Unduh Excel</button>' + (canItem() ? '<button class="p" data-a="itnew" data-v="' + kind + '" style="width:auto">+ Tambah ' + (P ? 'Produk' : 'Material') + '</button>' : '') + '</div>' +
-    '<div class="tw"><table class="items"><thead><tr><th>No</th><th>' + (P ? 'Produk' : 'Material') + '</th><th>Jenis</th>' + locs.map(l => '<th class="n">Stok ' + LOCS[l] + '</th>').join('') + '<th class="n">Total</th><th class="n">Dalam kiriman</th><th>Status</th><th></th></tr></thead><tbody>' +
-      (R.map((x, i) => '<tr data-s="' + esc((x.n + ' ' + (x.m.k || '') + ' ' + (x.m.induk || '')).toLowerCase()) + '"' + (x.grp ? ' style="background:var(--soft,#f1f5f9)"' : '') + '><td>' + (i + 1) + '</td><td' + (x.kid ? ' style="padding-left:34px"' : '') + '>' + (x.kid ? '<span class="mut">↳ </span>' : '') + '<b>' + esc(x.n) + '</b>' +
-          (x.grp ? ' <span class="badge" style="background:#0f766e">' + x.grp + ' kategori · total</span>' : '') + '<br><small class="mut">' + esc(x.grp ? 'Total semua kategori' : x.ownRow ? 'Tanpa kategori' + (x.m.k ? ' · ' + x.m.k : '') : x.kid ? 'Kategori ' + (x.m.kat || '-') + (x.m.k ? ' · ' + x.m.k : '') : x.virt ? 'Gabungan semua kategori' : ([x.m.k, x.m.kat ? 'Kategori ' + x.m.kat : ''].filter(Boolean).join(' · ') || '—')) + '</small></td><td>' + esc(x.j) + '</td>' +
-        x.st.map((s, i) => '<td class="n">' + (s.tracked ? (x.grp ? '<b>' + colorKg(s.kg) + '</b>' : '<button class="lnk" data-a="invgo" data-v="' + esc(x.n) + '" data-k="' + locs[i] + '">' + colorKg(s.kg) + '</button>') + (P && s.pcs ? '<br><small class="mut">' + fmt(s.pcs) + ' pcs</small>' : '') : '<span class="mut">—</span>') + '</td>').join('') +
+    '<div class="tw"><table class="items"><thead><tr><th>No</th><th>' + (P ? 'Produk' : 'Material') + '</th>' + (P ? '' : '<th>Kategori</th><th>Jenis</th>') + locs.map(l => '<th class="n">Stok ' + LOCS[l] + '</th>').join('') + '<th class="n">Total</th><th class="n">Dalam kiriman</th><th>Status</th><th></th></tr></thead><tbody>' +
+      (R.map((x, i) => '<tr data-s="' + esc((itNama(x.n) + ' ' + itKat(x.n) + ' ' + (x.m.k || '')).toLowerCase()) + '"><td>' + (i + 1) + '</td><td><b>' + esc(itNama(x.n)) + '</b>' + (x.m.k ? '<br><small class="mut">' + esc(x.m.k) + '</small>' : '') + '</td>' +
+        (P ? '' : '<td>' + esc(itKat(x.n)) + '</td><td>' + esc(x.j) + '</td>') +
+        x.st.map((s, i) => '<td class="n">' + (s.tracked ? '<button class="lnk" data-a="invgo" data-v="' + esc(x.n) + '" data-k="' + locs[i] + '">' + colorKg(s.kg) + '</button>' + (P && s.pcs ? '<br><small class="mut">' + fmt(s.pcs) + ' pcs</small>' : '') : '<span class="mut">—</span>') + '</td>').join('') +
         '<td class="n"><b>' + fmt(x.tot) + '</b>' + (P && x.tp ? '<br><small class="mut">' + fmt(x.tp) + ' pcs</small>' : '') + '</td><td class="n">' + (x.tr ? fmt(x.tr) : '') + '</td><td><span class="badge" style="background:' + (x.m.off ? '#94a3b8' : '#15803d') + '">' + (x.m.off ? 'Nonaktif' : 'Aktif') + '</span></td>' +
-        '<td>' + (canItem() && !x.grp ? '<button class="s" data-a="itedit" data-v="' + esc(x.n) + '" data-k="' + kind + '">Ubah</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="10" class="mut">Belum ada data.</td></tr>') +
-    '</tbody></table></div><p class="mut">Klik angka stok untuk membuka kartu stok di divisi itu. Material dengan beberapa kategori sortir (mis. VELG A, VELG B) punya stok sendiri-sendiri dan dijumlahkan di baris induknya. Item nonaktif tidak muncul di tablet & form, tapi riwayatnya tetap ada.</p></div>';
+        '<td>' + (canItem() ? '<button class="s" data-a="itedit" data-v="' + esc(x.n) + '" data-k="' + kind + '">Ubah</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="10" class="mut">Belum ada data.</td></tr>') +
+    '</tbody></table></div><p class="mut">Klik angka stok untuk membuka kartu stok di divisi itu. Nama sama dengan kategori berbeda (mis. VELG kategori A dan B) punya stok sendiri-sendiri. Item nonaktif tidak muncul di tablet & form, tapi riwayatnya tetap ada.</p></div>';
 }
 const hasHistory = n => stoks.some(d => stDr(d).bahan === n) || rows.some(r => isN(r) && (r.alloy === n || [...(r.mat || []), ...(r.add || [])].some(e => e && e[0] === n)));
+const itNama = n => metaOf(n).induk || n;            // nama yang tampil (tanpa kategori)
+const itKat = n => metaOf(n).kat || '';               // kategori sortir
 function itemModal(kind, name) {
   const P = kind === 'produk', m = name ? metaOf(name) : {}, lock = name && hasHistory(name);
   const jenis = name ? (cfg.tambah.includes(name) ? 'Bahan tambahan' : 'Bahan baku') : 'Bahan baku';
-  const o = document.createElement('div'); o.className = 'ov';
-  o.innerHTML = '<div class="modal" style="max-width:460px"><h3>' + (name ? 'Ubah ' : 'Tambah ') + (P ? 'produk' : 'material') + '</h3>' +
-    '<label>Nama</label><input id="it-n" value="' + esc(name || '') + '"' + (lock ? ' disabled' : '') + ' style="text-transform:uppercase">' + (lock ? '<p class="mut" style="margin:4px 0 0">Nama tidak bisa diubah karena sudah punya riwayat transaksi.</p>' : '') +
-    '<label>Kode (opsional)</label><input id="it-k" value="' + esc(m.k || '') + '" placeholder="mis. ' + (P ? 'FG-ADC12' : 'RM-CHIP-01') + '">' +
-    (P ? '<label>Customer (untuk laporan management)</label><select id="it-cust"><option value="">— otomatis dari PO —</option>' + (cfg.mitra || []).filter(x => ['Customer','PT'].includes(x.jenis)).map(x => '<option' + (x.nama === m.cust ? ' selected' : '') + '>' + esc(x.nama) + '</option>').join('') + '<option' + (m.cust === 'PRODUKSI' ? ' selected' : '') + '>PRODUKSI</option></select>'
-       : (m.induk ? '<p class="mut" style="margin:6px 0 0">Bagian dari <b>' + esc(m.induk) + '</b> (stok per kategori).</p>' : '') + '<div class="two" style="margin-top:0"><div><label>Kategori sortir</label><input id="it-kat" value="' + esc(m.kat || '') + '" placeholder="mis. A / Low Zinc"></div><div><label>Asal material</label><select id="it-asal">' + ['', 'Import', 'Lokal'].map(x => '<option value="' + x + '"' + ((m.asal || '') === x ? ' selected' : '') + '>' + (x || '—') + '</option>').join('') + '</select></div></div>' +
-         '<label>Lokasi penyimpanan</label><input id="it-lok" value="' + esc(m.lok || '') + '"><label>Keterangan</label><input id="it-ket" value="' + esc(m.ket || '') + '" placeholder="mis. Supply RGV">') +
-    (P || name ? '' : '<label class="row" style="gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="it-sp" style="width:auto"> Stok terpisah per kategori sortir</label><p class="mut" style="margin:2px 0 0">Mis. VELG kategori A → disimpan sebagai <b>VELG A</b>, stoknya sendiri, dijumlahkan di bawah VELG.</p>') +
-    (P ? '' : '<label>Jenis</label><select id="it-j">' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (c === jenis ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>') +
+  const o = document.createElement('div'), dis = lock ? ' disabled' : ''; o.className = 'ov';
+  o.innerHTML = '<div class="modal" style="max-width:440px"><h3>' + (name ? 'Ubah ' : 'Tambah ') + (P ? 'produk' : 'material') + '</h3>' +
+    '<label>Nama ' + (P ? 'produk' : 'material') + '</label><input id="it-n" value="' + esc(name ? itNama(name) : '') + '"' + dis + ' style="text-transform:uppercase" placeholder="mis. ' + (P ? 'ADC12' : 'VELG') + '">' +
+    (P ? '' : '<label>Kategori</label><input id="it-kat" value="' + esc(m.kat || '') + '"' + dis + ' placeholder="boleh kosong · mis. Low Zinc">' +
+      '<label>Jenis</label><select id="it-j">' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (c === jenis ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>') +
     '<label>Status</label><select id="it-s"><option value="1"' + (m.off ? '' : ' selected') + '>Aktif</option><option value="0"' + (m.off ? ' selected' : '') + '>Nonaktif</option></select>' +
+    (lock ? '<p class="mut" style="margin:8px 0 0">Nama' + (P ? '' : ' dan kategori') + ' tidak bisa diubah karena sudah punya transaksi.</p>' : '') +
+    '<details style="margin-top:12px"><summary class="mut" style="cursor:pointer">Lainnya (opsional)</summary>' +
+      '<label>Kode</label><input id="it-k" value="' + esc(m.k || '') + '">' +
+      (P ? '<label>Customer (laporan management)</label><select id="it-cust"><option value="">— otomatis dari PO —</option>' + (cfg.mitra || []).filter(x => ['Customer','PT'].includes(x.jenis)).map(x => '<option' + (x.nama === m.cust ? ' selected' : '') + '>' + esc(x.nama) + '</option>').join('') + '<option' + (m.cust === 'PRODUKSI' ? ' selected' : '') + '>PRODUKSI</option></select>'
+         : '<label>Asal material</label><select id="it-asal">' + ['', 'Import', 'Lokal'].map(x => '<option value="' + x + '"' + ((m.asal || '') === x ? ' selected' : '') + '>' + (x || '—') + '</option>').join('') + '</select>' +
+           '<label>Lokasi penyimpanan</label><input id="it-lok" value="' + esc(m.lok || '') + '"><label>Keterangan</label><input id="it-ket" value="' + esc(m.ket || '') + '">') +
+    '</details>' +
     '<div class="row" style="gap:8px;margin-top:16px;justify-content:space-between">' + (name && !lock ? '<button class="s d" data-m="del" type="button">Hapus</button>' : '<span></span>') + '<div class="row" style="gap:8px"><button class="s" data-m="no" type="button">Batal</button><button class="p" data-m="ok" type="button" style="width:auto">Simpan</button></div></div></div>';
   document.body.appendChild(o);
   o.addEventListener('click', async e => {
     const b = e.target.closest('[data-m]'); if (!b && e.target !== o) return;
     const k = b ? b.dataset.m : 'no'; if (k === 'no') return o.remove();
     const lists = ['alloy','material','tambah'], c = {...cfg}; lists.forEach(l => c[l] = [...cfg[l]]); const meta = {...(cfg.itemMeta || {})};
-    if (k === 'del') { if (!confirm('Hapus ' + name + '?')) return; lists.forEach(l => c[l] = c[l].filter(x => x !== name)); delete meta[name]; cfg = {...c, itemMeta:meta}; o.remove(); return saveCfg(name + ' dihapus.'); }
-    let n = (name && lock) ? name : o.querySelector('#it-n').value.trim().toUpperCase().replace(/\s+/g, ' ');
-    if (!n) return alert('Isi nama.');
-    const all = [...cfg.alloy, ...cfg.material, ...cfg.tambah], katV = ((o.querySelector('#it-kat') || {}).value || '').trim().toUpperCase().replace(/\s+/g, ' ');
-    let induk = name ? (m.induk || '') : '';
-    if (!P && !name && katV && (o.querySelector('#it-sp').checked || all.includes(n))) {          // stok terpisah per kategori sortir
-      const base = n; n = base + ' ' + katV;
+    const lbl = x => itNama(x) + (itKat(x) ? ' (' + itKat(x) + ')' : '');
+    if (k === 'del') { if (!confirm('Hapus ' + lbl(name) + '?')) return; lists.forEach(l => c[l] = c[l].filter(x => x !== name)); delete meta[name]; cfg = {...c, itemMeta:meta}; o.remove(); return saveCfg(lbl(name) + ' dihapus.'); }
+    const nm = o.querySelector('#it-n').value.trim().toUpperCase().replace(/\s+/g, ' ');
+    const kt = ((o.querySelector('#it-kat') || {}).value || '').trim().replace(/\s+/g, ' ');
+    if (!nm) return alert('Isi nama.');
+    const all = [...cfg.alloy, ...cfg.material, ...cfg.tambah].filter(x => x !== name);
+    let n = name, induk = name ? (m.induk || '') : '';
+    if (!lock) {
+      const same = all.filter(x => itNama(x) === nm);
+      if (same.some(x => itKat(x).toUpperCase() === kt.toUpperCase())) return alert(nm + (kt ? ' kategori ' + kt : '') + ' sudah ada.' + (!P && !kt ? '\nKalau kategorinya beda, isi Kategori.' : ''));
+      if (!same.length) { n = nm; induk = ''; }                                   // nama baru: disimpan apa adanya
+      else { n = kt ? nm + ' ' + kt.toUpperCase() : nm; induk = kt ? nm : ''; }   // nama sama, kategori beda: stok terpisah
       if (all.includes(n)) return alert(n + ' sudah ada.');
-      if (!o.querySelector('#it-sp').checked && !confirm(base + ' sudah ada.\n\nSimpan sebagai "' + n + '" (' + base + ' kategori ' + katV + ') dengan stok terpisah?\nStoknya dijumlahkan di baris ' + base + '.')) return;
-      induk = base;
-    } else if (!P && name && m.induk && !lock && katV) n = m.induk + ' ' + katV;                      // ganti kategori (belum ada riwayat) → nama ikut
-    if (n !== name && all.includes(n)) return alert(n + ' sudah ada.' + (!P && !katV ? '\nKalau kategorinya beda, isi Kategori sortir supaya disimpan terpisah (mis. ' + n + ' A).' : ''));
+    }
     const tgt = P ? 'alloy' : (o.querySelector('#it-j').value === 'Bahan tambahan' ? 'tambah' : 'material');
     if (name && n !== name) delete meta[name];
     if (name && cfg[tgt].includes(name)) c[tgt] = cfg[tgt].map(x => x === name ? n : x);          // tetap di urutan yang sama
     else { if (name) lists.forEach(l => c[l] = c[l].filter(x => x !== name)); if (!c[tgt].includes(n)) c[tgt].push(n); }
     const kd = o.querySelector('#it-k').value.trim(), off = o.querySelector('#it-s').value === '0';
-    const ex = {}; ['cust','kat','asal','lok','ket'].forEach(f => { const el = o.querySelector('#it-' + f); if (el && el.value.trim()) ex[f] = el.value.trim(); }); if (induk) ex.induk = induk;
+    const ex = {}; ['cust','asal','lok','ket'].forEach(f => { const el = o.querySelector('#it-' + f); if (el && el.value.trim()) ex[f] = el.value.trim(); });
+    if (!P && (lock ? m.kat : kt)) ex.kat = lock ? m.kat : kt; if (induk) ex.induk = induk;
     if (kd || off || Object.keys(ex).length) meta[n] = {...(kd ? {k:kd} : {}), ...(off ? {off:1} : {}), ...ex}; else delete meta[n];
     cfg = {...c, itemMeta:meta}; o.remove();
-    return saveCfg((name ? n + ' diperbarui.' : n + ' ditambahkan.'));
+    return saveCfg(nm + (kt ? ' (' + kt + ')' : '') + (name ? ' diperbarui.' : ' ditambahkan.'));
   });
 }
 
@@ -3078,8 +3080,8 @@ async function act(a, v, k) {
     case 'itedit': return itemModal(k, v);
     case 'itcsv': {
       const P = v === 'produk', list = P ? cfg.alloy.map(n => [n, 'Produk']) : cfg.material.map(n => [n, 'Bahan baku']).concat(cfg.tambah.map(n => [n, 'Bahan tambahan'])), locs = P ? ['PROD','FG'] : ['PPIC','PROD'];
-      return downloadCsv((P ? 'produk' : 'material') + '-' + wibDate() + '.csv', [['Nama','Induk','Kategori sortir','Kode','Jenis', ...locs.map(l => 'Stok ' + LOCS[l] + ' (kg)'), ...(P ? locs.map(l => 'Stok ' + LOCS[l] + ' (pcs)') : []), 'Total (kg)','Status'],
-        ...list.map(([n, j]) => { const st = locs.map(l => invOf(n, l)); return [n, metaOf(n).induk || '', metaOf(n).kat || '', metaOf(n).k || '', j, ...st.map(s => s.kg), ...(P ? st.map(s => s.pcs) : []), st.reduce((a, s) => a + s.kg, 0), isActive(n) ? 'Aktif' : 'Nonaktif']; })], {total:true});
+      return downloadCsv((P ? 'produk' : 'material') + '-' + wibDate() + '.csv', [['Nama','Kategori','Kode','Jenis', ...locs.map(l => 'Stok ' + LOCS[l] + ' (kg)'), ...(P ? locs.map(l => 'Stok ' + LOCS[l] + ' (pcs)') : []), 'Total (kg)','Status'],
+        ...list.map(([n, j]) => { const st = locs.map(l => invOf(n, l)); return [itNama(n), itKat(n), metaOf(n).k || '', j, ...st.map(s => s.kg), ...(P ? st.map(s => s.pcs) : []), st.reduce((a, s) => a + s.kg, 0), isActive(n) ? 'Aktif' : 'Nonaktif']; })], {total:true});
     }
     case 'initcfg': return saveCfg('Data Master tersimpan ke server.');
     case 'qctoggle': { cfg = {...cfg, qcForm:!cfg.qcForm}; return saveCfg('Form QC ' + (cfg.qcForm ? 'diaktifkan.' : 'dinonaktifkan.')); }
