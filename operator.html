@@ -537,6 +537,12 @@ function prevSisa(t) {
 }
 const planOf = (tgl, sh, t) => plans.filter(p => p.tgl === tgl && String(p.shift) === String(sh) && p.tungku === t).sort((a, b) => b.ts - a.ts)[0];
 const planDr = p => { try { return typeof p.dr === 'string' ? JSON.parse(p.dr) : (p.dr || {}); } catch (e) { return {}; } };
+/* Rencana per tungku per shift: sampai 4 baris (dr.L). Baris berikutnya = yang output-nya belum tercapai (lot selesai, produk & jenis sama). */
+const planLines = p => { if (!p) return []; const d = planDr(p); return (Array.isArray(d.L) && d.L.length ? d.L : [{alloy:p.alloy, kat:d.kat, ip:d.ip, op:d.op, rt:d.rt}]).filter(x => x && (x.alloy || +x.ip || +x.op)).map(x => ({alloy:x.alloy || '', kat:x.kat === 'TOLLING' ? 'TOLLING' : '', ip:+x.ip || 0, op:+x.op || 0, rt:+x.rt || 0})); };
+const planDone = (pl, x) => rows.filter(r => isN(r) && r.js && r.tungku === pl.tungku && r.tgl === pl.tgl && String(r.shift) === String(pl.shift) && r.alloy === x.alloy && ((r.dr || {}).kat === 'TOLLING' ? 'TOLLING' : '') === x.kat).reduce((a, r) => a + (+r.out || 0), 0);
+const planNext = pl => { const L = planLines(pl); return L.find(x => x.op && planDone(pl, x) < x.op) || L[0] || null; };
+const planTxt = pl => planLines(pl).map(x => { const dn = planDone(pl, x), ok = x.op && dn >= x.op;
+  return '<div style="margin-top:4px">' + (ok ? '✅' : '▫️') + ' <b>' + esc(x.alloy || '-') + '</b>' + (x.kat ? ' · <b style="color:#7c3aed">TOLLING</b>' : '') + ' · out <b style="color:' + (!x.op ? 'inherit' : ok ? '#15803d' : '#dc2626') + '">' + fmt(dn) + '</b> / ' + fmt(x.op) + ' kg' + (x.rt ? ' · target rec ' + x.rt + '%' : '') + '</div>'; }).join('');
 
 /* ---------- WhatsApp: pesan disiapkan, pengguna yang menekan kirim ---------- */
 function waOpen(text) {
@@ -775,10 +781,11 @@ function render() {
   if (!act) {
     /* --- Charging baru --- */
     const pl = planOf(sh.tgl, sh.shift, O.tungku), pd = pl ? planDr(pl) : null, sw0 = prevSisa(O.tungku);
-    if (pl && pl.alloy && !O.alloy && cfg.alloy.includes(pl.alloy)) O.alloy = pl.alloy;
-    if (!O.katSet) O.kat = pd && pd.kat === 'TOLLING' ? 'TOLLING' : '';   // jenis ikut Rencana Produksi, kecuali sudah dipilih operator
+    const nx = planNext(pl);
+    if (nx && nx.alloy && !O.alloy && cfg.alloy.includes(nx.alloy)) O.alloy = nx.alloy;
+    if (!O.katSet) O.kat = nx && nx.kat === 'TOLLING' ? 'TOLLING' : '';   // produk & jenis ikut baris rencana yang belum tercapai, kecuali dipilih operator
     main += '<div class="card o2">' + cardHead('play', 'Charging baru', 'Pilih produk, lalu masukkan bahan pertama') + '<div class="cb">' +
-      (pl ? '<div class="calc" style="margin:0 0 12px">📋 <b>Rencana shift ini:</b> ' + esc(pl.alloy || '-') + (pd.kat === 'TOLLING' ? ' · <b style="color:#7c3aed">TOLLING</b>' : '') + ' · input ' + fmt(pd.ip) + ' kg · output ' + fmt(pd.op) + ' kg' + (pd.rt ? ' · target rec ' + pd.rt + '%' : '') + '</div>' : '') +
+      (pl ? '<div class="calc" style="margin:0 0 12px">📋 <b>Rencana shift ini:</b>' + planTxt(pl) + '</div>' : '') +
       (sw0 ? '<div class="calc" style="margin:0 0 12px">💧 Sisa cairan dari lot sebelumnya: <b>' + fmt(sw0) + ' kg</b> (otomatis jadi sisa awal lot baru)</div>' : '') +
       '<button class="field" data-a="alloy"><span>Alloy / produk</span><b class="' + (O.alloy ? '' : 'ph') + '">' + (O.alloy ? esc(O.alloy) : 'Pilih ›') + '</b></button><div class="gap"></div>' +
       '<button class="field" data-a="katnew"><span>Jenis</span><b style="color:' + (O.kat ? '#7c3aed' : 'inherit') + '">' + (O.kat ? 'TOLLING' : 'NON TOLLING') + ' ›</b></button><div class="gap"></div>' +
@@ -791,8 +798,8 @@ function render() {
     const since = st !== 'CHARGING' && last ? +last[1] : (act.ts || 0), idx = STEPS.indexOf(st);
     const nx = NEXT[st] || [];
     main += '<div class="card o2">' + cardHead('flame', 'Proses aktif', (act.lot ? 'Lot ' + esc(act.lot) : 'Lot menunggu QC') + ' · ' + esc(act.alloy), '<button class="btn ghost" data-a="walot" data-v="' + esc(act.id) + '">WA</button>') + '<div class="cb">' +
-      ((pl => { if (!pl) return ''; const pd = planDr(pl), beda = pl.alloy && act.alloy && pl.alloy !== act.alloy;
-        return '<div class="calc" style="margin:0 0 12px' + (beda ? ';border-color:#f59e0b;background:#fffbeb' : '') + '">📋 <b>Rencana shift ini:</b> ' + esc(pl.alloy || '-') + (pd.kat === 'TOLLING' ? ' · <b style="color:#7c3aed">TOLLING</b>' : '') + ' · input ' + fmt(pd.ip) + ' kg · output ' + fmt(pd.op) + ' kg' + (pd.rt ? ' · target rec ' + pd.rt + '%' : '') + (beda ? '<br><b style="color:#b45309">⚠ Produk yang dibuat berbeda dari rencana</b>' : '') + '</div>'; })(planOf(sh.tgl, sh.shift, O.tungku))) +
+      ((pl => { if (!pl) return ''; const L = planLines(pl), beda = L.length && act.alloy && !L.some(x => x.alloy === act.alloy);
+        return '<div class="calc" style="margin:0 0 12px' + (beda ? ';border-color:#f59e0b;background:#fffbeb' : '') + '">📋 <b>Rencana shift ini:</b>' + planTxt(pl) + (beda ? '<br><b style="color:#b45309">⚠ Produk yang dibuat tidak ada di rencana</b>' : '') + '</div>'; })(planOf(sh.tgl, sh.shift, O.tungku))) +
       '<div class="proc-top"><span class="pill" style="background:' + col + '">' + esc(st) + '</span><span class="mut">Durasi tahap ini</span></div>' +
       '<div class="timer" data-since="' + since + '">' + (since ? hms(Date.now() - since) : '--:--:--') + '</div>' +
       '<div class="steps">' + STEPS.map((s, i) => '<div class="' + (i < idx ? 'done' : i === idx ? 'cur' : '') + '" style="--c:' + (STAGE_COLOR[s] || '#2563eb') + '"><i></i>' + s + '</div>').join('') + '</div>' +
@@ -877,7 +884,7 @@ function renderGrid() {
       (r ? '<span class="tst"><span class="pill sm" style="background:' + (STAGE_COLOR[st] || '#475569') + '">' + esc(st) + '</span> <b data-since="' + since + '">' + (since ? hms(Date.now() - since) : '') + '</b></span>' +
            '<span class="tmeta">' + (r.lot ? 'Lot ' + esc(r.lot) : 'Lot menunggu QC') + ' · ' + esc(r.alloy) + '<br>Input <b>' + fmt(inputOf(r)) + ' kg</b>' + ((r.crew || []).length ? ' · ' + esc(r.crew.join(', ')) : '') + '</span>'
          : '<span class="tmeta">Tidak ada charging<br><b>Ketuk untuk mulai</b></span>') +
-      (pl ? '<span class="tplan">📋 Rencana: ' + esc(pl.alloy || '-') + (pd.kat === 'TOLLING' ? ' · TOLLING' : '') + (+pd.op ? ' · ' + fmt(pd.op) + ' kg' : '') + '</span>' : '') +
+      (pl ? '<span class="tplan">📋 Rencana: ' + planLines(pl).map(x => esc(x.alloy || '-') + (x.kat ? ' (T)' : '')).join(', ') + (+pd.op ? ' · ' + fmt(pd.op) + ' kg' : '') + '</span>' : '') +
       '</button>';
   }).join('') + '</div>';
   h += '<p class="mut" style="text-align:center;margin-top:16px">Tablet kembali ke layar ini & nama operator dilepas otomatis setelah ' + LOCK_MIN + ' menit tidak dipakai.</p>';
