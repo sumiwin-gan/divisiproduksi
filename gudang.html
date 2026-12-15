@@ -168,7 +168,8 @@ function ppicKatCard() {
 function lotsInFG() {
   const m = new Map();
   stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === 'FG' && stDr(d).st === 'TERIMA').forEach(d => { const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d))}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; m.set(k, o); });
-  stoks.filter(d => stDr(d).lot && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(stDr(d).lot); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
+  const lotOut = d => stDr(d).from === 'FG' && stDr(d).to === 'FG' ? stDr(d).lotA : stDr(d).lot;   // pecah lot: keluar dari lot sumber
+  stoks.filter(d => lotOut(d) && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(lotOut(d)); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
 }
 const isDeliv = d => d.jenis === 'KELUAR' && (locOf(d) === 'FG' || (locOf(d) === 'PPIC' && ['JUAL','PT'].includes(srcOf(d))));

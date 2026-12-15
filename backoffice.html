@@ -691,14 +691,15 @@ const procLog = r => Array.isArray(r.dr?.process) ? r.dr.process : [];
 const liveStage = r => r.js ? 'SELESAI' : (procLog(r).slice(-1)[0]?.[0] || 'CHARGING');
 const STAGE_COLOR = {CHARGING:'#475569', MELTING:'#2563eb', DROSSING:'#a16207', 'TEST SPEC':'#7c3aed', CASTING:'#0891b2', SELESAI:'#15803d'};
 const stageBadge = r => { const s = liveStage(r); return '<span class="badge" style="background:' + (STAGE_COLOR[s] || '#475569') + '">' + esc(s) + '</span>'; };
-const stageTimer = r => { const p = procLog(r).slice(-1)[0]; return !r.js && liveStage(r) !== 'CHARGING' && p && +p[1] > 0 ? '<span data-since="' + (+p[1]) + '">' + hms(Date.now() - p[1]) + '</span>' : '—'; };
+const stageTimer = r => { const p = procLog(r).slice(-1)[0]; return !r.js && (liveStage(r) !== 'CHARGING' || procLog(r).length > 1) && p && +p[1] > 0 ? '<span data-since="' + (+p[1]) + '">' + hms(Date.now() - p[1]) + '</span>' : '—'; };
 const activeOn = t => rows.filter(r => isN(r) && !r.js && r.tungku === t).sort((a, b) => b.ts - a.ts)[0];
 function procTable(r) {
   const p = procLog(r);
   if (!p.length) return '<p class="mut">Riwayat proses belum tercatat.</p>';
-  const cycle = p.filter(x => x[0] !== 'CHARGING').reduce((s, x) => s + Math.max(0, (x[2] || Date.now()) - x[1]), 0);
+  const out1 = (x, i) => i === 0 && x[0] === 'CHARGING';   // hanya CHARGING pertama di luar cycle; charging ulang setelah melting ikut dihitung
+  const cycle = p.filter((x, i) => !out1(x, i)).reduce((s, x) => s + Math.max(0, (x[2] || Date.now()) - x[1]), 0);
   return '<table><thead><tr><th>Proses</th><th>Mulai WIB</th><th>Selesai WIB</th><th>Durasi</th></tr></thead><tbody>' +
-    p.map(x => '<tr><td>' + esc(x[0]) + '</td><td>' + wib(x[1]) + '</td><td>' + wib(x[2]) + '</td><td>' + hms((x[2] || Date.now()) - x[1]) + (x[0] === 'CHARGING' ? ' (di luar cycle)' : '') + '</td></tr>').join('') +
+    p.map((x, i) => '<tr><td>' + esc(x[0]) + '</td><td>' + wib(x[1]) + '</td><td>' + wib(x[2]) + '</td><td>' + hms((x[2] || Date.now()) - x[1]) + (out1(x, i) ? ' (di luar cycle)' : x[0] === 'CHARGING' ? ' (charging ulang, masuk cycle)' : '') + '</td></tr>').join('') +
     '</tbody></table><p>Total cycle: ' + hms(cycle) + '</p>';
 }
 
@@ -1030,9 +1031,9 @@ function invEvents(item, loc) {
   stoks.forEach(d => {
     const x = stDr(d); if (x.bahan !== item) return;
     if (d.jenis === 'TRF') {
-      if (x.from === loc && x.st !== 'TOLAK' && x.st !== 'BATAL') ev.push({ts:+d.ts, tgl:d.tgl, j:'TRFOUT', lb:'Kirim ke ' + LOCS[x.to], q:-(+d.kg || 0), p:-(+d.pcs || 0),
+      if (x.from === loc && x.st !== 'TOLAK' && x.st !== 'BATAL') ev.push({ts:+d.ts, tgl:d.tgl, j:'TRFOUT', lb:x.from === x.to ? 'Pecah lot (keluar dari Lot ' + (x.lotA || '-') + ')' : 'Kirim ke ' + LOCS[x.to], q:-(+d.kg || 0), p:-(+d.pcs || 0),
         ket:[x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', x.st === 'KIRIM' ? 'belum diterima' : (+x.kgT !== +d.kg ? 'diterima ' + fmt(x.kgT) + ' kg' : ''), d.ket].filter(Boolean).join(' · '), by:who(d), id:d.id});
-      if (x.to === loc && x.st === 'TERIMA') ev.push({id2:d.id, ts:+x.tsT || +d.ts, tgl:x.tglT || d.tgl, j:'TRFIN', lb:'Terima dari ' + LOCS[x.from], q:+x.kgT || 0, p:+x.pcsT || 0,
+      if (x.to === loc && x.st === 'TERIMA') ev.push({id2:d.id, ts:+x.tsT || +d.ts, tgl:x.tglT || d.tgl, j:'TRFIN', lb:x.from === x.to ? 'Pecah lot (masuk ke Lot ' + (x.lot || '-') + ')' : 'Terima dari ' + LOCS[x.from], q:+x.kgT || 0, p:+x.pcsT || 0,
         ket:[x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', +x.kgT !== +d.kg ? 'dikirim ' + fmt(d.kg) + ' kg (selisih ' + fmt(x.kgT - d.kg) + ')' : ''].filter(Boolean).join(' · '), by:x.byT || ''});
       return;
     }
@@ -1097,7 +1098,8 @@ function lotsInFG(item) {
   const m = new Map();
   stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === 'FG' && stDr(d).st === 'TERIMA' && (!item || stDr(d).bahan === item)).forEach(d => {
     const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d))}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; m.set(k, o); });
-  stoks.filter(d => stDr(d).lot && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(stDr(d).lot); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
+  const lotOut = d => stDr(d).from === 'FG' && stDr(d).to === 'FG' ? stDr(d).lotA : stDr(d).lot;   // pecah lot: keluar dari lot sumber
+  stoks.filter(d => lotOut(d) && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(lotOut(d)); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
 }
 /* Stok FG per jenis: Tolling = sisa lot bertanda Tolling; Non Tolling = stok item − Tolling (termasuk stok umum tanpa lot / opname) */
@@ -1353,10 +1355,30 @@ function ppInPanel() {
 }
 /* ---------- Kirim FG ke PPIC / Produksi (menu sendiri): produk jadi dikirim ke gudang PPIC atau langsung ke Produksi untuk dilebur ulang.
    TRF from FG → to PPIC/PROD, per lot. Stok FG (dan lot) berkurang saat dikirim; tujuan bertambah setelah tujuan klik Terima. Nama produk tetap. */
+/* ---------- Pecah / Pindah Lot (FG, menu sendiri) ----------
+   Satu lot dari Produksi bisa dipecah jadi beberapa lot (mis. sebenarnya 2 kali melting), atau sebagian dipindah ke lot lain yang produknya sama.
+   Dicatat sebagai TRF from FG → to FG (dr.lotA = lot sumber, dr.lot = lot tujuan), langsung TERIMA: total stok FG tidak berubah, hanya pembagian per lot. */
+function lsPanel() {
+  const ok = canLoc('FG'), lots = lotsInFG(), F = B.ls = B.ls || {src:'', n:2}, src = lots.find(o => o.lot === F.src), lim = Date.now() - 30 * 864e5;
+  const R = stoks.filter(d => +d.ts > lim && d.jenis === 'TRF' && stDr(d).from === 'FG' && stDr(d).to === 'FG').sort((a, b) => b.ts - a.ts);
+  let h = '<div class="hero"><h2>Pecah / Pindah Lot</h2><p>Pecah satu lot jadi beberapa lot (mis. lot dari Produksi ternyata 2 kali melting), atau pindahkan sebagian isi ke lot lain dengan produk yang sama. Total stok Finish Good tidak berubah, hanya pembagian per lot.</p></div>';
+  if (ok) {
+    h += '<div class="card"><h2>1. Pilih lot sumber</h2><select id="ls-src" style="max-width:520px"><option value="">— pilih lot —</option>' + lots.filter(o => o.lot !== '-').map(o => '<option value="' + esc(o.lot) + '"' + (o.lot === F.src ? ' selected' : '') + '>Lot ' + esc(o.lot) + ' · ' + esc(o.item) + ' · ' + fmt(o.kg - o.out) + ' kg · ' + fmt(o.pcs - o.outp) + ' pcs' + (o.kat === KAT_T ? ' · TOLLING' : '') + '</option>').join('') + '</select></div>';
+    if (src) { const sk = src.kg - src.out, sp = src.pcs - src.outp, same = lots.filter(o => o.item === src.item && o.lot !== src.lot && o.lot !== '-');
+      h += '<div class="card"><h2>2. Bagi ke lot tujuan</h2><p class="mut" style="margin-top:0">Lot ' + esc(src.lot) + ' · ' + esc(src.item) + ' ' + katTag(src.kat) + ' · sisa <b>' + fmt(sk) + ' kg · ' + fmt(sp) + ' pcs</b>. Isi nomor lot baru, atau pilih lot yang sudah ada (produk sama). Sisa yang tidak dipindah tetap di Lot ' + esc(src.lot) + '.</p>' +
+        '<datalist id="ls-dl">' + same.map(o => '<option value="' + esc(o.lot) + '">').join('') + '</datalist><div class="tw"><table><thead><tr><th>No</th><th>Lot tujuan</th><th class="n">Kg</th><th class="n">Pcs</th></tr></thead><tbody>' +
+        Array.from({length:F.n}, (_, i) => '<tr><td>' + (i + 1) + '</td><td><input id="ls-lot' + i + '" list="ls-dl" value="' + esc(i < 26 ? src.lot + '-' + String.fromCharCode(65 + i) : '') + '" style="width:200px"></td><td class="n"><input id="ls-kg' + i + '" type="number" step="any" style="width:110px;text-align:right"></td><td class="n"><input id="ls-pcs' + i + '" type="number" step="1" style="width:90px;text-align:right"></td></tr>').join('') +
+        '</tbody></table></div><div class="row" style="gap:8px;margin-top:8px"><button class="s" data-a="lsadd" style="width:auto">+ Tambah baris</button></div>' + field('Keterangan', inp('ls-ket', '', 'mis. lot 01 ternyata 2 kali melting')) +
+        '<div style="margin-top:12px"><button class="p" data-a="lssave" style="width:auto">Simpan pecah lot</button></div>' + (packOf(src.lot) ? '<p class="mut">⚠ Lot ' + esc(src.lot) + ' sudah punya data packing; setelah dipecah, ulangi packing & label untuk lot-lot baru.</p>' : '') + '</div>'; }
+  } else h += '<div class="card"><p class="mut">' + roleName(role) + ' hanya bisa melihat. Pecah lot dicatat oleh Finish Good.</p></div>';
+  h += '<div class="card"><h2>Riwayat pecah / pindah lot (30 hari)</h2>' + recentTbl(R, [['Tanggal'], ['Produk'], ['Dari lot'], ['Ke lot'], ['Kg', 1], ['Pcs', 1], ['Keterangan'], ['Petugas']], d => { const x = stDr(d);
+    return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(itemLbl(x.bahan)) + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td><b>' + esc(x.lotA || '-') + '</b></td><td><b>' + esc(x.lot || '-') + '</b></td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + esc(d.ket || '') + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>'; }) + '</div>';
+  return h;
+}
 function fgTrfPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
   const ok = canLoc('FG'), lots = lotsInFG(), lim = Date.now() - 30 * 864e5;
-  const L = stoks.filter(d => +d.ts > lim && d.jenis === 'TRF' && stDr(d).from === 'FG').sort((a, b) => b.ts - a.ts);
+  const L = stoks.filter(d => +d.ts > lim && d.jenis === 'TRF' && stDr(d).from === 'FG' && stDr(d).to !== 'FG').sort((a, b) => b.ts - a.ts);
   const st = d => ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
   return '<div class="hero"><h2>Kirim FG ke PPIC / Produksi</h2><p>Kirim produk dari Finish Good ke gudang PPIC atau langsung ke Produksi (mis. untuk dilebur ulang). Stok FG berkurang saat dikirim; stok tujuan bertambah setelah tujuan klik Terima. Nama produk tetap dan bisa dipakai operator sebagai material.</p></div>' +
     (ok ? '<div class="card"><h2>Kirim</h2>' + field('Tanggal', dateInp('ft-tgl')) + field('Tujuan', '<select id="ft-to"><option value="PPIC">Gudang PPIC</option><option value="PROD">Langsung ke Produksi</option></select>') +
@@ -1819,7 +1841,7 @@ function rptProd(P, SH) {
 const AR = {ALL:'Semua arah', PP:'PPIC → Produksi', PF:'Produksi → Finish Good'};
 function rptSt(P) {
   const ar = (B.rd || {}).ar || 'ALL';
-  const L = stoks.filter(d => d.jenis === 'TRF' && inP(P, d.tgl) && (ar === 'ALL' || (ar === 'PP' ? stDr(d).from === 'PPIC' && stDr(d).to === 'PROD' : stDr(d).from === 'PROD' && stDr(d).to === 'FG'))).sort((a, b) => +a.ts - +b.ts);
+  const L = stoks.filter(d => d.jenis === 'TRF' && stDr(d).from !== stDr(d).to && inP(P, d.tgl) && (ar === 'ALL' || (ar === 'PP' ? stDr(d).from === 'PPIC' && stDr(d).to === 'PROD' : stDr(d).from === 'PROD' && stDr(d).to === 'FG'))).sort((a, b) => +a.ts - +b.ts);
   const T = L.filter(d => stDr(d).st === 'TERIMA'), sl = d => (+stDr(d).kgT || 0) - (+d.kg || 0);
   const tk = T.reduce((a, d) => a + (+d.kg || 0), 0), tt = T.reduce((a, d) => a + (+stDr(d).kgT || 0), 0), nS = T.filter(d => Math.abs(sl(d)) > 0.0001).length;
   const by = d => (d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, ''), byT = d => String(stDr(d).byT || '').replace(/^(Backoffice|Gudang) · /, '');
@@ -2575,6 +2597,7 @@ const NAV_IC = {
   mitra:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14c2.4.6 4 2.8 4 6"/>',
   ppIn:'<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
   stokIO:'<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  fgLs:'<path d="M6 4v6a4 4 0 0 0 4 4h0a4 4 0 0 1 4 4v2M18 4v6a4 4 0 0 1-4 4"/>',
   fgTrf:'<path d="M20 12H4M10 6l-6 6 6 6"/>',
   ppOut:'<path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 21h16"/>',
   itemP:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/>',
@@ -2599,7 +2622,7 @@ const PROD_ROLE = () => allDiv() || myDiv() === 'PROD' || myJab() === 'M';   // 
 function tabOk(t) {
   if (['itemP','itemM','mitra','hist','pin'].includes(t)) return true;
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
-  if (t === 'fgTrf') return seeLoc('FG');
+  if (t === 'fgTrf' || t === 'fgLs') return seeLoc('FG');
   if (t === 'stokIO') return can('opname') && sioLocs().length > 0;
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'rplan') return canLoc('FG') || canLoc('PPIC') || isMgr();
@@ -2630,7 +2653,7 @@ function navHtml() {
     return '<button data-a="sub" data-v="' + t + '" data-k="' + k + '"' + (on ? ' class="on"' : '') + '>' + navIc(t) + '<span>' + n + (it[2] ? ' <em class="cnt">' + it[2] + '</em>' : '') + '</span></button>'; };
   const G3 = [['PPIC', 'GUDANG PPIC', [sb('invPPIC', 'sum', 'Ringkasan & Terima'), b('ppIn', 'Incoming'), b('ppOut', 'Kirim Barang'), b('sortir', 'Hasil Sortir'), sb('invPPIC', 'item', 'Stok per Item'), sb('invPPIC', 'mut', 'Mutasi Stok'), sb('invPPIC', 'opn', 'Stok Opname')], ['invPPIC', 'ppIn', 'ppOut', 'sortir']],
     ['PROD', 'PRODUKSI', [sb('invPROD', 'sum', 'Ringkasan & Terima Bahan'), sb('invPROD', 'hand', 'Serah Terima ke FG'), sb('invPROD', 'item', 'Stok per Item'), sb('invPROD', 'mut', 'Mutasi Stok'), sb('invPROD', 'opn', 'Stok Opname')], ['invPROD']],
-    ['FG', 'FINISH GOOD', [sb('invFG', 'sum', 'Ringkasan & Terima Lot'), sb('invFG', 'kirim', 'Kirim ke Customer'), b('fgTrf', 'Kirim ke PPIC / Produksi'), sb('invFG', 'lot', 'Lot & Packing'), sb('invFG', 'item', 'Stok per Item'), sb('invFG', 'mut', 'Mutasi Stok'), sb('invFG', 'opn', 'Stok Opname')], ['invFG', 'fgTrf']]]
+    ['FG', 'FINISH GOOD', [sb('invFG', 'sum', 'Ringkasan & Terima Lot'), sb('invFG', 'kirim', 'Kirim ke Customer'), b('fgTrf', 'Kirim ke PPIC / Produksi'), sb('invFG', 'lot', 'Lot & Packing'), b('fgLs', 'Pecah / Pindah Lot'), sb('invFG', 'item', 'Stok per Item'), sb('invFG', 'mut', 'Mutasi Stok'), sb('invFG', 'opn', 'Stok Opname')], ['invFG', 'fgTrf', 'fgLs']]]
     .map(([k, n, L, tabs]) => ({k, n, h:L.join(''), cur:tabs.includes(B.tab)})).filter(g => g.h);
   B.navOpen = B.navOpen || {};
   window.__navNow = {};
@@ -2704,6 +2727,7 @@ function renderCore() {
     else if (B.tab === 'ppIn') h = ppInPanel();
     else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'fgTrf') h = fgTrfPanel();
+    else if (B.tab === 'fgLs') h = lsPanel();
     else if (B.tab === 'stokIO') h = sioPanel();
     else if (B.tab === 'sortir') h = sortirPanel();
     else if (B.tab === 'staff') h = staffPanel();
@@ -3321,6 +3345,27 @@ async function act(a, v, k) {
       } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
       return;
     }
+    case 'lsadd': B.ls.n = Math.min(10, (B.ls.n || 2) + 1); return render();
+    case 'lssave': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      if (!canLoc('FG')) return say('Hanya Finish Good yang bisa memecah lot.', 'er');
+      const lots = lotsInFG(), src = lots.find(o => o.lot === B.ls.src); if (!src) return say('Pilih lot sumber.', 'er');
+      const sk = src.kg - src.out, sp = src.pcs - src.outp, L = [];
+      for (let i = 0; i < B.ls.n; i++) { const lot = ($('ls-lot' + i).value || '').trim(), kg = +$('ls-kg' + i).value || 0, pcs = +$('ls-pcs' + i).value || 0; if (!kg && !pcs) continue;
+        if (!lot) return say('Baris ' + (i + 1) + ': isi nomor lot tujuan.', 'er'); if (lot === src.lot) return say('Baris ' + (i + 1) + ': lot tujuan tidak boleh sama dengan lot sumber.', 'er'); if (!(kg > 0)) return say('Baris ' + (i + 1) + ': isi kg lebih dari 0.', 'er');
+        const ex = lots.find(o => o.lot === lot); if (ex && ex.item !== src.item) return say('Lot ' + lot + ' berisi ' + ex.item + ', bukan ' + src.item + '.', 'er');
+        if (L.some(y => y.lot === lot)) return say('Lot tujuan ' + lot + ' ditulis dua kali.', 'er'); L.push({lot, kg, pcs, ex:!!ex}); }
+      if (!L.length) return say('Isi kg minimal satu lot tujuan.', 'er');
+      const tk = L.reduce((a, y) => a + y.kg, 0), tp = L.reduce((a, y) => a + y.pcs, 0);
+      if (tk > sk + 0.0001) return say('Total ' + fmt(tk) + ' kg melebihi sisa Lot ' + src.lot + ' (' + fmt(sk) + ' kg).', 'er');
+      if (tp > sp) return say('Total ' + fmt(tp) + ' pcs melebihi sisa Lot ' + src.lot + ' (' + fmt(sp) + ' pcs).', 'er');
+      if (!confirm('Pecah Lot ' + src.lot + ' (' + src.item + '):\n' + L.map(y => '→ Lot ' + y.lot + (y.ex ? ' (lot yang sudah ada)' : ' (lot baru)') + ': ' + fmt(y.kg) + ' kg / ' + fmt(y.pcs) + ' pcs').join('\n') + '\nSisa di Lot ' + src.lot + ': ' + fmt(sk - tk) + ' kg / ' + fmt(sp - tp) + ' pcs\n\nLanjut?')) return;
+      const ket = ($('ls-ket') ? $('ls-ket').value.trim() : '') || 'Pecah lot ' + src.lot, tgl = wibDate();
+      try { for (const y of L) await invSave('TRF', src.item, y.kg, ket, tgl, {from:'FG', to:'FG', st:'TERIMA', lotA:src.lot, lot:y.lot, kgT:y.kg, pcsT:y.pcs, tsT:Date.now(), tglT:tgl, byT:'Backoffice · ' + roleName(role), ...(src.kat === KAT_T ? {kat:KAT_T} : {})}, y.pcs);
+        say('Lot ' + src.lot + ' dipecah ke ' + L.map(y => y.lot).join(', ') + '.', 'ok'); B.ls = {src:'', n:2}; render(); }
+      catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
     case 'sioclr': B.sio.rows = null; B.sio.file = ''; return render();
     case 'sioexp': {
       const loc = B.sio.loc, L = itemsAt(loc).map(n => invOf(n, loc)).sort((a, b) => sioKat(a.item).localeCompare(sioKat(b.item)) || a.item.localeCompare(b.item));
@@ -3488,6 +3533,7 @@ let lastBtn = null;
 $('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName === 'A') e.preventDefault(); if (b) { lastBtn = b; act(b.dataset.a, b.dataset.v, b.dataset.k); } });
 $('app').addEventListener('change', e => {
   const d = e.target.dataset;
+  if (e.target.id === 'ls-src') { B.ls = {src:e.target.value, n:2}; return render(); }
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:''}; return render(); }
   if (e.target.id === 'sio-file' && e.target.files[0]) { const f = e.target.files[0]; say('Membaca ' + f.name + '…', 'ok');
     sioRead(f, B.sio.loc).then(R => { B.sio.rows = R; B.sio.file = f.name; say(R.filter(r => r.ok).length + ' baris siap disimpan. Periksa pratinjau lalu klik Simpan.', 'ok'); render(); }).catch(m => say(String(m.message || m), 'er')); return; }

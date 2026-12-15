@@ -795,7 +795,7 @@ function render() {
   } else {
     /* --- Proses aktif --- */
     const st = stageOf(act), last = procLog(act).slice(-1)[0], col = STAGE_COLOR[st] || '#475569';
-    const since = st !== 'CHARGING' && last ? +last[1] : (act.ts || 0), idx = STEPS.indexOf(st);
+    const since = (st !== 'CHARGING' || procLog(act).length > 1) && last ? +last[1] : (act.ts || 0), idx = STEPS.indexOf(st);
     const nx = NEXT[st] || [];
     main += '<div class="card o2">' + cardHead('flame', 'Proses aktif', (act.lot ? 'Lot ' + esc(act.lot) : 'Lot menunggu QC') + ' · ' + esc(act.alloy), '<button class="btn ghost" data-a="walot" data-v="' + esc(act.id) + '">WA</button>') + '<div class="cb">' +
       ((pl => { if (!pl) return ''; const L = planLines(pl), beda = L.length && act.alloy && !L.some(x => x.alloy === act.alloy);
@@ -875,7 +875,7 @@ function renderGrid() {
   if (dbOk === false) h += '<div class="msg er">' + ic('alert') + 'Database tidak tersambung. Cek koneksi internet.</div>';
   h += '<div class="tgrid">' + cfg.tungku.map(t => {
     const r = getAct(t), fs = furnaceState(t), sc = (STATUS.find(x => x[0] === fs.state) || [, '#64748b'])[1];
-    const st = r ? stageOf(r) : '', last = r ? procLog(r).slice(-1)[0] : null, since = r ? (st !== 'CHARGING' && last ? +last[1] : (r.ts || 0)) : 0;
+    const st = r ? stageOf(r) : '', last = r ? procLog(r).slice(-1)[0] : null, since = r ? ((st !== 'CHARGING' || procLog(r).length > 1) && last ? +last[1] : (r.ts || 0)) : 0;
     const pl = planOf(sh.tgl, sh.shift, t), pd = pl ? planDr(pl) : null;
     return '<button class="tile" data-a="open" data-v="' + esc(t) + '" style="--sc:' + sc + '">' +
       '<span class="tf" style="color:' + sc + '">' + furnaceSvg(t, fs.state, 78, st) + '</span>' +
