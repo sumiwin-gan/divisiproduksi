@@ -977,7 +977,8 @@ async function act(a, v) {
       if (!O.alloy) { say('Pilih alloy / produk dulu.', 'er'); return render(); }
     }
     const k = a === 'mat' ? 'mat' : 'add';
-    const list = (a === 'mat' ? [...cfg.material, ...(cfg.material.some(isLel) ? [] : [LEL_ITEM])] : cfg.tambah).filter(n => !((cfg.itemMeta || {})[n] || {}).off);
+    const fromFG = [...new Set(stoks.filter(d => d.jenis === 'TRF' && (d.dr || {}).to === 'PROD' && (d.dr || {}).from === 'FG' && (d.dr || {}).st === 'TERIMA').map(d => (d.dr || {}).bahan).filter(n => n && !cfg.material.includes(n)))];   // produk kiriman FG → dipakai lagi sebagai material
+    const list = (a === 'mat' ? [...cfg.material, ...(cfg.material.some(isLel) ? [] : [LEL_ITEM]), ...fromFG] : cfg.tambah).filter(n => !((cfg.itemMeta || {})[n] || {}).off);
     const name = await pickBox(a === 'mat' ? 'Pilih material' : 'Pilih tambahan', list, stokSub(list));
     if (name) {
       const sk = stokOf(name);
