@@ -2113,6 +2113,77 @@ function bundleOf(lot, kg) {
   const B2 = pdr(p).b || [], tot = B2.reduce((a, b) => a + (+b[0] || 0), 0); if (!B2.length || !tot) return '';
   return kg >= tot * 0.98 ? B2.length : Math.max(1, Math.round(kg / (tot / B2.length)));
 }
+/* ---------- Certificate of Analysis (COA) per Surat Jalan FG (menu sendiri) ----------
+   Baris = lot yang dikirim (No Melting = no lot, pcs & kg dari pengiriman), komposisi = hasil QC lot (dr.qc.el dari tablet operator).
+   Lot hasil pecah (Pecah / Pindah Lot) memakai QC lot asalnya. Al = balance (100 − elemen lain) bila tidak diisi QC.
+   Standar per produk & kode form disimpan di Data Master: cfg.coaStd = {_code, [produk]:{spec, el:{Si:'..'}}}. */
+const COAF = {m:'', q:''};
+const coaEls = () => { const L = (cfg.qcEl && cfg.qcEl.length ? cfg.qcEl : DEF.qcEl).filter(e => String(e).toUpperCase() !== 'AL'); return [...L, 'Al']; };
+const coaStd = () => cfg.coaStd || {};
+const f3 = v => v === '' || v == null || isNaN(+v) ? '—' : (+v).toLocaleString('id-ID', {minimumFractionDigits:3, maximumFractionDigits:3});
+const f1 = v => v === '' || v == null || isNaN(+v) ? '—' : (+v).toLocaleString('id-ID', {minimumFractionDigits:1, maximumFractionDigits:2});
+function rootLot(lot) { let l = lot, n = 0; while (n++ < 20) { const d = stoks.find(z => z.jenis === 'TRF' && stDr(z).from === 'FG' && stDr(z).to === 'FG' && stDr(z).lot === l); if (!d || !stDr(d).lotA) break; l = stDr(d).lotA; } return l; }
+function coaQc(lot, item) {
+  const root = rootLot(lot), L = rows.filter(r => isN(r) && String(r.lot) === String(root) && (!item || r.alloy === item)), r = L.find(x => x.dr && x.dr.qc) || L[0];
+  const q = r && r.dr && r.dr.qc, el = {}; if (q && q.el) Object.entries(q.el).forEach(([k, v]) => { if (v !== '' && v != null && !isNaN(+String(v).replace(',', '.'))) el[k] = +String(v).replace(',', '.'); });
+  if (q && el.Al == null && Object.keys(el).length) el.Al = 100 - Object.entries(el).filter(([k]) => k !== 'Al').reduce((a, [, v]) => a + v, 0);
+  return {root, r, q, el, has:!!(q && Object.keys(el).length)};
+}
+function coaData(o) {
+  const G = new Map(); o.docs.filter(d => locOf(d) === 'FG').forEach(d => { const x = stDr(d), k = (x.lot || '-') + '|' + x.bahan; const g = G.get(k) || {lot:x.lot || '', item:x.bahan, kg:0, pcs:0}; g.kg += +d.kg || 0; g.pcs += +d.pcs || 0; G.set(k, g); });
+  const L = [...G.values()].map(g => ({...g, ...coaQc(g.lot, g.item)})), E = coaEls(), tk = L.reduce((a, g) => a + g.kg, 0), tp = L.reduce((a, g) => a + g.pcs, 0);
+  const avg = {}; E.forEach(e => { const W = L.filter(g => g.el[e] != null), w = W.reduce((a, g) => a + g.kg, 0); avg[e] = w ? W.reduce((a, g) => a + g.el[e] * g.kg, 0) / w : null; });
+  const items = [...new Set(L.map(g => g.item))], po = o.po.map(poNo).join(', ');
+  return {L, E, tk, tp, avg, items, po, miss:L.filter(g => !g.has)};
+}
+function coaPanel() {
+  const all = sjList().filter(o => o.loc === 'FG'), m = COAF.m || wibDate().slice(0, 7), q = COAF.q.trim().toUpperCase();
+  const F = all.filter(o => o.tgl.slice(0, 7) === m && (!q || [o.sj, o.pihak, o.truk, ...o.po.map(poNo)].join(' ').toUpperCase().includes(q)));
+  const sel = B.coa ? all.find(o => o.key === B.coa.key) : null, canStd = isMgr() || allDiv() || PROD_ROLE() || canLoc('FG');
+  let h = '<div class="hero"><h2>Certificate of Analysis (COA)</h2><p>COA dibuat otomatis dari pengiriman Finish Good: lot yang dikirim, pcs & berat, dan hasil QC tiap lot dari tablet operator. Tidak perlu isi template manual.</p></div>';
+  if (sel) { const D = coaData(sel), C = B.coa, std = coaStd();
+    h += '<div class="card" style="border-left:4px solid #15803d"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">COA · ' + esc(sel.sj || 'tanpa nomor') + ' · ' + esc(sel.pihak) + '</h2><button class="s" data-a="coaclose" style="width:auto">← Kembali ke daftar</button></div>' +
+      (D.miss.length ? '<div class="msg er" style="margin-top:10px">' + D.miss.length + ' lot belum punya hasil QC: ' + esc(D.miss.map(g => g.lot || '(tanpa lot)').join(', ')) + '. Isi di tablet saat SPEC OK (form QC harus aktif di Data Master), atau lewat Edit lot.</div>' : '') +
+      '<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">' + field('Certificate No.', '<input id="coa-no" value="' + esc(C.no) + '">') + field('Our Sales Order No', '<input id="coa-so" value="' + esc(C.so) + '">') +
+      field('Specification', '<input id="coa-sp" value="' + esc(C.sp) + '">') + field('Purchase Order No', '<input id="coa-po" value="' + esc(C.po) + '">') + '</div>' +
+      '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="coaprint" style="width:auto">🖨 Cetak / Simpan PDF</button><button class="s" data-a="coaxl" style="width:auto;border-color:#15803d;color:#15803d">⬇ Excel</button></div></div>' +
+      '<div class="card"><h2>Pratinjau</h2><div class="tw">' + tb([['No Melting'], ['Produk'], ['No of PCs', 1], ...D.E.map(e => [e, 1]), ['Weight (kg)', 1]],
+        D.L.map(g => '<tr' + (g.has ? '' : ' style="background:#fef2f2"') + '><td><b>' + esc(g.lot || '—') + '</b>' + (g.root !== g.lot ? '<br><small class="mut">QC lot ' + esc(g.root) + '</small>' : '') + '</td><td>' + esc(g.item) + '</td><td class="n">' + fmt(g.pcs) + '</td>' + D.E.map(e => '<td class="n">' + (g.el[e] == null ? '—' : e === 'Al' ? f1(g.el[e]) : f3(g.el[e])) + '</td>').join('') + '<td class="n">' + fmt(g.kg) + '</td></tr>').join('') +
+        '<tr class="tot"><td colspan="2">TOTAL / act. average</td><td class="n">' + fmt(D.tp) + '</td>' + D.E.map(e => '<td class="n">' + (D.avg[e] == null ? '' : e === 'Al' ? f1(D.avg[e]) : f3(D.avg[e])) + '</td>').join('') + '<td class="n">' + fmt(D.tk) + '</td></tr>') + '</div></div>' +
+      '<div class="card"><h2>Standar komposisi produk</h2><p class="mut" style="margin-top:0">Diisi sekali per produk, tersimpan untuk COA berikutnya (baris "Standard" di COA). Boleh angka atau teks rentang, mis. 0,8–1,2.</p>' +
+        D.items.map(it => { const S2 = std[it] || {}, el = S2.el || {}; return '<div style="margin:10px 0"><b>' + esc(it) + '</b><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">' + field('Specification', '<input id="cs-sp-' + esc(it) + '" value="' + esc(S2.spec || '') + '" style="width:150px"' + (canStd ? '' : ' disabled') + '>') +
+          D.E.map(e => field(e, '<input id="cs-' + e + '-' + esc(it) + '" value="' + esc(el[e] ?? '') + '" style="width:78px"' + (canStd ? '' : ' disabled') + '>')).join('') + '</div></div>'; }).join('') +
+        '<div class="row" style="gap:12px;flex-wrap:wrap;align-items:end">' + field('Kode form COA', '<input id="coa-code" value="' + esc(std._code || 'FO/QC/02/R0') + '" style="width:150px"' + (canStd ? '' : ' disabled') + '>') + (canStd ? '<button class="s" data-a="coastd" style="width:auto">Simpan standar</button>' : '') + '</div></div>';
+    return h; }
+  h += '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">' + field('Bulan', '<input type="month" id="coa-m" value="' + esc(m) + '">') + field('Cari (no SJ, customer, truk, PO)', '<input id="coa-q" value="' + esc(COAF.q) + '">') + '<button class="s" data-a="coafind" style="width:auto">Tampilkan</button></div></div>' +
+    '<div class="card"><h2>' + F.length + ' pengiriman Finish Good</h2>' + (F.length ? '<div class="tw">' + tb([['No. Surat Jalan'], ['Tanggal'], ['Customer'], ['Produk'], ['Lot', 1], ['QC lengkap'], ['Total kg', 1], ['']], F.map(o => { const D = coaData(o), ok = !D.miss.length;
+      return '<tr><td><b>' + (o.sj ? esc(o.sj) : '<span class="mut">belum bernomor</span>') + '</b></td><td>' + dmy(o.tgl) + '</td><td>' + esc(o.pihak) + '</td><td>' + esc(D.items.join(', ')) + '</td><td class="n">' + D.L.length + '</td><td><span class="badge" style="background:' + (ok ? '#15803d' : '#dc2626') + '">' + (D.L.length - D.miss.length) + ' / ' + D.L.length + '</span></td><td class="n">' + fmt(o.kg) + '</td><td><button class="p" data-a="coaopen" data-v="' + esc(o.key) + '" style="width:auto;min-height:0;padding:6px 12px">Buka COA</button></td></tr>'; }).join('')) + '</div>' : '<p class="mut">Tidak ada pengiriman FG pada bulan ini.</p>') + '</div>';
+  return h;
+}
+/* Kop COA: alamat dari Kop surat jalan; kalau kosong pakai alamat resmi SWM */
+const COA_ADDR_SWM = ['Kawasan Industri Kujang Cikampek Kavling 18', 'Desa Kalihurip Kec. Cikampek. Kab. Karawang - Jawa Barat 41373', 'Phone (0264) 8303683 - 84 &nbsp;&nbsp;&nbsp;&nbsp; Fax. (0264) 8303685 &nbsp;&nbsp;&nbsp;&nbsp; E-mail : info@swmmetal.co.id'];
+const coaAddr = k => { const L = String(k.alamat || '').split(/\n/).map(x => x.trim()).filter(Boolean).map(esc); if (k.telp) L.push(esc(k.telp)); return L.length ? L : CO_TAG() === 'SWM' ? COA_ADDR_SWM : []; };
+function coaHtml(o, C) {
+  const D = coaData(o), k = sjDoc(), std = coaStd(), E = D.E, code = std._code || 'FO/QC/02/R0', cell = (g, e) => g.el[e] == null ? '' : e === 'Al' ? f1(g.el[e]) : f3(g.el[e]);
+  const css = '@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{font:10.5px/1.3 Arial,Helvetica,sans-serif;color:#111;margin:0}table{border-collapse:collapse;width:100%}td,th{border:1px solid #222;padding:2px 4px}th{background:#eef1f5;font-size:10px}.n{text-align:right;white-space:nowrap}.c{text-align:center}' +
+    '.top{display:flex;align-items:flex-start;gap:16px}.top .co{flex:0 1 560px;line-height:1.5;font-size:10px;padding-bottom:5px;border-bottom:2.5px solid #333}.top .co b{font-size:11.5px;display:block;margin-bottom:2px}.top .sp{flex:1}.code{border:1px solid #222;padding:2px 12px;font-size:10px;align-self:flex-start}.ttl{font-weight:bold;font-size:12px;margin:8px 0 4px}.hd td{height:46px;vertical-align:top;font-size:10px}.hd b{display:block;text-align:center;margin-bottom:4px}.hd .v{text-align:center;font-size:11px}.dt tbody td{border-top:0;border-bottom:0}.dt tbody tr:last-child td{border-bottom:1px solid #222}.dt .tot td{font-weight:bold;border-top:1px solid #222}.hd{margin-top:2px}.warn{border:1px solid #222;border-top:0;padding:3px 4px}.rem{display:grid;grid-template-columns:22% 40% 38%;border:1px solid #222;border-top:0;min-height:60px}.rem div{padding:4px}.rem div+div{border-left:1px solid #222}';
+  const hd = '<table class="hd"><tr><td style="width:22%"><b>Customer</b><div class="v">' + esc(o.pihak) + '</div></td><td style="width:10%"><b>Purchase Order No</b><div class="v">' + esc(C.po) + '</div></td><td style="width:10%"><b>Our Sales Order No</b><div class="v">' + esc(C.so) + '</div></td><td style="width:11%"><b>Delivery Order No.</b><div class="v">' + esc(o.sj || '') + '</div></td><td style="width:9%"><b>Date</b><div class="v">' + dmy(o.tgl) + '</div></td><td><b>Specification</b><div class="v">' + esc(C.sp) + '</div></td><td style="width:11%"><b>Certificate No.</b><div class="v">' + esc(C.no) + '</div></td></tr></table>';
+  const nI = D.items.length, sr = '<td style="border-top:1px solid #222"></td>';
+  const body = '<table class="dt" style="margin-top:-1px"><thead><tr><th style="width:9%">No Melting</th><th style="width:8%">No of PCs</th>' + E.map(e => '<th>' + esc(e) + '</th>').join('') + '<th style="width:9%">Weight (kg)</th></tr></thead><tbody>' +
+    D.L.map(g => '<tr><td class="c">' + esc(g.lot || '-') + (nI > 1 ? ' <small>(' + esc(g.item) + ')</small>' : '') + '</td><td class="c">' + fmt(g.pcs) + '</td>' + E.map(e => '<td class="n">' + cell(g, e) + '</td>').join('') + '<td class="n">' + fmt(g.kg) + '</td></tr>').join('') +
+    '<tr class="tot"><td></td><td class="c">' + fmt(D.tp) + '</td>' + E.map(() => '<td></td>').join('') + '<td class="n">' + fmt(D.tk) + '</td></tr>' +
+    // Chemical Composition: satu tabel dengan data supaya kolom elemen sejajar
+    '<tr class="cc"><td rowspan="' + (2 + nI) + '" class="c" style="border:1px solid #222;background:#eef1f5;font-weight:bold">Chemical<br>Composition</td><td style="border:1px solid #222"></td>' + E.map(e => '<th style="border:1px solid #222">' + esc(e) + '</th>').join('') + '<td rowspan="' + (2 + nI) + '" style="border:1px solid #222"></td></tr>' +
+    D.items.map(it => { const S2 = (std[it] || {}).el || {}; return '<tr class="cc"><td class="c" style="border:1px solid #222"><b>Standard</b>' + (nI > 1 ? '<br><small>' + esc(it) + '</small>' : '') + '</td>' + E.map(e => '<td class="n" style="border:1px solid #222">' + esc(e === 'Al' && !S2[e] ? 'Balance' : (S2[e] ?? '')) + '</td>').join('') + '</tr>'; }).join('') +
+    '<tr class="cc"><td class="c" style="border:1px solid #222"><b>act. average</b></td>' + E.map(e => '<td class="n" style="border:1px solid #222"><b>' + (D.avg[e] == null ? '' : e === 'Al' ? f1(D.avg[e]) : f3(D.avg[e])) + '</b></td>').join('') + '</tr></tbody></table>';
+  const comp = '';
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(C.no || 'COA') + '</title><style>' + css + '</style></head><body>' +
+    '<div class="top">' + LOGO_SVG + '<div class="co"><b>' + esc(CO_NAME().toUpperCase()) + '</b>' + coaAddr(k).join('<br>') + '</div><div class="sp"></div><div class="code">' + esc(code) + '</div></div>' +
+    '<div class="ttl">CERTIFICATE OF ANALYSIS/CONFORMITY</div>' + hd + body + comp +
+    '<div class="warn">All figures, unless otherwise stated, are percentage by weight.</div><div class="warn">WARNING: The Buyer is advised that this metal may contain crevices and hidden recesses holding entrapped moisture which may cause an explosion if the metal is introduced into a melting furnace without proper drying.</div>' +
+    '<div class="rem"><div>REMARKS:</div><div>Certified that the whole of the supplied detailed above have been inspected, tested and, unless otherwise stated, conform in all respects with the condition and requirements of the contract or purchase order.</div><div style="padding-top:26px">Signed ............................................<br>For and on behalf of ' + esc(CO_NAME()) + '</div></div>' +
+    '</body></html>';
+}
 function sjPanel() {
   const L = sjList(), m = SJF.m || wibDate().slice(0, 7), q = SJF.q.trim().toUpperCase();
   const F = L.filter(o => o.tgl.slice(0, 7) === m && (!q || [o.sj, o.pihak, o.truk, ...o.po.map(poNo)].join(' ').toUpperCase().includes(q)));
@@ -2597,6 +2668,7 @@ const NAV_IC = {
   mitra:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14c2.4.6 4 2.8 4 6"/>',
   ppIn:'<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
   stokIO:'<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  coa:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/><circle cx="16" cy="17" r="0"/>',
   fgLs:'<path d="M6 4v6a4 4 0 0 0 4 4h0a4 4 0 0 1 4 4v2M18 4v6a4 4 0 0 1-4 4"/>',
   fgTrf:'<path d="M20 12H4M10 6l-6 6 6 6"/>',
   ppOut:'<path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M4 21h16"/>',
@@ -2623,10 +2695,11 @@ function tabOk(t) {
   if (['itemP','itemM','mitra','hist','pin'].includes(t)) return true;
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
   if (t === 'fgTrf' || t === 'fgLs') return seeLoc('FG');
+  if (t === 'coa') return seeLoc('FG') || PROD_ROLE() || isMgr();
   if (t === 'stokIO') return can('opname') && sioLocs().length > 0;
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'rplan') return canLoc('FG') || canLoc('PPIC') || isMgr();
-  if (t === 'rDel') return seeLoc('FG') || canLoc('PPIC') || isMgr();
+  if (t === 'rDel') return seeLoc('FG') || isMgr();   // laporan Delivery FG: Finish Good + Manager (bukan PPIC)
   if (t === 'rMgt') return PROD_ROLE() || canLoc('PPIC');
   if (t === 'rProd' || t === 'rLel') return PROD_ROLE();
   if (t === 'rSt') return seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG');
@@ -2664,7 +2737,7 @@ function navHtml() {
     (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
   return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
     divs +
-    (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
+    (tabOk('po') || tabOk('rplan') || tabOk('coa') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') + b('coa', 'Certificate of Analysis (COA)') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
@@ -2728,6 +2801,7 @@ function renderCore() {
     else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'fgTrf') h = fgTrfPanel();
     else if (B.tab === 'fgLs') h = lsPanel();
+    else if (B.tab === 'coa') h = coaPanel();
     else if (B.tab === 'stokIO') h = sioPanel();
     else if (B.tab === 'sortir') h = sortirPanel();
     else if (B.tab === 'staff') h = staffPanel();
@@ -2893,7 +2967,7 @@ function migrateLists() {
 /* Simpan Data Master + pastikan benar-benar masuk server.
    Semua Data Master tersimpan di satu sel (master!A1, batas 50.000 karakter). Kalau server menolak / belum berubah,
    layar tidak lagi diam-diam kembali ke data lama: muncul peringatan. */
-const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded','mitra','po','staff','pm','tkMeta','sjDoc'];
+const CFG_KEYS = ['tungku','material','tambah','alloy','ket','karyawan','shiftHours','qcEl','waNumber','qcForm','itemMeta','formDoc','lelAdded','mitra','po','staff','pm','tkMeta','sjDoc','coaStd'];
 const LIST_KEYS = ['karyawan','material','tambah','alloy','ket','tungku','qcEl','mitra','po','staff','pm'];
 const jc = v => JSON.stringify(v === undefined ? null : v);
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -3344,6 +3418,34 @@ async function act(a, v, k) {
           : L.length + ' item (' + lnSum(L) + ') dikirim ke ' + (pih === '__PROD' ? 'Produksi (menunggu diterima)' : pih) + '. Stok PPIC berkurang.', 'ok');
       } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
       return;
+    }
+    case 'coafind': COAF.m = $('coa-m').value; COAF.q = $('coa-q').value; return render();
+    case 'coaclose': B.coa = null; return render();
+    case 'coaopen': { const o = sjList().find(x => x.key === v); if (!o) return; const D = coaData(o), std = coaStd();
+      B.coa = {key:v, no:'COA/' + CO_TAG() + '/' + (o.sj ? String(o.sj).split('/').slice(-2).join('/') : o.tgl.replace(/-/g, '')), so:'', po:D.po, sp:D.items.map(it => (std[it] || {}).spec || it).join(', ')}; window.scrollTo(0, 0); return render(); }
+    case 'coaprint': case 'coaxl': {
+      const o = sjList().find(x => x.key === (B.coa || {}).key); if (!o) return;
+      ['no','so','sp','po'].forEach(x => { if ($('coa-' + x)) B.coa[x] = $('coa-' + x).value.trim(); });
+      if (a === 'coaprint') return openPrint(coaHtml(o, B.coa));
+      try { await loadJs(LIB_XL); const D = coaData(o), std = coaStd(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('COA');
+        ws.addRow([CO_NAME().toUpperCase()]); ws.addRow(['CERTIFICATE OF ANALYSIS/CONFORMITY']); ws.addRow([]);
+        ws.addRow(['Customer', o.pihak, 'Purchase Order No', B.coa.po, 'Our Sales Order No', B.coa.so]); ws.addRow(['Delivery Order No', o.sj || '', 'Date', dmy(o.tgl), 'Specification', B.coa.sp]); ws.addRow(['Certificate No', B.coa.no]); ws.addRow([]);
+        const H = ws.addRow(['No Melting', 'No of PCs', ...D.E, 'Weight (kg)']); H.font = {bold:true};
+        D.L.forEach(g => ws.addRow([g.lot || '-', g.pcs, ...D.E.map(e => g.el[e] == null ? null : Math.round(g.el[e] * 1000) / 1000), g.kg]));
+        const T = ws.addRow(['TOTAL', D.tp, ...D.E.map(() => null), D.tk]); T.font = {bold:true};
+        D.items.forEach(it => { const S2 = (std[it] || {}).el || {}; ws.addRow(['Standard' + (D.items.length > 1 ? ' ' + it : ''), null, ...D.E.map(e => e === 'Al' && !S2[e] ? 'Balance' : (S2[e] ?? null))]); });
+        const A = ws.addRow(['act. average', null, ...D.E.map(e => D.avg[e] == null ? null : Math.round(D.avg[e] * 1000) / 1000)]); A.font = {bold:true};
+        ws.getColumn(1).width = 16; for (let c = 3; c < 3 + D.E.length; c++) { ws.getColumn(c).width = 8; ws.getColumn(c).numFmt = '0.000'; }
+        const nm = 'COA-' + String(B.coa.no || o.sj || o.tgl).replace(/[^A-Za-z0-9]+/g, '-') + '.xlsx'; dlBlob(new Blob([await wb.xlsx.writeBuffer()], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), nm); say('Diunduh: ' + nm, 'ok'); }
+      catch (e) { say('Gagal membuat Excel: ' + (e.message || e), 'er'); }
+      return;
+    }
+    case 'coastd': {
+      const o = sjList().find(x => x.key === (B.coa || {}).key); if (!o) return; const D = coaData(o), cur = {...coaStd()};
+      D.items.forEach(it => { const el = {}; D.E.forEach(e => { const x = $('cs-' + e + '-' + it); if (x && x.value.trim() !== '') el[e] = x.value.trim(); }); cur[it] = {spec:($('cs-sp-' + it) || {}).value ? $('cs-sp-' + it).value.trim() : '', el}; });
+      if ($('coa-code')) cur._code = $('coa-code').value.trim() || 'FO/QC/02/R0';
+      cfg = {...cfg, coaStd:cur}; if (B.coa) B.coa.sp = D.items.map(it => (cur[it] || {}).spec || it).join(', ');
+      return saveCfg('Standar komposisi tersimpan.');
     }
     case 'lsadd': B.ls.n = Math.min(10, (B.ls.n || 2) + 1); return render();
     case 'lssave': {

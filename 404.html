@@ -20,16 +20,17 @@ body{margin:0;color:#fff;font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI"
 h1{margin:0;font-size:28px;letter-spacing:.01em;text-shadow:0 2px 12px rgba(0,0,0,.4);text-align:center}
 p.sub{margin:6px 0 26px;opacity:.8;text-align:center}
 .bar{width:64px;height:4px;border-radius:2px;background:linear-gradient(90deg,#2e9a4a 70%,#d6333a 70%);margin:14px auto 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;width:100%;max-width:640px}
-a.app{display:flex;gap:14px;align-items:center;padding:18px 20px;border-radius:16px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);color:#fff;text-decoration:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background .15s,transform .15s}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px;width:100%;max-width:760px}
+a.app{display:flex;gap:16px;align-items:center;padding:20px 22px;border-radius:16px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);color:#fff;text-decoration:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background .15s,transform .15s;min-height:92px}
 a.app:hover{background:rgba(255,255,255,.18);transform:translateY(-2px)}
 .ic{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;flex:none;box-shadow:0 6px 16px rgba(0,0,0,.25)}
 .ic svg{width:26px;height:26px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 a.app b{display:block;font-size:17px}
-a.app small{opacity:.75}
-.arr{margin-left:auto;opacity:.6;font-size:22px}
-.div{width:100%;max-width:640px;margin-bottom:14px}.dh{font-size:12px;font-weight:800;letter-spacing:.12em;opacity:.85;margin:0 0 8px 4px;display:flex;align-items:center;gap:8px}.dot{width:9px;height:9px;border-radius:50%}
+a.app small{display:block;opacity:.75;margin-top:3px;line-height:1.4}
+.arr{margin-left:auto;opacity:.6;font-size:22px;flex:none}
+.div{width:100%;max-width:760px;margin-bottom:30px}.dh{font-size:12px;font-weight:800;letter-spacing:.12em;opacity:.9;margin:0 0 12px 4px;display:flex;align-items:center;gap:8px}.dot{width:9px;height:9px;border-radius:50%}
 .div .grid{max-width:none}
+@media(max-width:600px){.grid{gap:14px}.div{margin-bottom:24px}a.app{padding:18px}}
 p.adm{margin:6px 0 0;font-size:13px}p.adm a{color:#fff;opacity:.75}
 footer{margin-top:26px;font-size:12px;opacity:.55;text-align:center}
 @media(min-width:900px){.wrap{padding-bottom:7vh}.bg{background-position:center 25%,center 25%}}
@@ -47,37 +48,41 @@ footer{margin-top:26px;font-size:12px;opacity:.55;text-align:center}
     <div class="grid">
       <a class="app" href="operator">
         <span class="ic" style="background:#15803d"><svg viewBox="0 0 24 24"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z"/></svg></span>
-        <span><b>Operator</b><small>Input charging di tungku (tablet)</small></span><span class="arr">›</span>
+        <span><b>Operator Tungku (Tablet)</b><small>Input charging, tahapan & output lot</small></span><span class="arr">›</span>
       </a>
-      <a class="app" href="gudang">
+      <a class="app" href="gudang?d=PROD">
         <span class="ic" style="background:#0ea5e9"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg></span>
-        <span><b>Penerimaan Bahan (HP)</b><small>Timbang ulang bahan dari PPIC, cek selisih</small></span><span class="arr">›</span>
+        <span><b>HP Produksi</b><small>Terima & timbang bahan dari PPIC / FG</small></span><span class="arr">›</span>
       </a>
       <a class="app" href="backoffice?r=PROD">
         <span class="ic" style="background:#2563eb"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></span>
-        <span><b>Backoffice Produksi</b><small>Laporan, stok produksi, serah terima ke FG</small></span><span class="arr">›</span>
+        <span><b>Backoffice Produksi</b><small>Rencana, stok produksi, serah terima ke FG</small></span><span class="arr">›</span>
       </a>
     </div>
   </div>
   <div class="div">
     <div class="dh"><span class="dot" style="background:#7c3aed"></span>PPIC</div>
     <div class="grid">
-      <a class="app" href="gudang">
+      <a class="app" href="gudang?d=PPIC">
         <span class="ic" style="background:#0f7c8c"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg></span>
-        <span><b>Aplikasi Gudang (HP)</b><small>Petugas PPIC, Sorting, Produksi & Finish Good</small></span><span class="arr">›</span>
+        <span><b>HP PPIC</b><small>Incoming 3 timbang, kirim barang, hasil sortir</small></span><span class="arr">›</span>
       </a>
       <a class="app" href="backoffice?r=PPIC">
         <span class="ic" style="background:#7c3aed"><svg viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/></svg></span>
-        <span><b>PPIC</b><small>Rencana produksi, stok bahan, kirim ke produksi</small></span><span class="arr">›</span>
+        <span><b>Backoffice PPIC</b><small>Stok bahan, rencana, selisih timbang</small></span><span class="arr">›</span>
       </a>
     </div>
   </div>
   <div class="div">
     <div class="dh"><span class="dot" style="background:#c2410c"></span>FINISH GOOD</div>
     <div class="grid">
+      <a class="app" href="gudang?d=FG">
+        <span class="ic" style="background:#ea580c"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg></span>
+        <span><b>HP Finish Good</b><small>Terima lot, kirim customer, kirim ke PPIC / produksi</small></span><span class="arr">›</span>
+      </a>
       <a class="app" href="backoffice?r=FG">
         <span class="ic" style="background:#c2410c"><svg viewBox="0 0 24 24"><path d="M3 7h13v10H3z"/><path d="M16 10h4l1 3v4h-5"/><circle cx="7" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/></svg></span>
-        <span><b>Finish Good</b><small>Terima lot dari produksi, stok produk, kirim customer</small></span><span class="arr">›</span>
+        <span><b>Backoffice Finish Good</b><small>Stok FG, lot & packing, PO, surat jalan</small></span><span class="arr">›</span>
       </a>
     </div>
   </div>
