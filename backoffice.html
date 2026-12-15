@@ -645,7 +645,7 @@ function planRows(tgl, sh) {
     const p = planOf(tgl, sh, t), d = p ? planDr(p) : {};
     const l = rows.filter(r => isN(r) && r.tgl === tgl && r.shift === sh && r.tungku === t), fin = l.filter(r => r.js);
     const ai = l.reduce((a, r) => a + inputOf(r), 0), ani = fin.reduce((a, r) => a + recInOf(r), 0), ao = fin.reduce((a, r) => a + (+r.out || 0), 0), aro = fin.reduce((a, r) => a + recOutOf(r), 0);
-    return {t, p, alloy:p ? p.alloy : '', ip:+d.ip || 0, op:+d.op || 0, rt:+d.rt || 0, ai, ao, rec:ani ? aro / ani : 0, lots:fin.length, prod:[...new Set(l.map(r => r.alloy))].join(', ')};
+    return {t, p, alloy:p ? p.alloy : '', kat:katOf(d), ip:+d.ip || 0, op:+d.op || 0, rt:+d.rt || 0, ai, ao, rec:ani ? aro / ani : 0, lots:fin.length, prod:[...new Set(l.map(r => r.alloy))].join(', ')};
   });
 }
 function planPanel() {
@@ -658,10 +658,11 @@ function planPanel() {
       '<div><label>Shift</label><select data-pl="shift">' + SHIFTS.map(x => '<option value="' + x + '"' + (x === sh ? ' selected' : '') + '>Shift ' + x + '</option>').join('') + '</select></div></div>' +
       '<div class="chips"><button class="s" data-a="plancopy">Salin dari shift sebelumnya</button><button class="s" data-a="waplan">Kirim rencana via WA</button><button class="s" data-a="waact">Kirim realisasi via WA</button></div></div>' +
     '<div class="sum">' + [['Rencana input', fmt(sumIp) + ' kg'], ['Realisasi input', fmt(sumAi) + ' kg'], ['Rencana output', fmt(sumOp) + ' kg'], ['Realisasi output', fmt(sumAo) + ' kg'], ['Pencapaian output', ach(sumAo, sumOp)]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
-    '<div class="card"><h2>Rencana ' + dmy(tgl) + ' · Shift ' + sh + '</h2><div class="tw"><table class="plan"><thead><tr><th>Tungku</th><th>Produk rencana</th><th class="n">Input plan (kg)</th><th class="n">Output plan (kg)</th><th class="n">Target rec %</th>' +
+    '<div class="card"><h2>Rencana ' + dmy(tgl) + ' · Shift ' + sh + '</h2><div class="tw"><table class="plan"><thead><tr><th>Tungku</th><th>Produk rencana</th><th>Jenis</th><th class="n">Input plan (kg)</th><th class="n">Output plan (kg)</th><th class="n">Target rec %</th>' +
       '<th class="n">Input aktual</th><th class="n">Output aktual</th><th class="n">Rec aktual</th><th class="n">Pencapaian</th></tr></thead><tbody>' +
       R.map((x, i) => '<tr><td><b>' + esc(x.t) + '</b></td>' +
         '<td>' + (can('plan') ? '<select id="pl-a' + i + '" style="min-width:150px">' + opt(cfg.alloy, x.alloy) + '</select>' : esc(x.alloy)) + '</td>' +
+        '<td>' + (can('plan') ? '<select id="pl-k' + i + '" style="min-width:130px">' + [KAT_N, KAT_T].map(k => '<option' + (x.kat === k ? ' selected' : '') + '>' + k + '</option>').join('') + '</select>' : (x.alloy ? katTag(x.kat) : '')) + '</td>' +
         ['ip','op','rt'].map(k => '<td class="n">' + (can('plan') ? '<input id="pl-' + k + i + '" type="number" step="any" value="' + (x[k] || '') + '" style="width:110px;text-align:right">' : fmt(x[k])) + '</td>').join('') +
         '<td class="n">' + (x.ai ? fmt(x.ai) : '') + '</td><td class="n">' + (x.ao ? fmt(x.ao) : '') + '</td><td class="n" style="color:' + (x.rt && x.rec ? (x.rec * 100 >= x.rt ? '#15803d' : '#dc2626') : 'inherit') + '">' + (x.rec ? pct(x.rec) : '') + '</td>' +
         '<td class="n"><b style="color:' + col(x.ao, x.op) + '">' + ach(x.ao, x.op) + '</b></td></tr>').join('') +
@@ -1003,6 +1004,7 @@ const J_COLOR = {OPNAME:'#7c3aed', MASUK:'#15803d', KELUAR:'#c2410c', PAKAI:'#25
 const itemsAt = loc => {
   const base = loc === 'PPIC' ? [...cfg.material, ...cfg.tambah] : loc === 'FG' ? [...cfg.alloy] : [...cfg.material, ...cfg.tambah, ...cfg.alloy];
   const extra = stoks.filter(d => d.jenis === 'TRF' ? [stDr(d).from, stDr(d).to].includes(loc) : locOf(d) === loc).map(d => stDr(d).bahan);
+  if (loc === 'PROD' && rows.some(r => isN(r) && abuOf(r) > 0)) extra.push(ABU_ITEM);   // stok abu otomatis dari dross
   return [...new Set([...base, ...extra].filter(Boolean))];
 };
 const itemsFor = loc => itemsAt(loc).filter(isActive);
@@ -1026,6 +1028,7 @@ function invEvents(item, loc) {
   if (loc === 'PROD') rows.filter(isN).forEach(r => {
     ['mat','add'].forEach(k => (r[k] || []).forEach(e => { if (e && e[0] === item) ev.push({ts:+e[2] || +r.ts || 0, tgl:r.tgl, j:'PAKAI', lb:'Produk terpakai', q:-(+e[1] || 0), p:0, ket:r.tungku + (r.lot ? ' · Lot ' + r.lot : '') + ' · Shift ' + r.shift, by:(r.crew || []).join(', ')}); }));
     if (isLel(item) && +(r.dr && r.dr.lel) > 0) ev.push({ts:+r.ts || 0, tgl:r.tgl, j:'HASIL', lb:'Hasil pres MRM', q:+r.dr.lel, p:0, ket:r.tungku + ' · Lot ' + (r.lot || '-') + ' · dross ' + fmt(r.dr.dross), by:(r.crew || []).join(', ')});
+    if (item === ABU_ITEM && abuOf(r) > 0) ev.push({ts:+r.ts || 0, tgl:r.tgl, j:'HASIL', lb:'Abu dari dross', q:abuOf(r), p:0, ket:r.tungku + ' · Lot ' + (r.lot || '-') + ' · dross ' + fmt(drOf(r)) + ' − lelehan ' + fmt(lelOf(r)), by:(r.crew || []).join(', ')});
     if (r.js && r.alloy === item && +r.out > 0) ev.push({ts:finTs(r), tgl:r.tgl, j:'HASIL', lb:'Hasil produksi', q:+r.out, p:+r.pcs || 0, ket:r.tungku + ' · Lot ' + (r.lot || '-'), by:(r.crew || []).join(', ')});
   });
   return ev.sort((a, b) => a.ts - b.ts);
@@ -1048,13 +1051,34 @@ function lotsReady() {
   const h = handed(), lim = Math.max(Date.now() - 30 * 864e5, resetTs());
   return rows.filter(r => isN(r) && r.js && +r.out > 0 && !h.has(r.id) && finTs(r) >= lim).sort((a, b) => finTs(a) - finTs(b));
 }
+/* ---------- Jenis usaha: TOLLING / NON TOLLING (sama dengan kategori PO Customer) ----------
+   Dipilih di Rencana Produksi (plan.dr.kat) → ikut ke lot di tablet (lot.dr.kat) → serah terima ke FG (TRF dr.kat) → kirim customer (KELUAR dr.kat).
+   Kosong = NON TOLLING (stok umum). */
+const KAT_T = 'TOLLING', KAT_N = 'NON TOLLING';
+const katOf = x => x && x.kat === KAT_T ? KAT_T : KAT_N;
+const katTag = k => '<span class="badge" style="background:' + (k === KAT_T ? '#7c3aed' : '#64748b') + '">' + k + '</span>';
+const katLotFG = lot => { const d = stoks.filter(z => z.jenis === 'TRF' && stDr(z).to === 'FG' && stDr(z).lot === lot && !['TOLAK','BATAL'].includes(stDr(z).st)).sort((a, b) => b.ts - a.ts)[0]; return d ? katOf(stDr(d)) : KAT_N; };
+const katDeliv = (lot, po) => lot && lot !== '-' ? katLotFG(lot) : katOf((cfg.po || []).find(p => p.nama === po));
+/* ABU = hasil dross yang tidak jadi lelehan (abu ditimbang, atau dross − lelehan) → masuk stok Produksi otomatis */
+const ABU_ITEM = 'ABU';
 /* Lot yang ada di FG: diterima dari produksi dikurangi yang sudah dikirim ke customer (per No Lot) */
 function lotsInFG(item) {
   const m = new Map();
   stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === 'FG' && stDr(d).st === 'TERIMA' && (!item || stDr(d).bahan === item)).forEach(d => {
-    const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; m.set(k, o); });
+    const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d))}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; m.set(k, o); });
   stoks.filter(d => d.jenis === 'KELUAR' && locOf(d) === 'FG' && stDr(d).lot).forEach(d => { const o = m.get(stDr(d).lot); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
+}
+/* Stok FG per jenis: Tolling = sisa lot bertanda Tolling; Non Tolling = stok item − Tolling (termasuk stok umum tanpa lot / opname) */
+function fgKatData() {
+  const T = {}; lotsInFG().forEach(o => { if (o.kat === KAT_T) { const t = T[o.item] = T[o.item] || {kg:0, pcs:0}; t.kg += o.kg - o.out; t.pcs += o.pcs - o.outp; } });
+  return itemsAt('FG').map(n => { const s = invOf(n, 'FG'), t = T[n] || {kg:0, pcs:0}; return {n, tot:s.kg, totp:s.pcs, t:t.kg, tp:t.pcs, nt:s.kg - t.kg, ntp:s.pcs - t.pcs, tracked:s.tracked}; }).filter(x => x.tracked && (Math.abs(x.tot) > 0.0001 || Math.abs(x.t) > 0.0001));
+}
+function fgKatCard() {
+  const L = fgKatData(), S2 = k => L.reduce((a, x) => a + x[k], 0);
+  return '<div class="card"><h2>Stok Finish Good per jenis</h2><p class="mut" style="margin-top:0">Tolling = lot yang ditandai Tolling (dari Rencana Produksi / tablet operator). Non Tolling = stok umum (termasuk tanpa lot dan hasil opname).</p>' +
+    (L.length ? '<div class="tw">' + tb([['Produk'], ['Non Tolling (kg)', 1], ['Tolling (kg)', 1], ['Total (kg)', 1], ['Total (pcs)', 1]], L.map(x => '<tr><td><b>' + esc(itemLbl(x.n)) + '</b></td><td class="n">' + fmt(x.nt) + '</td><td class="n">' + fmt(x.t) + '</td><td class="n"><b>' + fmt(x.tot) + '</b></td><td class="n">' + fmt(x.totp) + '</td></tr>').join('') +
+      '<tr class="tot"><td>TOTAL</td><td class="n">' + fmt(S2('nt')) + '</td><td class="n">' + fmt(S2('t')) + '</td><td class="n">' + fmt(S2('tot')) + '</td><td class="n">' + fmt(S2('totp')) + '</td></tr>') + '</div>' : '<p class="mut">Belum ada stok.</p>') + '</div>';
 }
 async function invSave(jenis, item, kg, ket, tgl, x, pcs) {
   const sh = shiftNow(), ts = Date.now(), id = 'stok-' + ts + '-' + Math.random().toString(36).slice(2, 6);
@@ -1156,11 +1180,11 @@ function invPanel(loc) {
         .map(([k, n, d, c]) => '<button class="act" data-a="tab" data-v="' + k + '" style="--ac:' + c + '"><span class="ai"><svg viewBox="0 0 24 24">' + NAV_IC[k] + '</svg></span><span><b>' + n + '</b><small>' + d + '</small></span></button>').join('') + '</div>' : '') +
       '<div class="chips" style="margin-top:12px">' + go('item', 'Lihat stok per item') + go('mut', 'Mutasi per periode') + '</div></div>';
     if (loc === 'PROD') { const n = lotsReady().length; h += '<div class="card"><h2>Lot siap diserahkan ke FG: ' + n + '</h2><div class="chips">' + go('hand', 'Buka serah terima', n ? 'p' : 's') + go('item', 'Lihat stok per item') + '</div></div>'; }
-    if (loc === 'FG') h += '<div class="card"><h2>Finish Good</h2><div class="chips">' + (ok ? go('kirim', 'Kirim ke customer', 'p') : '') + go('lot', 'Lot di FG (' + lotsInFG().length + ')') + go('item', 'Lihat stok per item') + '</div></div>';
+    if (loc === 'FG') h += '<div class="card"><h2>Finish Good</h2><div class="chips">' + (ok ? go('kirim', 'Kirim ke customer', 'p') : '') + go('lot', 'Lot di FG (' + lotsInFG().length + ')') + go('item', 'Lihat stok per item') + '</div></div>' + fgKatCard();
   } else if (S === 'hand') {
     const lr = lotsReady();
     h = '<div class="card"><h2>Serah terima ke Finish Good (' + lr.length + ' lot siap)</h2><p class="mut" style="margin-top:0">Lot selesai 30 hari terakhir yang belum diserahkan. Centang lalu klik Serahkan. Stok Produksi berkurang sekarang; stok FG bertambah setelah FG klik Terima.</p>' +
-      (lr.length ? '<div class="tw">' + tb([[ok ? '<input type="checkbox" id="lot-all">' : ''], ['No'], ['Selesai'], ['Mesin'], ['No. Lot'], ['Produk'], ['Kg', 1], ['Pcs', 1]], lr.map((r, i) => '<tr><td>' + (ok ? '<input type="checkbox" class="lotc" value="' + esc(r.id) + '"' + (ST.sel[r.id] ? ' checked' : '') + '>' : '') + '</td><td>' + (i + 1) + '</td><td>' + wib(finTs(r)) + '</td><td>' + esc(r.tungku) + '</td><td><b>' + esc(r.lot || '-') + '</b></td><td>' + esc(r.alloy) + '</td><td class="n">' + fmt(r.out) + '</td><td class="n">' + fmt(r.pcs) + '</td></tr>').join('')) + '</div>' +
+      (lr.length ? '<div class="tw">' + tb([[ok ? '<input type="checkbox" id="lot-all">' : ''], ['No'], ['Selesai'], ['Mesin'], ['No. Lot'], ['Produk'], ['Jenis'], ['Kg', 1], ['Pcs', 1]], lr.map((r, i) => '<tr><td>' + (ok ? '<input type="checkbox" class="lotc" value="' + esc(r.id) + '"' + (ST.sel[r.id] ? ' checked' : '') + '>' : '') + '</td><td>' + (i + 1) + '</td><td>' + wib(finTs(r)) + '</td><td>' + esc(r.tungku) + '</td><td><b>' + esc(r.lot || '-') + '</b></td><td>' + esc(r.alloy) + '</td><td>' + katTag(katOf(r.dr)) + '</td><td class="n">' + fmt(r.out) + '</td><td class="n">' + fmt(r.pcs) + '</td></tr>').join('')) + '</div>' +
         (ok ? field('No. bon serah terima (opsional)', inp('il-sj')) + '<div style="margin-top:12px"><button class="p" data-a="invhand" style="max-width:320px">Serahkan lot tercentang ke FG</button></div>' : ro) : '<p class="mut">Tidak ada lot yang menunggu diserahkan.</p>') + '</div>';
   } else if (S === 'kirim') {
     const lots = lotsInFG();
@@ -1172,8 +1196,8 @@ function invPanel(loc) {
         (B.lastSj ? '<div class="card" style="border-left:4px solid #c2410c"><h2>Surat jalan ' + esc(B.lastSj) + '</h2><div class="chips"><button class="p" data-a="sjprint" data-v="' + esc('S|' + B.lastSj) + '" style="width:auto">Cetak surat jalan</button><button class="s" data-a="tab" data-v="sj" style="width:auto">Semua surat jalan</button></div></div>' : '') : ro;
   } else if (S === 'lot') {
     const lots = lotsInFG();
-    h = '<div class="card"><h2>Lot di Finish Good (' + lots.length + ')</h2>' + (lots.length ? '<div class="tw">' + tb([['No'], ['No. Lot'], ['Produk'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1], ['Bundle', 1], ['Packing & label']], lots.map((o, i) => { const pk = packOf(o.lot), nb = pk ? (pdr(pk).b || []).length : 0;
-      return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(o.lot) + '</b></td><td>' + esc(o.item) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td><td class="n">' + (nb || '—') + '</td><td style="white-space:nowrap">' +
+    h = '<div class="card"><h2>Lot di Finish Good (' + lots.length + ')</h2>' + (lots.length ? '<div class="tw">' + tb([['No'], ['No. Lot'], ['Produk'], ['Jenis'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1], ['Bundle', 1], ['Packing & label']], lots.map((o, i) => { const pk = packOf(o.lot), nb = pk ? (pdr(pk).b || []).length : 0;
+      return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(o.lot) + '</b></td><td>' + esc(o.item) + '</td><td>' + katTag(o.kat) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td><td class="n">' + (nb || '—') + '</td><td style="white-space:nowrap">' +
         (ok && o.lot !== '-' ? '<button class="s" data-a="pkpack" data-v="' + esc(o.lot) + '" style="width:auto;min-height:0;padding:5px 10px">Packing</button> ' : '') + (nb ? '<button class="s" data-a="pklabel" data-v="' + esc(o.lot) + '" style="width:auto;min-height:0;padding:5px 10px">Cetak label</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '<p class="mut">Belum ada lot di Finish Good.</p>') + '</div>';
   } else if (S === 'item') {
     h = sum + saldoCard(loc) + (ST.b && ST.loc === loc ? kartuStok(ST.b, loc) : '');
@@ -1597,15 +1621,17 @@ function rptDel(P) {
   // C. report delivery hari ini
   const C = {}, key = (t, r, p) => [t || '-', r || '-', p || '-'].join('|');
   const cIn = t => P.one ? t === to : inP(P, t);
-  stoks.filter(d => isDeliv(d) && cIn(d.tgl)).forEach(d => { const x = stDr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0, plan:false}; o.act += +d.kg || 0; if (!o.mat.includes(x.bahan)) o.mat.push(x.bahan); });
+  stoks.filter(d => isDeliv(d) && cIn(d.tgl)).forEach(d => { const x = stDr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0, plan:false, kat:{}}; o.act += +d.kg || 0; if (!o.mat.includes(x.bahan)) o.mat.push(x.bahan); const kk = x.kat ? katOf(x) : katDeliv(x.lot, x.po); o.kat[kk] = (o.kat[kk] || 0) + (+d.kg || 0); });
   plansR().filter(d => pdr(d).tipe === 'DLV' && cIn(d.tgl)).forEach(d => { const x = pdr(d), k = d.tgl + '|' + key(x.truk, x.rit, x.pihak); const o = C[k] = C[k] || {tgl:d.tgl, truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[], tgt:0, act:0}; o.tgt += +d.kg || 0; o.plan = true; if (!o.mat.length && x.mat) o.mat = [x.mat]; });
   const CL = Object.values(C).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)) || String(a.truk).localeCompare(String(b.truk)) || (+a.rit || 0) - (+b.rit || 0)), TG = !P.one;
-  const dl = (L, withAct, tg) => L.map((o, i) => '<tr>' + tdR(i + 1, 'cc') + (tg ? tdR(dmy(o.tgl), 'cc') : '') + tdR(esc(o.truk || '—')) + tdR(esc(o.rit || ''), 'cc') + tdR(esc(o.pihak || '')) + tdR(esc(o.mat.slice().sort().join(', '))) + tdR(o.tgt ? kgI(o.tgt) : '—', 'n') + tdR(withAct && o.act ? kgI(o.act) : '', 'n hl') + tdR(withAct && o.tgt && o.act ? kgI(o.act - o.tgt) : '', selCls(o.act - o.tgt)) + '</tr>').join('');
+  const katC = o => Object.keys(o.kat || {}).sort().reverse().map(k => k === KAT_T ? 'Tolling' : 'Non Tolling').join(' + ') || '—';
+  const dl = (L, withAct, tg) => L.map((o, i) => '<tr>' + tdR(i + 1, 'cc') + (tg ? tdR(dmy(o.tgl), 'cc') : '') + tdR(esc(o.truk || '—')) + tdR(esc(o.rit || ''), 'cc') + tdR(esc(o.pihak || '')) + tdR(esc(o.mat.slice().sort().join(', '))) + (withAct ? tdR(katC(o), 'cc') : '') + tdR(o.tgt ? kgI(o.tgt) : '—', 'n') + tdR(withAct && o.act ? kgI(o.act) : '', 'n hl') + tdR(withAct && o.tgt && o.act ? kgI(o.act - o.tgt) : '', selCls(o.act - o.tgt)) + '</tr>').join('');
   const sumT = L => L.reduce((a, o) => a + o.tgt, 0), sumA = L => L.reduce((a, o) => a + o.act, 0);
   const H8 = [['No', 0, '50px'], ['Truk'], ['Rit', 0, '50px'], ['Customer'], ['Tipe Material'], ['Target (kg)', 1], ['Actual (kg)', 1], ['Selisih (kg)', 1]];
-  const H9 = TG ? [H8[0], ['Tanggal'], ...H8.slice(1)] : H8;
+  const H8a = [...H8.slice(0, 5), ['Jenis'], ...H8.slice(5)], H9 = TG ? [H8a[0], ['Tanggal'], ...H8a.slice(1)] : H8a;
   h += rpSec('C. &nbsp;REPORT DELIVERY — ' + (P.one ? dHari(to) : 'PERIODE ' + P.label)) + rpT(H9, (dl(CL, true, TG) || '<tr><td colspan="' + H9.length + '" class="cc">Tidak ada delivery</td></tr>') +
-    '<tr class="tot"><td colspan="' + (TG ? 6 : 5) + '" class="n">TOTAL</td><td class="n">' + kgI(sumT(CL)) + '</td><td class="n">' + kgI(sumA(CL)) + '</td><td class="n' + (sumA(CL) - sumT(CL) < 0 ? ' negw' : '') + '">' + (sumT(CL) ? kgI(sumA(CL) - sumT(CL)) : '') + '</td></tr>') +
+    '<tr class="tot"><td colspan="' + (TG ? 7 : 6) + '" class="n">TOTAL</td><td class="n">' + kgI(sumT(CL)) + '</td><td class="n">' + kgI(sumA(CL)) + '</td><td class="n' + (sumA(CL) - sumT(CL) < 0 ? ' negw' : '') + '">' + (sumT(CL) ? kgI(sumA(CL) - sumT(CL)) : '') + '</td></tr>') +
+    (() => { const KT = {}; CL.forEach(o => Object.entries(o.kat || {}).forEach(([k, v]) => { KT[k] = (KT[k] || 0) + v; })); return CL.length ? '<div class="foot">Actual per jenis: Non Tolling ' + kgI(KT[KAT_N] || 0) + ' kg · Tolling ' + kgI(KT[KAT_T] || 0) + ' kg. Jenis diambil dari lot (Rencana Produksi / tablet), atau dari kategori PO bila tanpa lot.</div>' : ''; })() +
     (n.b ? '<div class="note">Keterangan: ' + esc(n.b) + '</div>' : '');
   const nx = rAdd(to, 1), DL = plansOn('DLV', nx).map(d => { const x = pdr(d); return {truk:x.truk, rit:x.rit, pihak:x.pihak, mat:[x.mat || ''], tgt:+d.kg || 0, act:0}; });
   h += rpSec('D. &nbsp;PLAN DELIVERY — ' + dHari(nx)) + rpT(H8, (dl(DL, false) || '<tr><td colspan="8" class="cc">Belum ada rencana</td></tr>') + '<tr class="tot"><td colspan="5" class="n">TOTAL</td><td class="n">' + kgI(sumT(DL)) + '</td><td></td><td></td></tr>');
@@ -1955,6 +1981,7 @@ function printSJ(key) {
   const k = sjDoc(), mt = (cfg.mitra || []).find(x => x.nama === o.pihak) || {};
   const g = new Map(); o.docs.forEach(d => { const x = stDr(d), kk = x.bahan + '|' + (x.lot || ''); const e = g.get(kk) || {item:x.bahan, lot:x.lot || '', kg:0, pcs:0, ket:[]}; e.kg += +d.kg || 0; e.pcs += +d.pcs || 0; if (d.ket && !e.ket.includes(d.ket)) e.ket.push(d.ket); g.set(kk, e); });
   const it = [...g.values()], tot = it.reduce((a, e) => a + e.kg, 0), tp = it.reduce((a, e) => a + e.pcs, 0), tbd = it.reduce((a, e) => a + (+bundleOf(e.lot, e.kg) || 0), 0);
+  const kats = [...new Set(o.docs.filter(d => locOf(d) === 'FG').map(d => stDr(d).kat ? katOf(stDr(d)) : katDeliv(stDr(d).lot, stDr(d).po)))], katTx = kats.length ? kats.map(k => k === KAT_T ? 'Jasa Tolling' : 'Non Tolling').join(' + ') : '';
   const css = '@page{size:A4;margin:12mm 12mm 14mm}*{box-sizing:border-box}body{font:12px/1.4 Arial,Helvetica,sans-serif;color:#111;margin:0}' +
     '.kop{display:flex;align-items:center;gap:12px;border-bottom:3px double #111;padding-bottom:8px}.kop .co{flex:1}.kop h1{font-size:18px;margin:0;letter-spacing:.5px}.kop small{color:#333}' +
     '.ttl{text-align:right}.ttl b{display:block;font-size:22px;letter-spacing:3px}.ttl span{font-size:12px}' +
@@ -1968,7 +1995,7 @@ function printSJ(key) {
     '<div class="ttl"><b>SURAT JALAN</b><span>No. ' + esc(o.sj) + '</span></div></div>' +
     '<div class="info"><div class="box"><h4>Kepada</h4><b style="font-size:14px">' + esc(o.pihak) + '</b>' + (mt.alamat ? '<br>' + esc(mt.alamat) : '') + (mt.telp ? '<br>' + esc(mt.telp) : '') + '</div>' +
     '<div class="box"><div class="kv"><span>Tanggal</span><b>' + esc(tglPanjang(o.tgl)) + '</b><span>No. PO</span><b>' + esc(o.po.map(poNo).join(', ') || '—') + '</b><span>No. kendaraan</span><b>' + esc(o.truk || '—') + '</b>' +
-    '<span>Rit</span><b>' + esc(o.rit || '—') + '</b><span>Sopir</span><b>' + esc(o.sopir || '') + '&nbsp;</b></div></div></div>' +
+    '<span>Rit</span><b>' + esc(o.rit || '—') + '</b><span>Sopir</span><b>' + esc(o.sopir || '') + '&nbsp;</b>' + (katTx ? '<span>Jenis</span><b>' + esc(katTx) + '</b>' : '') + '</div></div></div>' +
     '<table><thead><tr><th style="width:34px">No</th><th>Nama barang</th><th>No. Lot</th><th style="width:70px">Bundle</th><th style="width:70px">Pcs</th><th style="width:120px">Berat netto (kg)</th><th>Keterangan</th></tr></thead><tbody>' +
     it.map((e, i) => '<tr><td class="c">' + (i + 1) + '</td><td><b>' + esc(itemLbl(e.item)) + '</b>' + (metaOf(e.item).k ? '<br><small>' + esc(metaOf(e.item).k) + '</small>' : '') + '</td><td>' + esc(e.lot || '—') + '</td><td class="c">' + (bundleOf(e.lot, e.kg) || '—') +
       '</td><td class="n">' + (e.pcs ? fmt(e.pcs) : '—') + '</td><td class="n">' + fmt2(e.kg) + '</td><td>' + esc(e.ket.join('; ')) + '</td></tr>').join('') +
@@ -2244,6 +2271,7 @@ function editLot(id) {
       '<div><label>Shift</label><select id="e-shift" style="width:100%">' + opts(SHIFTS, r.shift) + '</select></div>' +
       '<div><label>Tungku</label><select id="e-tungku" style="width:100%">' + opts(cfg.tungku, r.tungku) + '</select></div>' +
       '<div><label>Produk</label><select id="e-alloy" style="width:100%">' + opts(cfg.alloy, r.alloy) + '</select></div>' +
+      '<div><label>Jenis</label><select id="e-kat" style="width:100%">' + [KAT_N, KAT_T].map(k => '<option' + (katOf(d) === k ? ' selected' : '') + '>' + k + '</option>').join('') + '</select></div>' +
       '<div><label>No Lot</label><input id="e-lot" value="' + esc(r.lot) + '" style="width:100%"></div>' +
       '<div><label>Keterangan</label><select id="e-ket" style="width:100%"><option value=""></option>' + opts(cfg.ket, r.ket) + '</select></div>' +
       '<div><label>Jam mulai</label><input id="e-jm" type="time" value="' + esc(r.jm) + '" style="width:100%"></div>' +
@@ -2282,13 +2310,17 @@ function editLot(id) {
       if (matTxt(r.mat) !== matTxt(nw.mat)) ch.push('Material [' + (matTxt(r.mat) || '-') + '] → [' + (matTxt(nw.mat) || '-') + ']');
       if (matTxt(r.add) !== matTxt(nw.add)) ch.push('Tambahan [' + (matTxt(r.add) || '-') + '] → [' + (matTxt(nw.add) || '-') + ']');
       [['sw','Sisa awal'],['sa','Sisa akhir'],['dross','Dross'],['lel','Lelehan'],['slud','Sludge'],['rem','Remahan'],['abu','Abu'],['fe','FE']].forEach(([k2, lb]) => { if ((+d[k2] || 0) !== (+drn[k2] || 0)) ch.push(lb + ' ' + fmt(d[k2]) + ' → ' + fmt(drn[k2])); });
+      const kat2 = v('e-kat') === KAT_T ? KAT_T : KAT_N; if (kat2 === KAT_T) drn.kat = KAT_T; else delete drn.kat;
+      if (katOf(d) !== kat2) ch.push('Jenis ' + katOf(d) + ' → ' + kat2);
       if (!ch.length) return alert('Tidak ada perubahan.');
       if (inputOf(r) !== inputOf(nw)) ch.push('(Input ' + fmt(inputOf(r)) + ' → ' + fmt(inputOf(nw)) + ' kg)');
       const ts = Date.now();
       nw.dr = {...drn, rv:ts, log:[...(d.log || []), [ts, 'Backoffice · ' + roleName(role), 'EDIT', ch.join(' · ') + ' · Alasan: ' + why, 'Backoffice']]};
       const full = {...nw, v:2}; delete full.id;
       b.disabled = true; b.textContent = 'Menyimpan…';
-      try { await col.doc(id).set(full); rows = rows.map(x => x.id === id ? {id, ...full} : x); close(); say('Lot diperbarui (' + ch.length + ' perubahan, tercatat di Riwayat).', 'ok'); }
+      try { await col.doc(id).set(full); rows = rows.map(x => x.id === id ? {id, ...full} : x);
+        for (const t2 of stoks.filter(z => z.jenis === 'TRF' && stDr(z).lotId === id && katOf(stDr(z)) !== kat2)) await invUpdate(t2, {kat:kat2}, 'JENIS LOT', (r.lot || '-') + ' → ' + kat2);   // serah terima ke FG ikut jenis baru
+        close(); say('Lot diperbarui (' + ch.length + ' perubahan, tercatat di Riwayat).', 'ok'); }
       catch (err) { b.disabled = false; b.textContent = 'Simpan perubahan'; alert('Gagal menyimpan: ' + (err.message || err.code)); }
     }
   };
@@ -2785,24 +2817,24 @@ async function act(a, v, k) {
     case 'warekap': return waOpen(waRekap());
     case 'walot': { const r = rows.find(x => x.id === v); return r && waOpen(waLot(r)); }
     case 'waplan': { const R = planRows(PL.tgl, PL.shift).filter(x => x.ip || x.op);
-      return waOpen('*[' + CO() + '] Rencana produksi ' + dmy(PL.tgl) + ' · Shift ' + PL.shift + '*\n' + (R.map(x => '• ' + x.t + ': ' + (x.alloy || '-') + ' · in ' + fmt(x.ip) + ' · out ' + fmt(x.op) + ' kg' + (x.rt ? ' · target ' + x.rt + '%' : '')).join('\n') || '(belum ada rencana)') + '\n\nDari: ' + roleName(role)); }
+      return waOpen('*[' + CO() + '] Rencana produksi ' + dmy(PL.tgl) + ' · Shift ' + PL.shift + '*\n' + (R.map(x => '• ' + x.t + ': ' + (x.alloy || '-') + (x.kat === KAT_T ? ' (TOLLING)' : '') + ' · in ' + fmt(x.ip) + ' · out ' + fmt(x.op) + ' kg' + (x.rt ? ' · target ' + x.rt + '%' : '')).join('\n') || '(belum ada rencana)') + '\n\nDari: ' + roleName(role)); }
     case 'waact': { const R = planRows(PL.tgl, PL.shift).filter(x => x.op || x.ao);
       return waOpen('*[' + CO() + '] Realisasi vs rencana ' + dmy(PL.tgl) + ' · Shift ' + PL.shift + '*\n' + (R.map(x => '• ' + x.t + ': out ' + fmt(x.ao) + ' / ' + fmt(x.op) + ' kg (' + (x.op ? Math.round(100 * x.ao / x.op) + '%' : '-') + ')' + (x.rec ? ' · rec ' + pct(x.rec) : '')).join('\n') || '(belum ada data)') + '\n\nDari: ' + roleName(role)); }
     case 'plancopy': {
       const prev = PL.shift === '2' ? [PL.tgl, '1'] : (() => { const d = new Date(PL.tgl + 'T00:00'); d.setDate(d.getDate() - 1); return [ymd(d), '2']; })();
       const R = planRows(prev[0], prev[1]); let n = 0;
-      cfg.tungku.forEach((t, i) => { const x = R[i]; if (!x.ip && !x.op) return; n++; if ($('pl-a' + i)) $('pl-a' + i).value = x.alloy; ['ip','op','rt'].forEach(k => { if ($('pl-' + k + i)) $('pl-' + k + i).value = x[k] || ''; }); });
+      cfg.tungku.forEach((t, i) => { const x = R[i]; if (!x.ip && !x.op) return; n++; if ($('pl-a' + i)) $('pl-a' + i).value = x.alloy; if ($('pl-k' + i)) $('pl-k' + i).value = x.kat; ['ip','op','rt'].forEach(k => { if ($('pl-' + k + i)) $('pl-' + k + i).value = x[k] || ''; }); });
       return say(n ? n + ' rencana disalin dari ' + dmy(prev[0]) + ' shift ' + prev[1] + '. Tekan Simpan rencana.' : 'Shift sebelumnya belum punya rencana.', n ? 'ok' : 'er');
     }
     case 'plansave': {
       const sh = shiftNow(), ts = Date.now(); let n = 0;
       try {
         for (const [i, t] of cfg.tungku.entries()) {
-          const alloy = $('pl-a' + i).value, ip = +$('pl-ip' + i).value || 0, op = +$('pl-op' + i).value || 0, rt = +$('pl-rt' + i).value || 0, old = planOf(PL.tgl, PL.shift, t);
+          const alloy = $('pl-a' + i).value, kat = $('pl-k' + i) && $('pl-k' + i).value === KAT_T ? KAT_T : KAT_N, ip = +$('pl-ip' + i).value || 0, op = +$('pl-op' + i).value || 0, rt = +$('pl-rt' + i).value || 0, old = planOf(PL.tgl, PL.shift, t);
           if (!ip && !op && !alloy && !old) continue;
           const od = old ? planDr(old) : {};
-          if (old && old.alloy === alloy && +od.ip === ip && +od.op === op && +(od.rt || 0) === rt) continue;
-          const doc = {kind:'plan', tgl:PL.tgl, shift:PL.shift, tungku:t, alloy, dr:{ip, op, rt}, ts, crew:['Backoffice · ' + roleName(role)]};
+          if (old && old.alloy === alloy && katOf(od) === kat && +od.ip === ip && +od.op === op && +(od.rt || 0) === rt) continue;
+          const doc = {kind:'plan', tgl:PL.tgl, shift:PL.shift, tungku:t, alloy, dr:{ip, op, rt, ...(kat === KAT_T ? {kat} : {})}, ts, crew:['Backoffice · ' + roleName(role)]};
           await col.doc(planId(PL.tgl, PL.shift, t)).set(doc);
           plans = plans.filter(p => !(p.tgl === PL.tgl && String(p.shift) === PL.shift && p.tungku === t)).concat(doc); n++;
         }
@@ -3016,7 +3048,7 @@ async function act(a, v, k) {
       ST.tgl = tgl;
       try {
         for (const x of L) {
-          if (a === 'invcust') await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc, src:'CUST', pihak:h('pih'), sj:sjNo, lot:x.lot, truk:h('truk'), rit:h('rit'), sopir:h('sopir'), po:h('po') || autoPo(h('pih'), x.item)}, x.pcs);
+          if (a === 'invcust') { const po = h('po') || autoPo(h('pih'), x.item); await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc, src:'CUST', pihak:h('pih'), sj:sjNo, lot:x.lot, truk:h('truk'), rit:h('rit'), sopir:h('sopir'), po, kat:katDeliv(x.lot, po)}, x.pcs); }
           else await invSave('OPNAME', x.item, x.kg, ket, tgl, {loc}, x.pcs);
         }
         LN[p] = 1; ST.b = L.length === 1 ? L[0].item : ''; ST.loc = loc;
@@ -3029,7 +3061,7 @@ async function act(a, v, k) {
       if (!canLoc('PROD')) return say('Hanya Produksi yang bisa menyerahkan lot.', 'er');
       const ids = [...document.querySelectorAll('.lotc:checked')].map(c => c.value); if (!ids.length) return say('Centang lot yang akan diserahkan.', 'er');
       const sj = $('il-sj') ? $('il-sj').value.trim() : '';
-      try { for (const id of ids) { const r = rows.find(x => x.id === id); if (r) await invSave('TRF', r.alloy, +r.out, '', wibDate(), {from:'PROD', to:'FG', st:'KIRIM', lot:r.lot || '', lotId:r.id, sj}, +r.pcs || 0); }
+      try { for (const id of ids) { const r = rows.find(x => x.id === id); if (r) await invSave('TRF', r.alloy, +r.out, '', wibDate(), {from:'PROD', to:'FG', st:'KIRIM', lot:r.lot || '', lotId:r.id, sj, kat:katOf(r.dr)}, +r.pcs || 0); }
         ST.sel = {}; say(ids.length + ' lot diserahkan ke Finish Good — menunggu diterima FG.', 'ok'); }
       catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
