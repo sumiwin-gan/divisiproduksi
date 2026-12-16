@@ -914,8 +914,8 @@ function prodPanel() {
   return '<div class="hero"><h2>' + PROD_TABS[B.tab] + '</h2><p>Charging selesai · ' + esc(a ? dmy(a) + ' s/d ' + dmy(b) : 'seluruh histori') + '</p></div>' + arcBar(a, b) +
     '<div class="card noprint">' + periodFilters(P, 'prod', true) + '<div class="chips"><button class="s" data-a="prodcsv">Unduh Excel</button><button class="s" data-a="print">Cetak / PDF</button></div></div>' +
     '<div class="sum">' + [['Lot selesai', t.n], ['Material kg', fmt(t.i)], ['Output ingot kg', fmt(t.o)], ['Besi kg', fmt(t.fe)], ['Recovery', t.ni ? (100 * t.ro / t.ni).toFixed(2) + '%' : '—'], ['Dross kg', fmt(t.d)], ['Rec dross', t.d ? (100 * t.l / t.d).toFixed(2) + '%' : '—']].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
-    '<div class="card">' + chart('Output produksi (kg)', g.map(x => [x.name, [x.o]]), ['Output'], ['#2563eb'], 'kg') + prodTable(g, 'Kelompok') +
-      chart('Output per shift', shiftCmp, SHIFTS.map(s => 'Shift ' + s), ['#2563eb', '#0d9488'], 'kg') +
+    '<div class="card"><h3 class="t">Input vs Output (kg) & Recovery</h3>' + ioChart(g.map(x => ({...(B.tab === 'prodtrend' && /^\d{4}-\d{2}-\d{2}$/.test(x.name) ? dLbl(x.name) : {p:x.name}), a:x.i, b:x.o, rr:x.ni ? x.ro / x.ni : null}))) + prodTable(g, 'Kelompok') +
+      '<h3 class="t" style="margin-top:18px">Output per shift (kg)</h3>' + lineChart(names.map(nm => B.tab === 'prodtrend' && /^\d{4}-\d{2}-\d{2}$/.test(nm) ? dLbl(nm) : {p:nm}), SHIFTS.map((sh, i) => ({n:'Shift ' + sh, c:['#2563eb', '#0d9488', '#d97706'][i % 3], v:shiftCmp.map(z => z[1][i])}))) +
       '<p class="mut">Output dihitung ke shift yang tercatat di lot (tidak dipecah walau lintas shift).</p>' +
       '<h3 class="t">Detail lot selesai</h3><div class="tw">' + tb(DETAIL_HEAD, l.map(r => detailRow(r, false)).join('')) + '</div></div>';
 }
@@ -1997,29 +1997,32 @@ function rptSort(P) {
 }
 
 /* ---------- D. Daily Report Produksi (per mesin) ---------- */
-/* Grafik Input vs Output (batang) + Recovery % (garis) untuk laporan — SVG, ikut tercetak */
-function ioChart(L, o) {
-  o = Object.assign({la:'Input (kg)', lb:'Output (kg)', lr:'Recovery', ca:'#94a3b8', cb:'#c00000', cr:'#15803d'}, o || {});
-  if (!L.length) return '<p style="text-align:center;color:#888;margin:10px 0">Belum ada data untuk grafik</p>';
-  const n = L.length, W = Math.max(560, Math.min(980, 160 + n * 90), n * 46), H = 320, pl = 58, pr = 52, pt = 40, pb = 62, cw = (W - pl - pr) / n, bw = Math.max(5, Math.min(26, cw * .34));
-  const mx = Math.max(1, ...L.map(x => Math.max(x.a, x.b))) * 1.15, rs = L.filter(x => x.a > 0 && x.b > 0).map(x => x.b / x.a), mr = Math.max(1, ...rs) * 1.12;
-  const y = v => pt + (H - pt - pb) * (1 - v / mx), yr = v => pt + (H - pt - pb) * (1 - v / mr), cx = i => pl + cw * i + cw / 2, big = n <= 14;
-  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" xmlns="http://www.w3.org/2000/svg" style="font:11px Arial;display:block;margin:6px auto 4px;max-width:' + W + 'px">';
+/* Grafik garis (SVG, ikut tercetak). cats: [{p, p2}], series: [{n, c, v:[...], right (sumbu % kanan), dash}] */
+function lineChart(cats, series, o) {
+  o = o || {}; const n = cats.length;
+  if (!n || !series.some(z => z.v.some(v => v))) return '<p style="text-align:center;color:#888;margin:10px 0">Belum ada data untuk grafik</p>';
+  const W = Math.max(560, Math.min(980, 200 + n * 80), n * 40), H = 330, pl = 60, pr = 54, pt = 44, pb = 50, cw = (W - pl - pr) / Math.max(1, n);
+  const L = series.filter(z => !z.right), R = series.filter(z => z.right), big = n <= 16;
+  const mx = Math.max(1, ...L.flatMap(z => z.v.map(v => +v || 0))) * 1.18, mr = Math.max(1, ...R.flatMap(z => z.v.map(v => +v || 0))) * 1.15;
+  const x = i => pl + cw * i + cw / 2, y = v => pt + (H - pt - pb) * (1 - v / mx), yr = v => pt + (H - pt - pb) * (1 - v / mr);
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" xmlns="http://www.w3.org/2000/svg" style="font:11px Arial;display:block;margin:6px auto 4px;max-width:' + W + 'px">', top = '';
   for (let i = 0; i <= 4; i++) { const v = mx * i / 4, yy = y(v); s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="#e5e7eb"/><text x="' + (pl - 6) + '" y="' + (yy + 4) + '" text-anchor="end" fill="#555">' + kgI(v) + '</text>'; }
-  for (let i = 0; i <= 4; i++) { const v = mr * i / 4; s += '<text x="' + (W - pr + 6) + '" y="' + (yr(v) + 4) + '" fill="' + o.cr + '">' + Math.round(v * 100) + '%</text>'; }
-  let top = '';
-  L.forEach((x, i) => { const c = cx(i);
-    s += '<rect x="' + (c - bw - 1) + '" y="' + y(x.a) + '" width="' + bw + '" height="' + Math.max(0, y(0) - y(x.a)) + '" fill="' + o.ca + '" rx="2"><title>' + esc(x.p) + ' · ' + o.la + ': ' + fmt(x.a) + '</title></rect>' +
-      '<rect x="' + (c + 1) + '" y="' + y(x.b) + '" width="' + bw + '" height="' + Math.max(0, y(0) - y(x.b)) + '" fill="' + o.cb + '" rx="2"><title>' + esc(x.p) + ' · ' + o.lb + ': ' + fmt(x.b) + '</title></rect>';
-    if (big) { const hl = ' stroke="#fff" stroke-width="3" paint-order="stroke"'; if (x.a) top += '<text x="' + (c - bw / 2 - 1) + '" y="' + (y(x.a) - 5) + '" text-anchor="end" font-size="9.5" fill="#475569"' + hl + '>' + kgI(x.a) + '</text>'; if (x.b) top += '<text x="' + (c + bw / 2 + 3) + '" y="' + (y(x.b) - 5) + '" text-anchor="start" font-size="9.5" fill="' + o.cb + '" font-weight="bold"' + hl + '>' + kgI(x.b) + '</text>'; }
-    s += '<text x="' + c + '" y="' + (H - pb + 16) + '" text-anchor="middle" font-weight="bold" font-size="' + (big ? 11 : 10) + '">' + esc(x.p) + '</text>' + (x.p2 ? '<text x="' + c + '" y="' + (H - pb + 29) + '" text-anchor="middle" fill="#666" font-size="9.5">' + esc(x.p2) + '</text>' : '') +
-      (big && x.a > 0 && x.b > 0 ? '<text x="' + c + '" y="' + (H - pb + (x.p2 ? 43 : 30)) + '" text-anchor="middle" font-size="10" font-weight="bold" fill="' + o.cr + '">' + (x.b / x.a * 100).toFixed(1).replace('.', ',') + '%</text>' : ''); });
-  const pts = L.map((x, i) => x.a > 0 && x.b > 0 ? [cx(i), yr(x.b / x.a), x.b / x.a] : null);
-  let seg = []; const segs = []; pts.forEach(q => { if (q) seg.push(q); else if (seg.length) { segs.push(seg); seg = []; } }); if (seg.length) segs.push(seg);
-  segs.forEach(g => { s += '<polyline fill="none" stroke="' + o.cr + '" stroke-width="2" points="' + g.map(q => q[0] + ',' + q[1]).join(' ') + '"/>'; });
-  pts.forEach(q => { if (!q) return; s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="3.5" fill="#fff" stroke="' + o.cr + '" stroke-width="2"><title>' + o.lr + ' ' + (q[2] * 100).toFixed(1).replace('.', ',') + '%</title></circle>'; });
-  s += top + '<g transform="translate(' + (W / 2 - 190) + ',12)"><rect width="12" height="10" fill="' + o.ca + '"/><text x="16" y="9">' + o.la + '</text><rect x="130" width="12" height="10" fill="' + o.cb + '"/><text x="146" y="9">' + o.lb + '</text><line x1="262" x2="280" y1="5" y2="5" stroke="' + o.cr + '" stroke-width="2"/><circle cx="271" cy="5" r="3" fill="#fff" stroke="' + o.cr + '" stroke-width="2"/><text x="285" y="9">' + o.lr + '</text></g>';
+  if (R.length) for (let i = 0; i <= 4; i++) { const v = mr * i / 4; s += '<text x="' + (W - pr + 6) + '" y="' + (yr(v) + 4) + '" fill="' + R[0].c + '">' + Math.round(v * 100) + '%</text>'; }
+  cats.forEach((c, i) => { s += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + pt + '" y2="' + (H - pb) + '" stroke="#f3f4f6"/><text x="' + x(i) + '" y="' + (H - pb + 16) + '" text-anchor="middle" font-weight="bold" font-size="' + (big ? 11 : 9.5) + '">' + esc(c.p) + '</text>' + (c.p2 ? '<text x="' + x(i) + '" y="' + (H - pb + 29) + '" text-anchor="middle" fill="#666" font-size="9.5">' + esc(c.p2) + '</text>' : ''); });
+  const hl = ' stroke="#fff" stroke-width="3" paint-order="stroke"';
+  series.forEach((z, si) => { const Y = z.right ? yr : y, pts = z.v.map((v, i) => v || v === 0 && !z.right ? [x(i), Y(+v || 0), +v || 0] : null);
+    let seg = [], segs = []; pts.forEach(q => { if (q) seg.push(q); else if (seg.length) { segs.push(seg); seg = []; } }); if (seg.length) segs.push(seg);
+    segs.forEach(g => { s += '<polyline fill="none" stroke="' + z.c + '" stroke-width="' + (z.right ? 2 : 2.6) + '" stroke-linejoin="round"' + (z.dash ? ' stroke-dasharray="6 4"' : '') + ' points="' + g.map(q => q[0] + ',' + q[1]).join(' ') + '"/>'; });
+    pts.forEach((q, i) => { if (!q) return; const lb = z.right ? (q[2] * 100).toFixed(1).replace('.', ',') + '%' : kgI(q[2]);
+      s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + (z.right ? 3.5 : 4.5) + '" fill="#fff" stroke="' + z.c + '" stroke-width="2.4"><title>' + esc(cats[i].p) + ' · ' + esc(z.n) + ': ' + (z.right ? lb : fmt(q[2]) + ' kg') + '</title></circle>';
+      if (big && q[2]) top += '<text x="' + q[0] + '" y="' + (q[1] + (si === 1 && !z.right ? 17 : -9)) + '" text-anchor="middle" font-size="10" font-weight="bold" fill="' + z.c + '"' + hl + '>' + lb + '</text>'; }); });
+  let lx = 0; s += top + '<g transform="translate(' + (W / 2 - series.length * 62) + ',14)">' + series.map(z => { const g = '<line x1="' + lx + '" x2="' + (lx + 22) + '" y1="5" y2="5" stroke="' + z.c + '" stroke-width="2.6"' + (z.dash ? ' stroke-dasharray="6 4"' : '') + '/><circle cx="' + (lx + 11) + '" cy="5" r="3.5" fill="#fff" stroke="' + z.c + '" stroke-width="2"/><text x="' + (lx + 27) + '" y="9">' + esc(z.n) + '</text>'; lx += 27 + z.n.length * 6.2 + 18; return g; }).join('') + '</g>';
   return s + '</svg>';
+}
+/* Input vs Output + Recovery (garis) */
+function ioChart(L, o) {
+  o = Object.assign({la:'Input (kg)', lb:'Output (kg)', lr:'Recovery', ca:'#64748b', cb:'#c00000', cr:'#15803d'}, o || {});
+  return lineChart(L.map(x => ({p:x.p, p2:x.p2})), [{n:o.la, c:o.ca, v:L.map(x => x.a)}, {n:o.lb, c:o.cb, v:L.map(x => x.b)}, {n:o.lr, c:o.cr, right:true, dash:true, v:L.map(x => x.a > 0 && x.b > 0 ? (x.rr ?? x.b / x.a) : null)}]);
 }
 const chSec = (t, L, o) => rpSec(t) + '<div style="overflow-x:auto">' + ioChart(L, o) + '</div>';
 const dLbl = x => { const d = new Date(x + 'T00:00:00'); return {p:x.slice(8, 10) + '/' + x.slice(5, 7), p2:['Min','Sen','Sel','Rab','Kam','Jum','Sab'][d.getDay()]}; };
@@ -2092,12 +2095,12 @@ function rptLel(P, SH) {
   h += rpSec('A. PER MESIN') + rpT([['Mesin'], ['Lot selesai', 1], ['Material (kg)', 1], ['Dross (kg)', 1], ['% Dross', 1], ['Lelehan MRM (kg)', 1], ['Rec dross', 1], ['Abu (kg)', 1], ['Sludge (kg)', 1], ['Remahan (kg)', 1], ['FE (kg)', 1]],
     (R2.map(x => '<tr>' + tdR('<b>' + esc(x.t) + '</b>') + tdR(x.n, 'n') + tdR(fmt(x.m), 'n') + tdR(fmt(x.dr), 'n') + tdR(x.pd ? pctR(x.pd) : '-', 'n') + tdR(fmt(x.le), 'n hl') + tdR(x.dr ? pctR(x.rd) : '-', 'n') + tdR(fmt(x.abu), 'n') + tdR(fmt(x.sl), 'n') + tdR(fmt(x.rm), 'n') + tdR(fmt(x.fe), 'n') + '</tr>').join('') || '<tr><td colspan="11" class="cc">Belum ada data</td></tr>') +
     '<tr class="tot"><td>TOTAL</td><td class="n">' + T('n') + '</td><td class="n">' + fmt(T('m')) + '</td><td class="n">' + fmt(TD) + '</td><td class="n">' + (TM && TD ? pctR(sum(F, drOf) / TM) : '-') + '</td><td class="n">' + fmt(TL) + '</td><td class="n">' + (TD ? pctR(TL / TD) : '-') + '</td><td class="n">' + fmt(TA) + '</td><td class="n">' + fmt(T('sl')) + '</td><td class="n">' + fmt(T('rm')) + '</td><td class="n">' + fmt(T('fe')) + '</td></tr>');
-  h += chSec('GRAFIK DROSS vs LELEHAN PER MESIN', R2.filter(x => x.dr || x.le).map(x => ({p:x.t, a:x.dr, b:x.le})), {la:'Dross (kg)', lb:'Lelehan MRM (kg)', lr:'Rec dross', ca:'#a8a29e', cb:'#c2410c', cr:'#15803d'});
+  h += chSec('GRAFIK DROSS vs LELEHAN PER MESIN', R2.filter(x => x.dr || x.le).map(x => ({p:x.t, a:x.dr, b:x.le})), {la:'Dross (kg)', lb:'Lelehan MRM (kg)', lr:'Rec dross', ca:'#78716c', cb:'#c2410c', cr:'#15803d'});
   if (!P.one) { const dd = daysOf(P).map(x => { const d = DL.filter(r => r.tgl === x), u = USE.filter(z => z.r.tgl === x); return {x, dr:sum(d, drOf), le:sum(d, lelOf), u:u.reduce((a, z) => a + z.kg, 0)}; }).filter(z => z.dr || z.le || z.u);
     h += rpSec('B. REKAP PER HARI') + rpT([['Tanggal'], ['Dross (kg)', 1], ['Lelehan MRM (kg)', 1], ['Rec dross', 1], ['Lelehan dipakai ulang (kg)', 1]],
       (dd.map(z => '<tr>' + tdR(dHari(z.x)) + tdR(fmt(z.dr), 'n') + tdR(fmt(z.le), 'n') + tdR(z.dr ? pctR(z.le / z.dr) : '-', 'n') + tdR(fmt(z.u), 'n') + '</tr>').join('') || '<tr><td colspan="5" class="cc">Belum ada data</td></tr>') +
       '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TD) + '</td><td class="n">' + fmt(TL) + '</td><td class="n">' + (TD ? pctR(TL / TD) : '-') + '</td><td class="n">' + fmt(TU) + '</td></tr>') +
-      chSec('GRAFIK DROSS vs LELEHAN PER HARI', dd.filter(z => z.dr || z.le).map(z => ({...dLbl(z.x), a:z.dr, b:z.le})), {la:'Dross (kg)', lb:'Lelehan MRM (kg)', lr:'Rec dross', ca:'#a8a29e', cb:'#c2410c', cr:'#15803d'}); }
+      chSec('GRAFIK DROSS vs LELEHAN PER HARI', dd.filter(z => z.dr || z.le).map(z => ({...dLbl(z.x), a:z.dr, b:z.le})), {la:'Dross (kg)', lb:'Lelehan MRM (kg)', lr:'Rec dross', ca:'#78716c', cb:'#c2410c', cr:'#15803d'}); }
   h += rpSec((P.one ? 'B' : 'C') + '. DETAIL PER LOT') + rpT([['Tanggal'], ['Shift', 0], ['Mesin'], ['No. Lot'], ['Produk'], ['Dross (kg)', 1], ['Lelehan (kg)', 1], ['Rec dross', 1], ['Abu (kg)', 1]],
     DL.map(r => '<tr>' + tdR(dmy(r.tgl)) + tdR(esc(r.shift), 'cc') + tdR(esc(r.tungku)) + tdR(esc(r.lot || '-')) + tdR(esc(r.alloy || '-')) + tdR(fmt(drOf(r)), 'n') + tdR(fmt(lelOf(r)), 'n') + tdR(drOf(r) ? pctR(recDrOf(r)) : '-', 'n') + tdR(drOf(r) ? fmt(abuOf(r)) : '-', 'n') + '</tr>').join('') || '<tr><td colspan="9" class="cc">Belum ada dross / lelehan tercatat</td></tr>');
   h += rpSec((P.one ? 'C' : 'D') + '. LELEHAN DIPAKAI ULANG KE TUNGKU') + rpT([['Tanggal'], ['Shift', 0], ['Mesin'], ['No. Lot'], ['Bahan'], ['Kg', 1]],
