@@ -1008,7 +1008,7 @@ const myDiv = () => RR(role)[2] || '', myJab = () => RR(role)[3] || '';
 const allDiv = () => myDiv() === 'ALL';
 const isMgr = () => allDiv() || myJab() === 'M';
 const canLoc = loc => allDiv() || myDiv() === loc;          // boleh mencatat transaksi stok divisi itu
-const seeLoc = loc => canLoc(loc) || myJab() === 'M';      // Manager divisi lain boleh melihat
+const seeLoc = loc => canLoc(loc);                         // Manager hanya divisinya sendiri; semua divisi = Manajemen (Factory Manager / Admin Sistem)
 const canItem = () => isMgr() || role === 'SPVPPIC';
 const locOf = d => stDr(d).loc || 'PPIC';
 const srcOf = d => stDr(d).src || (d.jenis === 'KELUAR' ? 'JUAL' : 'BELI');
@@ -1841,7 +1841,7 @@ function rptProd(P, SH) {
 const AR = {ALL:'Semua arah', PP:'PPIC → Produksi', PF:'Produksi → Finish Good'};
 function rptSt(P) {
   const ar = (B.rd || {}).ar || 'ALL';
-  const L = stoks.filter(d => d.jenis === 'TRF' && stDr(d).from !== stDr(d).to && inP(P, d.tgl) && (ar === 'ALL' || (ar === 'PP' ? stDr(d).from === 'PPIC' && stDr(d).to === 'PROD' : stDr(d).from === 'PROD' && stDr(d).to === 'FG'))).sort((a, b) => +a.ts - +b.ts);
+  const L = stoks.filter(d => d.jenis === 'TRF' && stDr(d).from !== stDr(d).to && (canLoc(stDr(d).from) || canLoc(stDr(d).to)) && inP(P, d.tgl) && (ar === 'ALL' || (ar === 'PP' ? stDr(d).from === 'PPIC' && stDr(d).to === 'PROD' : stDr(d).from === 'PROD' && stDr(d).to === 'FG'))).sort((a, b) => +a.ts - +b.ts);
   const T = L.filter(d => stDr(d).st === 'TERIMA'), sl = d => (+stDr(d).kgT || 0) - (+d.kg || 0);
   const tk = T.reduce((a, d) => a + (+d.kg || 0), 0), tt = T.reduce((a, d) => a + (+stDr(d).kgT || 0), 0), nS = T.filter(d => Math.abs(sl(d)) > 0.0001).length;
   const by = d => (d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, ''), byT = d => String(stDr(d).byT || '').replace(/^(Backoffice|Gudang) · /, '');
@@ -2689,28 +2689,29 @@ const NAV_IC = {
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>'
 };
 const navIc = k => '<svg viewBox="0 0 24 24">' + (NAV_IC[k] || NAV_IC[k.startsWith('prod') ? 'prod' : k.startsWith('mp') ? 'mp' : 'lap']) + '</svg>';
-/* Menu per divisi: Admin / Manager / Factory Manager melihat semua; Supervisor = Produksi; PPIC; Finish Good */
-const PROD_ROLE = () => allDiv() || myDiv() === 'PROD' || myJab() === 'M';   // laporan produksi
+/* Menu per divisi: hanya Manajemen (Factory Manager / Admin Sistem) melihat semua; jabatan lain (termasuk Manager) = divisinya sendiri */
+const PROD_ROLE = () => allDiv() || myDiv() === 'PROD';   // laporan produksi
 function tabOk(t) {
-  if (['itemP','itemM','mitra','hist','pin'].includes(t)) return true;
+  if (['itemP','itemM','mitra','pin'].includes(t)) return true;
+  if (t === 'hist') return PROD_ROLE();   // riwayat tungku = data Produksi
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
   if (t === 'fgTrf' || t === 'fgLs') return seeLoc('FG');
-  if (t === 'coa') return seeLoc('FG') || PROD_ROLE() || isMgr();
+  if (t === 'coa') return canLoc('FG') || PROD_ROLE();
   if (t === 'stokIO') return can('opname') && sioLocs().length > 0;
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
-  if (t === 'rplan') return canLoc('FG') || canLoc('PPIC') || isMgr();
-  if (t === 'rDel') return seeLoc('FG') || isMgr();   // laporan Delivery FG: Finish Good + Manager (bukan PPIC)
+  if (t === 'rplan') return canLoc('FG') || canLoc('PPIC');
+  if (t === 'rDel') return canLoc('FG');   // laporan Delivery FG: Finish Good + Manajemen
   if (t === 'rMgt') return PROD_ROLE() || canLoc('PPIC');
   if (t === 'rProd' || t === 'rLel') return PROD_ROLE();
   if (t === 'rSt') return seeLoc('PPIC') || seeLoc('PROD') || seeLoc('FG');
-  if (t === 'rTmb' || t === 'tmbTl') return seeLoc('PPIC') || isMgr();
+  if (t === 'rTmb' || t === 'tmbTl') return canLoc('PPIC');
   if (t === 'rPlan') return PROD_ROLE() || myDiv() === 'PPIC';
   if (t === 'staff') return staffBags().length > 0;
   if (t === 'sehat') return allDiv();
   if (t === 'sj') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'mrp' || t === 'kap') return PROD_ROLE() || myDiv() === 'PPIC';
   if (t === 'maint') return PROD_ROLE();
-  if (t === 'rSort') return canLoc('PPIC') || isMgr();
+  if (t === 'rSort') return canLoc('PPIC');
   if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
   if (t === 'plan') return PROD_ROLE() || myDiv() === 'PPIC';
   if (t === 'settings') return can('settings'); if (t === 'mst') return can('master');
@@ -2742,7 +2743,7 @@ function navHtml() {
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
-    '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') +
+    (tabOk('hist') ? '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') : '') +
     '<small>ADMINISTRASI</small>' + b('stokIO', 'Impor / Ekspor Stok') + b('sehat', 'Kesehatan Sistem') + b('staff', 'Petugas Gudang (HP)') + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
     '<div class="logout"><button data-a="logout">' + navIc('logout') + '<span>Keluar</span></button></div></aside>';
 }
@@ -2853,7 +2854,8 @@ const ROLES = [['ADMPROD','Admin Produksi','PROD','A'], ['SPVPROD','Supervisor P
 /* Hak akses per jabatan:
    Admin      : input transaksi divisinya (terima, kirim, serah terima), lihat laporan divisinya.
    Supervisor : + stok opname, edit data lot & status tungku (Produksi), rencana produksi (Produksi/PPIC), Data Master (Produksi), produk & material (PPIC).
-   Manager    : + hapus data, lihat semua divisi, atur PIN jabatan di divisinya, jam shift (Produksi). */
+   Manager    : + hapus data, atur PIN jabatan di divisinya, jam shift (Produksi). Hanya divisinya sendiri.
+   Manajemen (Factory Manager / Admin Sistem): semua divisi. */
 const SM = () => ['S','M'].includes(myJab());
 const PERMS = {
   pin: () => true, stok: () => true,
