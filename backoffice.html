@@ -1540,7 +1540,7 @@ const inP = (P, tgl) => tgl >= P.from && tgl <= P.to;
 const daysOf = P => { const L = []; for (let x = P.from; x <= P.to && L.length < 400; x = rAdd(x, 1)) L.push(x); return L; };
 const noteId = (t, d) => 'note-' + t + '-' + d;
 const noteOf = (t, d) => { const n = rptDocs.find(x => x.id === noteId(t, d)); return n ? pdr(n) : {}; };
-const NOTE_LB = {PLN:['Catatan pencapaian', 'Rencana tindak lanjut'], TMB:['Catatan selisih timbang', 'Keterangan untuk supplier'], STR:['Catatan serah terima', 'Keterangan tambahan'], PRD:['Catatan produksi', 'Keterangan tambahan'], DEL:['Keterangan PO', 'Keterangan delivery hari ini'], MGT:['Noted / temuan harian (satu baris = satu poin)', 'Rencana tindak lanjut (satu baris = satu poin)'], SRT:['Catatan sorting', 'Keterangan delivery GAN'], LEL:['Catatan dross & lelehan', 'Keterangan tambahan']};
+const NOTE_LB = {PLN:['Catatan pencapaian', 'Rencana tindak lanjut'], TMB:['Catatan selisih timbang', 'Keterangan untuk supplier'], STR:['Catatan serah terima', 'Keterangan tambahan'], PRD:['Catatan produksi', 'Keterangan tambahan'], DEL:['Keterangan PO', 'Keterangan delivery hari ini'], MGT:['Noted / temuan harian (satu baris = satu poin)', 'Rencana tindak lanjut (satu baris = satu poin)'], SRT:['Catatan sorting', 'Keterangan delivery GAN'], LEL:['Catatan dross & lelehan', 'Keterangan tambahan'], QCR:['Catatan QC', 'Tindak lanjut lot NG']};
 const noteForm = (t, d, lb) => { const n = noteOf(t, d); return '<details class="card"' + (n.a || n.b ? '' : ' open') + '><summary><b>Catatan laporan ' + (lb || dmy(d)) + '</b> <small class="mut">(ikut tercetak di laporan)</small></summary>' +
   field(NOTE_LB[t][0], '<textarea id="rn-a" rows="3" style="width:100%">' + esc(n.a || '') + '</textarea>') + field(NOTE_LB[t][1], '<textarea id="rn-b" rows="3" style="width:100%">' + esc(n.b || '') + '</textarea>') +
   '<div style="margin-top:10px"><button class="s" data-a="rpnote" data-v="' + t + '" data-k="' + d + '" style="width:auto">Simpan catatan</button></div></details>'; };
@@ -2013,12 +2013,12 @@ function rptPlan(P, SH) {
   h += '<div class="foot">Output aktual = lot yang sudah selesai di tungku, tanggal & shift itu, dengan produk dan jenis (Tolling / Non Tolling) yang sama dengan baris rencana. Hijau = tercapai (aktual ≥ plan), merah = di bawah target. Baris kuning = diproduksi tapi tidak ada di rencana.</div>' + (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
-const RPT_TABS = {rPlan:'Rencana vs Realisasi', rTmb:'Selisih Timbang Kendaraan', rSt:'Serah Terima Barang', rProd:'Report Produksi', rDel:'Delivery Finish Good', rMgt:'Management Produksi & Incoming', rSort:'Sorting Plant', rLel:'Dross & Lelehan'};
+const RPT_TABS = {rPlan:'Rencana vs Realisasi', rTmb:'Selisih Timbang Kendaraan', rSt:'Serah Terima Barang', rProd:'Report Produksi', rDel:'Delivery Finish Good', rMgt:'Management Produksi & Incoming', rSort:'Sorting Plant', rLel:'Dross & Lelehan', rQc:'Laporan Hasil QC'};
 function rptPanel(t) {
   const P = rPer(), sh = (B.rd || {}).sh || '';
-  const doc = t === 'rPlan' ? rptPlan(P, sh) : t === 'rTmb' ? rptTmb(P) : t === 'rSt' ? rptSt(P) : t === 'rProd' ? rptProd(P, sh) : t === 'rDel' ? rptDel(P) : t === 'rMgt' ? rptMgt(P) : t === 'rLel' ? rptLel(P, sh) : rptSort(P);
-  const code = {rPlan:'PLN', rTmb:'TMB', rSt:'STR', rProd:'PRD', rDel:'DEL', rMgt:'MGT', rSort:'SRT', rLel:'LEL'}[t], nt = noteForm(code, P.key, P.one ? dmy(P.from) : P.label);
-  const hint = {rPlan:'Rencana Produksi (sampai 4 baris per tungku per shift) dibandingkan dengan lot yang selesai di tablet operator. Hijau = tercapai, merah = di bawah target.', rTmb:'Satu baris per mobil: supplier, barang, netto mobil (isi − kosong), berat diterima (jumbo bag), dan selisihnya. Pilih supplier untuk laporan yang dikirim ke supplier.', rSt:'Kiriman antar divisi (PPIC → Produksi, Produksi → FG): berat kirim vs berat terima, selisih timbangan, petugas, dan foto. Data dari backoffice dan aplikasi HP.', rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Incoming PPIC dan rencana material datang.', rLel:'Data dari lot di tablet operator: dross, lelehan hasil pres MRM, abu, sludge, remahan, FE, dan lelehan yang dimasukkan lagi ke tungku.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.'}[t];
+  const doc = t === 'rPlan' ? rptPlan(P, sh) : t === 'rTmb' ? rptTmb(P) : t === 'rSt' ? rptSt(P) : t === 'rProd' ? rptProd(P, sh) : t === 'rDel' ? rptDel(P) : t === 'rMgt' ? rptMgt(P) : t === 'rLel' ? rptLel(P, sh) : t === 'rQc' ? rptQc(P) : rptSort(P);
+  const code = {rPlan:'PLN', rTmb:'TMB', rSt:'STR', rProd:'PRD', rDel:'DEL', rMgt:'MGT', rSort:'SRT', rLel:'LEL', rQc:'QCR'}[t], nt = noteForm(code, P.key, P.one ? dmy(P.from) : P.label);
+  const hint = {rPlan:'Rencana Produksi (sampai 4 baris per tungku per shift) dibandingkan dengan lot yang selesai di tablet operator. Hijau = tercapai, merah = di bawah target.', rTmb:'Satu baris per mobil: supplier, barang, netto mobil (isi − kosong), berat diterima (jumbo bag), dan selisihnya. Pilih supplier untuk laporan yang dikirim ke supplier.', rSt:'Kiriman antar divisi (PPIC → Produksi, Produksi → FG): berat kirim vs berat terima, selisih timbangan, petugas, dan foto. Data dari backoffice dan aplikasi HP.', rProd:'Data dari lot di tablet operator (per tungku) dan riwayat kuras.', rDel:'Data dari PO Customer, Kirim ke customer (FG) dan Rencana Kirim. Periode harian: rekap PO dihitung dari awal bulan.', rMgt:'Target dari Rencana Produksi, actual dari lot yang selesai, incoming dari Incoming PPIC dan rencana material datang.', rLel:'Data dari lot di tablet operator: dross, lelehan hasil pres MRM, abu, sludge, remahan, FE, dan lelehan yang dimasukkan lagi ke tungku.', rSort:'Data dari stok PPIC, Hasil Sortir, dan Kirim Barang ke PT (GAN) beserta rencananya.', rQc:'Semua lot produksi pada periode ini beserta hasil uji QC (OK / NG / belum diuji), komposisi, dan petugas QC. Data dari menu Input Hasil QC.'}[t];
   return '<div class="hero noprint"><h2>' + RPT_TABS[t] + ' · ' + MODES[P.m] + '</h2><p>' + hint + '</p></div>' + rptCtrl(t) + arcBar(t === 'rDel' && P.m === 'D' ? P.d.slice(0, 8) + '01' : P.from, P.to) + nt + '<div class="rpwrap">' + doc + '</div>';
 }
 
@@ -2139,26 +2139,84 @@ function coaData(o) {
 function coaPanel() {
   const all = sjList().filter(o => o.loc === 'FG'), m = COAF.m || wibDate().slice(0, 7), q = COAF.q.trim().toUpperCase();
   const F = all.filter(o => o.tgl.slice(0, 7) === m && (!q || [o.sj, o.pihak, o.truk, ...o.po.map(poNo)].join(' ').toUpperCase().includes(q)));
-  const sel = B.coa ? all.find(o => o.key === B.coa.key) : null, canStd = isMgr() || allDiv() || PROD_ROLE() || canLoc('FG');
-  let h = '<div class="hero"><h2>Certificate of Analysis (COA)</h2><p>COA dibuat otomatis dari pengiriman Finish Good: lot yang dikirim, pcs & berat, dan hasil QC tiap lot dari tablet operator. Tidak perlu isi template manual.</p></div>';
+  const sel = B.coa ? all.find(o => o.key === B.coa.key) : null;
+  let h = '<div class="hero"><h2>Certificate of Analysis (COA)</h2><p>COA dibuat otomatis dari pengiriman Finish Good: lot yang dikirim, pcs & berat, dan hasil uji tiap lot dari menu Input Hasil QC. Tidak perlu isi template manual.</p></div>';
   if (sel) { const D = coaData(sel), C = B.coa, std = coaStd();
     h += '<div class="card" style="border-left:4px solid #15803d"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">COA · ' + esc(sel.sj || 'tanpa nomor') + ' · ' + esc(sel.pihak) + '</h2><button class="s" data-a="coaclose" style="width:auto">← Kembali ke daftar</button></div>' +
-      (D.miss.length ? '<div class="msg er" style="margin-top:10px">' + D.miss.length + ' lot belum punya hasil QC: ' + esc(D.miss.map(g => g.lot || '(tanpa lot)').join(', ')) + '. Isi di tablet saat SPEC OK (form QC harus aktif di Data Master), atau lewat Edit lot.</div>' : '') +
+      (D.miss.length ? '<div class="msg er" style="margin-top:10px">' + D.miss.length + ' lot belum punya hasil QC: ' + esc(D.miss.map(g => g.lot || '(tanpa lot)').join(', ')) + '. Isi dulu di menu Input Hasil QC.</div>' : '') +
       '<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">' + field('Certificate No.', '<input id="coa-no" value="' + esc(C.no) + '">') + field('Our Sales Order No', '<input id="coa-so" value="' + esc(C.so) + '">') +
       field('Specification', '<input id="coa-sp" value="' + esc(C.sp) + '">') + field('Purchase Order No', '<input id="coa-po" value="' + esc(C.po) + '">') + '</div>' +
       '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="coaprint" style="width:auto">🖨 Cetak / Simpan PDF</button><button class="s" data-a="coaxl" style="width:auto;border-color:#15803d;color:#15803d">⬇ Excel</button></div></div>' +
       '<div class="card"><h2>Pratinjau</h2><div class="tw">' + tb([['No Melting'], ['Produk'], ['No of PCs', 1], ...D.E.map(e => [e, 1]), ['Weight (kg)', 1]],
         D.L.map(g => '<tr' + (g.has ? '' : ' style="background:#fef2f2"') + '><td><b>' + esc(g.lot || '—') + '</b>' + (g.root !== g.lot ? '<br><small class="mut">QC lot ' + esc(g.root) + '</small>' : '') + '</td><td>' + esc(g.item) + '</td><td class="n">' + fmt(g.pcs) + '</td>' + D.E.map(e => '<td class="n">' + (g.el[e] == null ? '—' : e === 'Al' ? f1(g.el[e]) : f3(g.el[e])) + '</td>').join('') + '<td class="n">' + fmt(g.kg) + '</td></tr>').join('') +
         '<tr class="tot"><td colspan="2">TOTAL / act. average</td><td class="n">' + fmt(D.tp) + '</td>' + D.E.map(e => '<td class="n">' + (D.avg[e] == null ? '' : e === 'Al' ? f1(D.avg[e]) : f3(D.avg[e])) + '</td>').join('') + '<td class="n">' + fmt(D.tk) + '</td></tr>') + '</div></div>' +
-      '<div class="card"><h2>Standar komposisi produk</h2><p class="mut" style="margin-top:0">Diisi sekali per produk, tersimpan untuk COA berikutnya (baris "Standard" di COA). Boleh angka atau teks rentang, mis. 0,8–1,2.</p>' +
-        D.items.map(it => { const S2 = std[it] || {}, el = S2.el || {}; return '<div style="margin:10px 0"><b>' + esc(it) + '</b><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">' + field('Specification', '<input id="cs-sp-' + esc(it) + '" value="' + esc(S2.spec || '') + '" style="width:150px"' + (canStd ? '' : ' disabled') + '>') +
-          D.E.map(e => field(e, '<input id="cs-' + e + '-' + esc(it) + '" value="' + esc(el[e] ?? '') + '" style="width:78px"' + (canStd ? '' : ' disabled') + '>')).join('') + '</div></div>'; }).join('') +
-        '<div class="row" style="gap:12px;flex-wrap:wrap;align-items:end">' + field('Kode form COA', '<input id="coa-code" value="' + esc(std._code || 'FO/QC/02/R0') + '" style="width:150px"' + (canStd ? '' : ' disabled') + '>') + (canStd ? '<button class="s" data-a="coastd" style="width:auto">Simpan standar</button>' : '') + '</div></div>';
+      '<div class="card"><p class="mut" style="margin:0">Baris "Standard" di COA diambil dari menu <b>Standar Spec COA</b>.</p></div>';
     return h; }
   h += '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">' + field('Bulan', '<input type="month" id="coa-m" value="' + esc(m) + '">') + field('Cari (no SJ, customer, truk, PO)', '<input id="coa-q" value="' + esc(COAF.q) + '">') + '<button class="s" data-a="coafind" style="width:auto">Tampilkan</button></div></div>' + arcBar(m + '-01', monEnd(m + '-01')) +
     '<div class="card"><h2>' + F.length + ' pengiriman Finish Good</h2>' + (F.length ? '<div class="tw">' + tb([['No. Surat Jalan'], ['Tanggal'], ['Customer'], ['Produk'], ['Lot', 1], ['QC lengkap'], ['Total kg', 1], ['']], F.map(o => { const D = coaData(o), ok = !D.miss.length;
       return '<tr><td><b>' + (o.sj ? esc(o.sj) : '<span class="mut">belum bernomor</span>') + '</b></td><td>' + dmy(o.tgl) + '</td><td>' + esc(o.pihak) + '</td><td>' + esc(D.items.join(', ')) + '</td><td class="n">' + D.L.length + '</td><td><span class="badge" style="background:' + (ok ? '#15803d' : '#dc2626') + '">' + (D.L.length - D.miss.length) + ' / ' + D.L.length + '</span></td><td class="n">' + fmt(o.kg) + '</td><td><button class="p" data-a="coaopen" data-v="' + esc(o.key) + '" style="width:auto;min-height:0;padding:6px 12px">Buka COA</button></td></tr>'; }).join('')) + '</div>' : '<p class="mut">Tidak ada pengiriman FG pada bulan ini.</p>') + '</div>';
   return h;
+}
+/* =====================================================================
+   QUALITY CONTROL — divisi sendiri (Admin / Supervisor / Manager QC)
+   Hasil uji per lot disimpan di lot produksi: dr.qc (hasil OK terakhir, dipakai COA) + dr.qcHist (semua uji).
+   ===================================================================== */
+const QCF = {m:'', q:'', st:'', sel:''};
+const qcLast = r => { const d = r.dr || {}, H = d.qcHist || []; return H.length ? H[H.length - 1] : d.qc || null; };
+const qcSt = r => { const q = qcLast(r); return !q ? 'BELUM' : q.res === 'NG' ? 'NG' : 'OK'; };
+const QC_BG = {OK:'#15803d', NG:'#dc2626', BELUM:'#94a3b8'}, QC_TX = {OK:'OK', NG:'NG', BELUM:'Belum diuji'};
+const qcBadge = r => { const st = qcSt(r); return '<span class="badge" style="background:' + QC_BG[st] + '">' + QC_TX[st] + '</span>'; };
+const qcElList = () => (cfg.qcEl && cfg.qcEl.length ? cfg.qcEl : DEF.qcEl).filter(e => String(e).toUpperCase() !== 'AL');
+const qcNum = v => v === '' || v == null ? null : (x => isNaN(x) ? null : x)(+String(v).replace(',', '.'));   // hasil tablet lama bisa pakai koma
+const qcElTxt = q => q && q.el ? Object.entries(q.el).filter(([, v]) => qcNum(v) != null).map(([k, v]) => k + ' ' + f3(qcNum(v))).join(' · ') : '';
+const qcLotsIn = (f, t) => rows.filter(r => isN(r) && r.tgl >= f && r.tgl <= t).sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)) || String(b.shift).localeCompare(String(a.shift)) || String(a.tungku).localeCompare(String(b.tungku)));
+function qcInPanel() {
+  const m = QCF.m || wibDate().slice(0, 7), f = m + '-01', t = monEnd(f), q = QCF.q.trim().toUpperCase();
+  const A = qcLotsIn(f, t), L = A.filter(r => (!QCF.st || qcSt(r) === QCF.st) && (!q || [r.lot, r.alloy, r.tungku].join(' ').toUpperCase().includes(q)));
+  const n = st => A.filter(r => qcSt(r) === st).length, sel = QCF.sel ? rows.find(r => r.id === QCF.sel) : null;
+  let h = '<div class="hero"><h2>Input Hasil QC</h2><p>Isi hasil uji komposisi per lot produksi. Hasil OK otomatis dipakai di Certificate of Analysis (COA); lot NG tidak masuk COA sampai diuji ulang dan OK.</p></div>';
+  if (sel) { const p = qcLast(sel) || {}, last = (() => { try { return localStorage.getItem('qcName') || ''; } catch (e) { return ''; } })();
+    const res = QCF.res || p.res || 'OK';
+    h += '<div class="card" style="border-left:4px solid #0e7490"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Hasil uji · Lot ' + esc(sel.lot || '(belum ada No Lot)') + ' · ' + esc(sel.alloy || '') + '</h2><button class="s" data-a="qcclose" style="width:auto">← Kembali ke daftar</button></div>' +
+      '<p class="mut">' + esc(sel.tungku || '') + ' · ' + dmy(sel.tgl) + ' shift ' + esc(sel.shift || '') + ' · ' + katTag(katOf(sel.dr || {})) + (sel.js ? ' · selesai ' + esc(sel.js) : ' · <b>masih di tungku</b>') + '</p>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,240px));gap:12px;align-items:end">' + field('Hasil', '<select id="qc-res">' + [['OK', 'OK (sesuai spec)'], ['NG', 'NG (tidak sesuai)']].map(([k, n2]) => '<option value="' + k + '"' + (res === k ? ' selected' : '') + '>' + n2 + '</option>').join('') + '</select>') +
+        field('Nama petugas QC', '<input id="qc-by" value="' + esc(last || p.by || '') + '" placeholder="wajib">') + '</div>' +
+      '<h3 class="t" style="margin-top:14px">Komposisi (%) — isi yang diuji saja, Al dihitung otomatis</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:10px;max-width:980px">' +
+        qcElList().map(e => '<label style="display:block;margin:0"><span style="display:block;font-size:11px;font-weight:700;margin-bottom:4px">' + esc(e) + '</span><input type="number" step="any" inputmode="decimal" data-qel="' + esc(e) + '" value="' + esc(p.el && qcNum(p.el[e]) != null ? qcNum(p.el[e]) : '') + '" style="width:100%;box-sizing:border-box"></label>').join('') + '</div>' +
+      '<div style="margin-top:12px">' + field('Alasan NG / catatan (wajib kalau NG)', '<textarea id="qc-why" rows="2" style="width:100%;max-width:560px">' + esc(p.reason || '') + '</textarea>') + '</div>' +
+      '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="qcsave" style="width:auto">Simpan hasil QC</button></div>' +
+      (((sel.dr || {}).qcHist || []).length ? '<h3 class="t" style="margin-top:16px">Riwayat uji lot ini</h3><div class="tw">' + tb([['Waktu'], ['Hasil'], ['Komposisi'], ['Catatan'], ['Petugas']], (sel.dr.qcHist || []).slice().reverse().map(x => '<tr><td>' + (x.ts ? wib(x.ts) : '—') + '</td><td><span class="badge" style="background:' + QC_BG[x.res === 'NG' ? 'NG' : 'OK'] + '">' + esc(x.res || 'OK') + '</span></td><td>' + esc(qcElTxt(x)) + '</td><td>' + esc(x.reason || '') + '</td><td>' + esc(x.by || '') + (x.src === 'BO' ? '' : ' <small class="mut">(tablet)</small>') + '</td></tr>').join('')) + '</div>' : '') + '</div>';
+    return h; }
+  h += '<div class="card noprint"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,240px));gap:12px;align-items:end">' + field('Bulan', '<input type="month" id="qc-m" value="' + esc(m) + '">') +
+    field('Status', '<select id="qc-st">' + [['', 'Semua'], ['BELUM', 'Belum diuji'], ['OK', 'OK'], ['NG', 'NG']].map(([k, n2]) => '<option value="' + k + '"' + (QCF.st === k ? ' selected' : '') + '>' + n2 + '</option>').join('') + '</select>') +
+    field('Cari (lot, produk, tungku)', '<input id="qc-q" value="' + esc(QCF.q) + '">') + '<button class="s" data-a="qcfind" style="width:auto">Tampilkan</button></div></div>' + arcBar(f, t) +
+    '<div class="sum">' + [['Lot', A.length], ['Belum diuji', n('BELUM')], ['OK', n('OK')], ['NG', n('NG')]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    '<div class="card"><h2>' + L.length + ' lot</h2>' + (L.length ? '<div class="tw">' + tb([['Tanggal'], ['Shift'], ['Tungku'], ['Produk'], ['Jenis'], ['No Lot'], ['Status QC'], ['Komposisi'], ['Petugas QC'], ['']],
+      L.map(r => { const q2 = qcLast(r); return '<tr><td>' + dmy(r.tgl) + '</td><td>' + esc(r.shift || '') + '</td><td>' + esc(r.tungku || '') + '</td><td><b>' + esc(r.alloy || '') + '</b></td><td>' + katTag(katOf(r.dr || {})) + '</td><td>' + esc(r.lot || '—') + (r.js ? '' : ' <small class="mut">(di tungku)</small>') + '</td><td>' + qcBadge(r) + '</td><td><small>' + esc(qcElTxt(q2)) + '</small></td><td>' + esc(q2 && q2.by || '') + '</td><td><button class="' + (q2 ? 's' : 'p') + '" data-a="qcopen" data-v="' + esc(r.id) + '" style="width:auto;min-height:0;padding:6px 12px">' + (q2 ? 'Ubah / uji ulang' : 'Isi hasil') + '</button></td></tr>'; }).join('')) + '</div>' : '<p class="mut">Tidak ada lot pada bulan / filter ini.</p>') + '</div>';
+  return h;
+}
+function qcStdPanel() {
+  const std = coaStd(), E = coaEls(), P = [...new Set([...cfg.alloy.filter(isActive), ...Object.keys(std).filter(k => k[0] !== '_')])];
+  return '<div class="hero"><h2>Standar Spec COA</h2><p>Standar komposisi per produk untuk baris "Standard" di COA, plus daftar unsur yang diuji. Boleh angka atau teks rentang, mis. 0,8–1,2. Al dikosongkan = "Balance".</p></div>' +
+    '<div class="card"><h2>Unsur yang diuji</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,240px));gap:12px;align-items:end">' + field('Pisahkan dengan koma', '<input id="qs-el" value="' + esc(qcElList().join(', ')) + '">') +
+      field('Kode form COA', '<input id="coa-code" value="' + esc(std._code || 'FO/QC/02/R0') + '" style="width:150px">') + '</div></div>' +
+    '<div class="card"><h2>Standar per produk</h2><div class="tw">' + tb([['Produk'], ['Specification'], ...E.map(e => [e])],
+      P.map(it => { const S2 = std[it] || {}, el = S2.el || {}; return '<tr><td><b>' + esc(it) + '</b></td><td><input data-qs="sp" data-it="' + esc(it) + '" value="' + esc(S2.spec || '') + '" style="width:130px"></td>' +
+        E.map(e => '<td><input data-qs="el" data-it="' + esc(it) + '" data-e="' + esc(e) + '" value="' + esc(el[e] ?? '') + '" style="width:72px"></td>').join('') + '</tr>'; }).join('')) + '</div>' +
+    '<button class="p" data-a="qcstdsave" style="width:auto;margin-top:12px">Simpan standar</button></div>';
+}
+function rptQc(P) {
+  const L = qcLotsIn(P.from, P.to).slice().reverse(), E = qcElList(), n = noteOf('QCR', P.key), c = st => L.filter(r => qcSt(r) === st).length;
+  let h = rpHead('LAPORAN HASIL QC', esc(CO_NAME()).toUpperCase() + '<br><b>' + (P.one ? dHari(P.from).replace(/-/g, '/') : 'Periode ' + P.label) + '</b>', '#164e63', '#0e7490');
+  h += '<div class="kpis">' + [['JUMLAH LOT', L.length], ['OK', c('OK')], ['NG', c('NG')], ['BELUM DIUJI', c('BELUM')], ['% OK (dari yang diuji)', (c('OK') + c('NG')) ? pctR(c('OK') / (c('OK') + c('NG'))) : '—']].map((x, i) => '<div class="kpi"' + (i === 2 && x[1] ? ' style="border-top-color:#c00000"' : '') + '><span>' + x[0] + '</span><b' + (i === 2 && x[1] ? ' style="color:#c00000"' : '') + '>' + x[1] + '</b></div>').join('') + '</div>';
+  h += rpSec('A. HASIL UJI PER LOT') + rpT([['No', 0, '36px'], ['Tanggal'], ['Shift'], ['Tungku'], ['Produk'], ['Jenis'], ['No Lot'], ['Hasil'], ...E.map(e => [e, 1]), ['Catatan / alasan NG'], ['Petugas QC'], ['Uji ke-', 1]],
+    L.map((r, i) => { const q = qcLast(r), st = qcSt(r), H = (r.dr || {}).qcHist || [];
+      return '<tr>' + tdR(i + 1, 'cc') + tdR(dmy(r.tgl)) + tdR(esc(r.shift || ''), 'cc') + tdR(esc(r.tungku || '')) + tdR('<b>' + esc(r.alloy || '') + '</b>') + tdR(katOf(r.dr || {})) + tdR(esc(r.lot || '—')) +
+        tdR(QC_TX[st], 'cc' + (st === 'NG' ? ' neg' : '')) + E.map(e => tdR(q && q.el && qcNum(q.el[e]) != null ? f3(qcNum(q.el[e])) : '', 'n')).join('') + tdR(esc(q && q.reason || '')) + tdR(esc(q && q.by || '')) + tdR(H.length || (q ? 1 : ''), 'n') + '</tr>'; }).join('') || '<tr><td colspan="' + (12 + E.length) + '" class="cc">Tidak ada lot pada periode ini</td></tr>');
+  const byP = {}; L.forEach(r => { const k = r.alloy || '-', o = byP[k] = byP[k] || {n:0, ok:0, ng:0, bl:0}; o.n++; const st = qcSt(r); if (st === 'OK') o.ok++; else if (st === 'NG') o.ng++; else o.bl++; });
+  h += rpSec('B. REKAP PER PRODUK') + rpT([['Produk'], ['Lot', 1], ['OK', 1], ['NG', 1], ['Belum diuji', 1], ['% OK', 1]], Object.entries(byP).map(([k, o]) => '<tr>' + tdR('<b>' + esc(k) + '</b>') + tdR(o.n, 'n') + tdR(o.ok, 'n') + tdR(o.ng, 'n' + (o.ng ? ' neg' : '')) + tdR(o.bl, 'n') + tdR(o.ok + o.ng ? pctR(o.ok / (o.ok + o.ng)) : '—', 'n') + '</tr>').join('') || '<tr><td colspan="6" class="cc">—</td></tr>');
+  h += (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
+  return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
 /* Kop COA: alamat dari Kop surat jalan; kalau kosong pakai alamat resmi SWM */
 const COA_ADDR_SWM = ['Kawasan Industri Kujang Cikampek Kavling 18', 'Desa Kalihurip Kec. Cikampek. Kab. Karawang - Jawa Barat 41373', 'Phone (0264) 8303683 - 84 &nbsp;&nbsp;&nbsp;&nbsp; Fax. (0264) 8303685 &nbsp;&nbsp;&nbsp;&nbsp; E-mail : info@swmmetal.co.id'];
@@ -2696,7 +2754,7 @@ function tabOk(t) {
   if (t === 'hist') return PROD_ROLE();   // riwayat tungku = data Produksi
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
   if (t === 'fgTrf' || t === 'fgLs') return seeLoc('FG');
-  if (t === 'coa') return canLoc('FG') || PROD_ROLE();
+  if (['coa','qcIn','qcStd','rQc'].includes(t)) return canLoc('QC');   // Quality Control: hasil uji, standar spec, COA, laporan QC
   if (t === 'stokIO') return can('opname') && sioLocs().length > 0;
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'rplan') return canLoc('FG') || canLoc('PPIC');
@@ -2717,7 +2775,7 @@ function tabOk(t) {
   if (t === 'settings') return can('settings'); if (t === 'mst') return can('master');
   return PROD_ROLE();
 }
-const homeTab = () => myDiv() === 'PPIC' ? 'invPPIC' : myDiv() === 'FG' ? 'invFG' : 'lap';
+const homeTab = () => myDiv() === 'PPIC' ? 'invPPIC' : myDiv() === 'FG' ? 'invFG' : myDiv() === 'QC' ? 'qcIn' : 'lap';
 function navHtml() {
   const b = (k, n) => tabOk(k) ? '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '>' + navIc(k) + '<span>' + n + '</span></button>' +
     (B.tab === k && k === 'mst' && subsFor(k).length ? '<div class="sub2">' + subsFor(k).map(([s2, n2, c]) => '<button data-a="sub" data-v="' + k + '" data-k="' + s2 + '"' + (subOf(k) === s2 ? ' class="on"' : '') + '><span>' + n2 + (c ? ' <em class="cnt">' + c + '</em>' : '') + '</span></button>').join('') + '</div>' : '') : '';
@@ -2727,7 +2785,8 @@ function navHtml() {
     return '<button data-a="sub" data-v="' + t + '" data-k="' + k + '"' + (on ? ' class="on"' : '') + '>' + navIc(t) + '<span>' + n + (it[2] ? ' <em class="cnt">' + it[2] + '</em>' : '') + '</span></button>'; };
   const G3 = [['PPIC', 'GUDANG PPIC', [sb('invPPIC', 'sum', 'Ringkasan & Terima'), b('ppIn', 'Incoming'), b('ppOut', 'Kirim Barang'), b('sortir', 'Hasil Sortir'), sb('invPPIC', 'item', 'Stok per Item'), sb('invPPIC', 'mut', 'Mutasi Stok'), sb('invPPIC', 'opn', 'Stok Opname')], ['invPPIC', 'ppIn', 'ppOut', 'sortir']],
     ['PROD', 'PRODUKSI', [sb('invPROD', 'sum', 'Ringkasan & Terima Bahan'), sb('invPROD', 'hand', 'Serah Terima ke FG'), sb('invPROD', 'item', 'Stok per Item'), sb('invPROD', 'mut', 'Mutasi Stok'), sb('invPROD', 'opn', 'Stok Opname')], ['invPROD']],
-    ['FG', 'FINISH GOOD', [sb('invFG', 'sum', 'Ringkasan & Terima Lot'), sb('invFG', 'kirim', 'Kirim ke Customer'), b('fgTrf', 'Kirim ke PPIC / Produksi'), sb('invFG', 'lot', 'Lot & Packing'), b('fgLs', 'Pecah / Pindah Lot'), sb('invFG', 'item', 'Stok per Item'), sb('invFG', 'mut', 'Mutasi Stok'), sb('invFG', 'opn', 'Stok Opname')], ['invFG', 'fgTrf', 'fgLs']]]
+    ['FG', 'FINISH GOOD', [sb('invFG', 'sum', 'Ringkasan & Terima Lot'), sb('invFG', 'kirim', 'Kirim ke Customer'), b('fgTrf', 'Kirim ke PPIC / Produksi'), sb('invFG', 'lot', 'Lot & Packing'), b('fgLs', 'Pecah / Pindah Lot'), sb('invFG', 'item', 'Stok per Item'), sb('invFG', 'mut', 'Mutasi Stok'), sb('invFG', 'opn', 'Stok Opname')], ['invFG', 'fgTrf', 'fgLs']],
+    ['QC', 'QUALITY CONTROL', [b('qcIn', 'Input Hasil QC'), b('qcStd', 'Standar Spec COA'), b('coa', 'Certificate of Analysis (COA)'), b('rQc', 'Laporan Hasil QC')], ['qcIn', 'qcStd', 'coa', 'rQc']]]
     .map(([k, n, L, tabs]) => ({k, n, h:L.join(''), cur:tabs.includes(B.tab)})).filter(g => g.h);
   B.navOpen = B.navOpen || {};
   window.__navNow = {};
@@ -2736,9 +2795,9 @@ function navHtml() {
   /* laporan: satu menu induk, turunannya muncul saat dibuka */
   const grp = (T, k0, n0) => { const on = B.tab in T; return '<button data-a="tab" data-v="' + k0 + '"' + (on ? ' class="on"' : '') + '>' + navIc(k0) + '<span>' + n0 + '</span></button>' +
     (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
-  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
+  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : myDiv() === 'QC' ? 'QUALITY CONTROL' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
     divs +
-    (tabOk('po') || tabOk('rplan') || tabOk('coa') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') + b('coa', 'Certificate of Analysis (COA)') : '') +
+    (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
@@ -2813,6 +2872,8 @@ function renderCore() {
     else if (B.tab === 'sehat') { if (!sehat && arsipApi && !sehat_busy) { sehat_busy = 1; arsipApi.info().then(v => { sehat = v; sehat_busy = 0; if (B.tab === 'sehat') render(); }).catch(() => { sehat_busy = 0; }); } h = sehatPanel(); }
     else if (B.tab === 'po') h = poPanel();
     else if (B.tab === 'rplan') h = rplanPanel();
+    else if (B.tab === 'qcIn') h = qcInPanel();
+    else if (B.tab === 'qcStd') h = qcStdPanel();
     else if (RPT_TABS[B.tab]) h = rptPanel(B.tab);
     else if (B.tab === 'itemM') h = itemPanel('material');
     else if (B.tab === 'settings') h = shiftPanel();
@@ -2845,11 +2906,12 @@ const say = (t, k) => { note = [t, k]; render(); };
    Admin (4): akses penuh + atur PIN jabatan lain
    Semua jabatan awalnya memakai PIN yang sama; tiap jabatan bisa mengganti PIN-nya sendiri.
    PIN dikirim ke server sebagai "JABATAN:PIN" supaya Code.gs tahu PIN jabatan mana yang dicek. */
-const DIVS = [['PROD','Produksi'], ['PPIC','PPIC'], ['FG','Finish Good'], ['ALL','Manajemen']];
+const DIVS = [['PROD','Produksi'], ['PPIC','PPIC'], ['FG','Finish Good'], ['QC','Quality Control'], ['ALL','Manajemen']];
 const JAB = {A:'Admin', S:'Supervisor', M:'Manager'};
 const ROLES = [['ADMPROD','Admin Produksi','PROD','A'], ['SPVPROD','Supervisor Produksi','PROD','S'], ['MGRPROD','Manager Produksi','PROD','M'],
   ['ADMPPIC','Admin PPIC','PPIC','A'], ['SPVPPIC','Supervisor PPIC','PPIC','S'], ['MGRPPIC','Manager PPIC','PPIC','M'],
   ['ADMFG','Admin Finish Good','FG','A'], ['SPVFG','Supervisor Finish Good','FG','S'], ['MGRFG','Manager Finish Good','FG','M'],
+  ['ADMQC','Admin QC','QC','A'], ['SPVQC','Supervisor QC','QC','S'], ['MGRQC','Manager QC','QC','M'],
   ['FM','Factory Manager','ALL','M'], ['ADM','Admin Sistem','ALL','X']];
 /* Hak akses per jabatan:
    Admin      : input transaksi divisinya (terima, kirim, serah terima), lihat laporan divisinya.
@@ -2870,7 +2932,7 @@ const PERMS = {
   pinall: () => isMgr()
 };
 const pinTargets = () => ROLES.filter(r => r[0] !== role && (role === 'ADM' || (role === 'FM' ? r[0] !== 'ADM' : myJab() === 'M' && r[2] === myDiv())));
-function urlDiv() { try { const u = (new URLSearchParams(location.search).get('r') || '').toUpperCase(); return ({SPV:'PROD', PROD:'PROD', PRODUKSI:'PROD', PPIC:'PPIC', FG:'FG', MGR:'ALL', FM:'ALL', ADM:'ALL', ALL:'ALL'})[u] || ''; } catch (e) { return ''; } }
+function urlDiv() { try { const u = (new URLSearchParams(location.search).get('r') || '').toUpperCase(); return ({SPV:'PROD', PROD:'PROD', PRODUKSI:'PROD', PPIC:'PPIC', FG:'FG', QC:'QC', MGR:'ALL', FM:'ALL', ADM:'ALL', ALL:'ALL'})[u] || ''; } catch (e) { return ''; } }
 let role = (() => { try { const r0 = sessionStorage.getItem('swmRole') || '', d = (ROLES.find(r => r[0] === r0) || [])[2], u = urlDiv();
   if (!d || (u && d !== 'ALL' && u !== d)) { sessionStorage.removeItem('swmRole'); return ''; } return r0; } catch (e) { return ''; } })();
 const roleName = id => (ROLES.find(r => r[0] === id) || [, '-'])[1];
@@ -3441,6 +3503,38 @@ async function act(a, v, k) {
         const nm = 'COA-' + String(B.coa.no || o.sj || o.tgl).replace(/[^A-Za-z0-9]+/g, '-') + '.xlsx'; dlBlob(new Blob([await wb.xlsx.writeBuffer()], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), nm); say('Diunduh: ' + nm, 'ok'); }
       catch (e) { say('Gagal membuat Excel: ' + (e.message || e), 'er'); }
       return;
+    }
+    case 'qcfind': QCF.m = ($('qc-m') || {}).value || QCF.m; QCF.st = ($('qc-st') || {}).value || ''; QCF.q = ($('qc-q') || {}).value || ''; return render();
+    case 'qcopen': QCF.sel = v; QCF.res = ''; window.scrollTo(0, 0); return render();
+    case 'qcclose': QCF.sel = ''; QCF.res = ''; return render();
+    case 'qcsave': {
+      if (!canLoc('QC')) return say('Hanya divisi QC yang bisa mengisi hasil QC.', 'er');
+      const r = rows.find(x => x.id === QCF.sel); if (!r) return say('Lot tidak ditemukan.', 'er');
+      const res = $('qc-res').value, by = $('qc-by').value.trim(), why = $('qc-why').value.trim(), el = {};
+      document.querySelectorAll('[data-qel]').forEach(i => { const x = qcNum(i.value); if (x != null) el[i.dataset.qel] = x; });
+      if (!by) return say('Nama petugas QC wajib diisi.', 'er');
+      if (res === 'NG' && !why) return say('Alasan NG wajib diisi.', 'er');
+      if (res === 'OK' && !Object.keys(el).length) return say('Isi minimal satu unsur komposisi.', 'er');
+      try { localStorage.setItem('qcName', by); } catch (_) {}
+      const q = {res, by, el, reason:why, ts:Date.now(), src:'BO'}, {id, ...rest} = r, dr = {...(r.dr || {}), qcHist:[...((r.dr || {}).qcHist || []), q]};
+      if (res === 'OK') dr.qc = q; else delete dr.qc;
+      const full = {...rest, dr};
+      try { await col.doc(id).set(full); rows = rows.map(x => x.id === id ? {id, ...full} : x);
+        await writeLog('QC', 'Hasil QC ' + res + ' · lot ' + (r.lot || '-') + ' · ' + (r.alloy || '') + (Object.keys(el).length ? ' · ' + qcElTxt(q) : '') + (why ? ' · ' + why : '') + ' · ' + by, r);
+        QCF.sel = ''; QCF.res = ''; return say('Hasil QC lot ' + (r.lot || '-') + ' tersimpan (' + res + ').', 'ok'); }
+      catch (e) { return say('Gagal menyimpan: ' + (e.message || e.code || e), 'er'); }
+    }
+    case 'qcstdsave': {
+      if (!canLoc('QC')) return say('Hanya divisi QC yang bisa mengatur standar.', 'er');
+      const els = [...new Set(String(($('qs-el') || {}).value || '').split(/[,;\n]/).map(x => x.trim()).filter(x => x && x.toUpperCase() !== 'AL'))];
+      if (!els.length) return say('Daftar unsur tidak boleh kosong.', 'er');
+      const cur = {...coaStd()};
+      document.querySelectorAll('[data-qs="sp"]').forEach(i => { const it = i.dataset.it; cur[it] = {...(cur[it] || {}), spec:i.value.trim(), el:{}}; });
+      document.querySelectorAll('[data-qs="el"]').forEach(i => { const v2 = i.value.trim(); if (v2 !== '') cur[i.dataset.it].el[i.dataset.e] = v2; });
+      Object.keys(cur).forEach(k => { if (k[0] !== '_' && !cur[k].spec && !Object.keys(cur[k].el || {}).length) delete cur[k]; });
+      cur._code = ($('coa-code') || {}).value ? $('coa-code').value.trim() : (cur._code || 'FO/QC/02/R0');
+      cfg = {...cfg, coaStd:cur, qcEl:els};
+      return saveCfg('Standar spec COA tersimpan.');
     }
     case 'coastd': {
       const o = sjList().find(x => x.key === (B.coa || {}).key); if (!o) return; const D = coaData(o), cur = {...coaStd()};
