@@ -1005,7 +1005,7 @@ let stoks = [];
 const ST = {b:'', loc:'', tgl:'', f1:'', f2:'', cat:'', sel:{}};
 const stDr = d => (d.dr && typeof d.dr === 'object') ? d.dr : {};
 const LOCS = {PPIC:'PPIC', PROD:'Produksi', FG:'Finish Good'};
-const SRC_IN = {BELI:'Pembelian', PT:'Dari PT', TOLLING:'Titipan tolling', SORTIR:'Hasil sortir'};
+const SRC_IN = {BELI:'Pembelian', PT:'Dari PT', TOLLING:'Titipan tolling', SORTIR:'Hasil sortir', IMP:'Masuk (impor Excel)'};
 const SRC_OUT = {PT:'Ke PT', JUAL:'Dijual ke pembeli', CUST:'Kirim ke customer', SORTIR:'Disortir'};
 /* Jabatan: tiap divisi punya Admin (A), Supervisor (S), Manager (M). Admin Sistem & Factory Manager = semua divisi. */
 const RR = id => ROLES.find(r => r[0] === id) || [];
@@ -1055,8 +1055,8 @@ function invEvents(item, loc) {
   });
   return ev.sort((a, b) => a.ts - b.ts);
 }
-function invOf(item, loc) {
-  const ev = invEvents(item, loc); let i0 = -1;
+function invOf(item, loc, asOf) {
+  const ev = asOf ? invEvents(item, loc).filter(e => !e.tgl || e.tgl <= asOf) : invEvents(item, loc); let i0 = -1;
   ev.forEach((e, i) => { if (e.j === 'OPNAME') i0 = i; });
   const opn = i0 >= 0 ? ev[i0] : null, after = ev.slice(i0 + 1);
   const kg = (opn ? opn.set : 0) + after.reduce((a, e) => a + e.q, 0), pcs = (opn ? opn.setp : 0) + after.reduce((a, e) => a + (e.p || 0), 0);
@@ -1102,7 +1102,7 @@ const ABU_ITEM = 'ABU';
 function lotsInFG(item) {
   const m = new Map();
   stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === 'FG' && stDr(d).st === 'TERIMA' && (!item || stDr(d).bahan === item)).forEach(d => {
-    const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d))}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; m.set(k, o); });
+    const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d)), tgl:''}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; const t = stDr(d).tglT || d.tgl || ''; if (t && (!o.tgl || t < o.tgl)) o.tgl = t; m.set(k, o); });
   const lotOut = d => stDr(d).from === 'FG' && stDr(d).to === 'FG' ? stDr(d).lotA : stDr(d).lot;   // pecah lot: keluar dari lot sumber
   stoks.filter(d => lotOut(d) && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(lotOut(d)); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
@@ -1166,12 +1166,22 @@ function subsFor(t) {
 const subOf = t => { const L = subsFor(t), v = B.sub[t]; return L.some(x => x[0] === v) ? v : L.length ? L[0][0] : ''; };
 const subName = t => (subsFor(t).find(x => x[0] === subOf(t)) || [, ''])[1];
 const subBar = t => '<div class="chips subbar noprint">' + subsFor(t).map(([k, n, c]) => '<button class="c' + (subOf(t) === k ? ' on' : '') + '" data-a="sub" data-v="' + t + '" data-k="' + k + '">' + n + (c ? ' (' + c + ')' : '') + '</button>').join('') + '</div>';
+/* ---------- Filter tanggal per menu: HR[key] = {f1, f2} (dari – sampai) ---------- */
+const HR = {};
+const hrR = (k, days) => HR[k] = HR[k] || (days == null ? {f1:'', f2:''} : {f1:rAdd(wibDate(), -days), f2:wibDate()});
+const hrIn = (k, t) => { const r = hrR(k); return (!r.f1 || t >= r.f1) && (!r.f2 || t <= r.f2); };
+const hrLbl = k => { const r = hrR(k); return r.f1 || r.f2 ? (r.f1 ? dmy(r.f1) : '…') + ' – ' + (r.f2 ? dmy(r.f2) : '…') : 'semua tanggal'; };
+const hrBar = (k, note) => { const r = hrR(k);
+  return '<div class="chips noprint" style="align-items:center;margin:0 0 10px"><label style="margin:0">Dari</label><input type="date" data-hr="' + k + '" data-hk="f1" value="' + esc(r.f1) + '" style="width:auto"><label style="margin:0">s/d</label><input type="date" data-hr="' + k + '" data-hk="f2" value="' + esc(r.f2) + '" style="width:auto">' +
+    (r.f1 || r.f2 ? '<button class="s" data-a="hrclr" data-v="' + k + '" style="width:auto;min-height:0;padding:5px 10px">Hapus filter</button>' : '') + (note ? '<small class="mut">' + note + '</small>' : '') + '</div>' + (r.f1 ? arcBar(r.f1, r.f2 || wibDate()) : ''); };
+const asOfBar = () => '<div class="chips noprint" style="align-items:center;margin:0 0 10px"><label style="margin:0">Stok per tanggal</label><input type="date" id="st-asof" value="' + esc(ST.asOf || '') + '" max="' + wibDate() + '" style="width:auto">' +
+  (ST.asOf ? '<button class="s" data-a="asofclr" style="width:auto;min-height:0;padding:5px 10px">Kembali ke hari ini</button>' : '<small class="mut">kosong = stok sekarang</small>') + '</div>' + (ST.asOf ? arcBar(ST.asOf, ST.asOf) : '');
 function saldoCard(loc) {
-  const L = itemsAt(loc).map(n => invOf(n, loc)), withP = loc !== 'PPIC';
+  const A = ST.asOf || '', L = itemsAt(loc).map(n => invOf(n, loc, A)), withP = loc !== 'PPIC';
   const row = (s, i) => '<tr><td>' + (i + 1) + '</td><td><button class="lnk" data-a="invb" data-v="' + esc(s.item) + '" data-k="' + loc + '"><b>' + esc(itemLbl(s.item)) + '</b></button>' + (metaOf(s.item).k ? ' <small class="mut">' + esc(metaOf(s.item).k) + '</small>' : '') + (isActive(s.item) ? '' : ' <span class="badge" style="background:#94a3b8">nonaktif</span>') + '</td><td>' + (cfg.alloy.includes(s.item) ? 'Produk' : cfg.tambah.includes(s.item) ? 'Bahan tambahan' : 'Bahan baku') + '</td>' +
     (s.tracked ? '<td class="n">' + fmt(s.base) + (s.opn ? '<br><small class="mut">opname ' + dmy(s.opn.tgl) + '</small>' : '') + '</td><td class="n">' + fmt(s.inn) + '</td><td class="n">' + fmt(s.out) + '</td><td class="n">' + colorKg(s.kg) + (withP && s.pcs ? '<br><small class="mut">' + fmt(s.pcs) + ' pcs</small>' : '') + '</td><td class="n">' + (transit(s.item, loc) ? fmt(transit(s.item, loc)) : '') + '</td>'
-      : '<td colspan="4" class="mut">Belum ada stok — isi opname atau terima barang.</td><td class="n">' + (transit(s.item, loc) ? fmt(transit(s.item, loc)) : '') + '</td>') + '</tr>';
-  return '<div class="card"><h2>Stok per item · ' + LOCS[loc] + '</h2><div class="tw"><table><thead><tr><th>No</th><th>Item</th><th>Kategori</th><th class="n">Opname terakhir</th><th class="n">Masuk</th><th class="n">Keluar</th><th class="n">Stok (kg)</th><th class="n">Dalam kiriman ke sini</th></tr></thead><tbody>' +
+      : '<td colspan="4" class="mut">Belum ada stok — isi opname atau terima barang.</td><td class="n">' + (transit(s.item, loc) && !A ? fmt(transit(s.item, loc)) : '') + '</td>') + '</tr>';
+  return '<div class="card"><h2>Stok per item · ' + LOCS[loc] + (A ? ' · per ' + dmy(A) : '') + '</h2>' + asOfBar() + '<div class="tw"><table><thead><tr><th>No</th><th>Item</th><th>Kategori</th><th class="n">Opname terakhir</th><th class="n">Masuk</th><th class="n">Keluar</th><th class="n">Stok (kg)</th><th class="n">Dalam kiriman ke sini</th></tr></thead><tbody>' +
     L.map(row).join('') + '</tbody></table></div><p class="mut">Klik nama item untuk kartu stok (semua riwayat).</p></div>';
 }
 function kartuStok(item, loc) {
@@ -1232,18 +1242,18 @@ function invPanel(loc) {
         field('Sopir', inp('ic-sopir')) + field('PO customer', selPo('ic-po')) + field('No. Surat Jalan', inp('ic-sj', '', 'kosongkan = nomor otomatis')) + field('Keterangan', inp('ic-ket')) +
         lines('ic', prods, {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
         '<div style="margin-top:12px"><button class="p" data-a="invcust" style="background:#c2410c">Simpan pengiriman</button></div></div>' +
-        (B.lastSj ? '<div class="card" style="border-left:4px solid #c2410c"><h2>Surat jalan ' + esc(B.lastSj) + '</h2><div class="chips"><button class="p" data-a="sjprint" data-v="' + esc('S|' + B.lastSj) + '" style="width:auto">Cetak surat jalan</button><button class="s" data-a="tab" data-v="sj" style="width:auto">Semua surat jalan</button></div></div>' : '') : ro;
+        (B.lastSj ? '<div class="card" style="border-left:4px solid #c2410c"><h2>Surat jalan ' + esc(B.lastSj) + '</h2><div class="chips"><button class="p" data-a="sjprint" data-v="' + esc('S|' + B.lastSj) + '" style="width:auto">Cetak surat jalan</button><button class="s" data-a="tab" data-v="sj" style="width:auto">Semua surat jalan</button></div></div>' : '') : ro; h += kirimRiwayat();
   } else if (S === 'lot') {
-    const lots = lotsInFG();
-    h = '<div class="card"><h2>Lot di Finish Good (' + lots.length + ')</h2>' + (lots.length ? '<div class="tw">' + tb([['No'], ['No. Lot'], ['Produk'], ['Jenis'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1], ['Bundle', 1], ['Packing & label']], lots.map((o, i) => { const pk = packOf(o.lot), nb = pk ? (pdr(pk).b || []).length : 0;
-      return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(o.lot) + '</b></td><td>' + esc(o.item) + '</td><td>' + katTag(o.kat) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td><td class="n">' + (nb || '—') + '</td><td style="white-space:nowrap">' +
-        (ok && o.lot !== '-' ? '<button class="s" data-a="pkpack" data-v="' + esc(o.lot) + '" style="width:auto;min-height:0;padding:5px 10px">Packing</button> ' : '') + (nb ? '<button class="s" data-a="pklabel" data-v="' + esc(o.lot) + '" style="width:auto;min-height:0;padding:5px 10px">Cetak label</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '<p class="mut">Belum ada lot di Finish Good.</p>') + '</div>';
+    const lots = lotsInFG().filter(o => hrIn('lot', o.tgl)).sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)));
+    h = '<div class="card"><h2>Lot di Finish Good (' + lots.length + ')' + (HR.lot && (HR.lot.f1 || HR.lot.f2) ? ' · diterima ' + hrLbl('lot') : '') + '</h2>' + hrBar('lot', 'filter tanggal lot diterima · kosong = semua lot') + (lots.length ? '<div class="tw">' + tb([['No'], ['No. Lot'], ['Tgl terima'], ['Produk'], ['Jenis'], ['Diterima', 1], ['Dikirim', 1], ['Sisa (kg)', 1], ['Sisa (pcs)', 1], ['Bundle', 1], ['Packing & label']], lots.map((o, i) => { const pk = packOf(o.lot), nb = pk ? (pdr(pk).b || []).length : 0;
+      return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(o.lot) + '</b></td><td>' + (o.tgl ? dmy(o.tgl) : '—') + '</td><td>' + esc(o.item) + '</td><td>' + katTag(o.kat) + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + fmt(o.out) + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td><td class="n">' + (nb || '—') + '</td><td style="white-space:nowrap">' +
+        (ok && o.lot !== '-' ? '<button class="s" data-a="pkpack" data-v="' + esc(o.lot) + '" style="width:auto;min-height:0;padding:5px 10px">Packing</button> ' : '') + (nb ? '<button class="s" data-a="pklabel" data-v="' + esc(o.lot) + '" style="width:auto;min-height:0;padding:5px 10px">Cetak label</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '<p class="mut">Tidak ada lot di Finish Good' + (HR.lot && (HR.lot.f1 || HR.lot.f2) ? ' pada tanggal ini' : '') + '.</p>') + '</div>';
   } else if (S === 'item') {
     h = sum + saldoCard(loc) + (ST.b && ST.loc === loc ? kartuStok(ST.b, loc) : '');
   } else if (S === 'mut') {
     h = mutasiCard(loc);
   } else if (S === 'opn') {
-    h = ok && can('opname') ? opn(loc === 'PPIC' ? mats : loc === 'PROD' ? [...itemsFor('PROD')] : prods, loc !== 'PPIC') : '<p class="mut">Stok opname hanya untuk Supervisor / Manager.</p>';
+    h = (ok && can('opname') ? opn(loc === 'PPIC' ? mats : loc === 'PROD' ? [...itemsFor('PROD')] : prods, loc !== 'PPIC') : '<p class="mut">Stok opname hanya untuk Supervisor / Manager.</p>') + (ok ? sioPanel(loc) : '');
     if (allDiv()) { const cnt = ['PPIC','PROD','FG'].map(l => itemsAt(l).map(n => invOf(n, l)).filter(x => x.tracked && (x.kg || x.pcs)).length), pend = stoks.filter(d => d.jenis === 'TRF' && stDr(d).st === 'KIRIM').length;
       h = '<div class="card" style="border:2px solid #b91c1c"><h2 style="color:#b91c1c">Reset SEMUA stok (PPIC + Produksi + Finish Good)</h2><p class="mut" style="margin-top:0">Sekali klik: stok semua divisi jadi 0 (PPIC ' + cnt[0] + ' item, Produksi ' + cnt[1] + ' item, FG ' + cnt[2] + ' item), ' + pend + ' pengiriman yang belum diterima dibatalkan, dan lot lama tidak muncul lagi di serah terima. Riwayat lama tetap ada di kartu stok. Setelah itu tinggal isi stok awal lewat opname / Incoming.</p>' +
         '<button class="s" data-a="invresetall" style="background:#b91c1c;color:#fff;border-color:#b91c1c;width:auto">Reset SEMUA stok ke 0</button></div>' + h; }
@@ -1347,16 +1357,82 @@ function overStock(L, loc) {   // total per item melebihi stok?
 }
 const sayK = (t, k) => { note = [t, k]; bgRender(); };
 const SRC_BY_JENIS = {Supplier:'BELI', PT:'PT', Customer:'TOLLING'};
-function recentTbl(list, head, row) { return list.length ? '<div class="tw">' + tb([['No'], ...head], list.map(d => row(d)).map((h, i) => h.replace('<tr>', '<tr><td>' + (i + 1) + '</td>')).join('')) + '</div>' : '<p class="mut">Belum ada transaksi 30 hari terakhir.</p>'; }
+function recentTbl(list, head, row) { return list.length ? '<div class="tw">' + tb([['No'], ...head], list.map(d => row(d)).map((h, i) => h.replace('<tr>', '<tr><td>' + (i + 1) + '</td>')).join('')) + '</div>' : '<p class="mut">Tidak ada transaksi pada tanggal ini.</p>'; }
+/* Riwayat kirim ke customer (Finish Good) dengan filter tanggal */
+function kirimRiwayat() {
+  hrR('fgKirim', 30); const L = stoks.filter(d => d.jenis === 'KELUAR' && locOf(d) === 'FG' && hrIn('fgKirim', d.tgl)).sort((a, b) => b.ts - a.ts);
+  return '<div class="card"><h2>Riwayat kirim ke customer · ' + hrLbl('fgKirim') + '</h2>' + hrBar('fgKirim') +
+    recentTbl(L, [['Tanggal'], ['Customer'], ['Produk / lot'], ['Kg', 1], ['Pcs', 1], ['No. SJ'], ['Truk'], ['Petugas']], d => { const x = stDr(d);
+      return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(x.pihak || '') + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + esc(x.sj || '') + '</td><td>' + esc(x.truk || '') + '</td><td><small class="mut">' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small></td></tr>'; }) +
+    (L.length ? '<p class="mut" style="margin:8px 0 0">Total: <b>' + fmt(L.reduce((a, d) => a + (+d.kg || 0), 0)) + ' kg · ' + fmt(L.reduce((a, d) => a + (+d.pcs || 0), 0)) + ' pcs</b></p>' : '') + '</div>';
+}
+/* Baca Excel (.xlsx) / CSV jadi array baris (tanggal Excel → yyyy-mm-dd) */
+async function readSheet(file) {
+  const name = file.name || '', rowsA = [];
+  if (/\.csv$/i.test(name)) { const t = await file.text(), d = (t.split(/\r?\n/)[0] || '').includes(';') ? ';' : ',';
+    t.split(/\r?\n/).forEach(l => { if (l.trim()) rowsA.push(l.split(d).map(c => c.replace(/^"|"$/g, '').trim())); }); }
+  else { await loadJs(LIB_XL); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer()); const ws = wb.worksheets[0];
+    ws.eachRow({includeEmpty:false}, r => { const a = []; r.eachCell({includeEmpty:true}, (c, i) => { let v = c.value;
+      if (v instanceof Date) v = v.toISOString().slice(0, 10);
+      else if (v && typeof v === 'object') { v = v.result ?? v.text ?? (v.richText ? v.richText.map(x => x.text).join('') : ''); if (v instanceof Date) v = v.toISOString().slice(0, 10); }
+      a[i - 1] = v == null ? '' : String(v).trim(); }); rowsA.push(a); }); }
+  return rowsA;
+}
+const xNum = v => { v = String(v || '').trim(); if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(v)) v = v.replace(/\./g, '').replace(',', '.'); else v = v.replace(',', '.'); return v === '' ? NaN : +v; };
+const xDate = v => { const r = xDate0(v); if (!r) return r; const [y, mo, d] = r.split('-').map(Number), t = new Date(Date.UTC(y, mo - 1, d)); return mo >= 1 && mo <= 12 && t.getUTCDate() === d ? r : null; };
+const xDate0 = v => { v = String(v || '').trim(); if (!v) return ''; let m;
+  if ((m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  if ((m = v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+  if (/^\d{5}(\.\d+)?$/.test(v)) return new Date(Math.round((+v - 25569) * 864e5)).toISOString().slice(0, 10);   // nomor seri tanggal Excel
+  return null; };
+async function xlDownload(fname, sheets) {
+  await loadJs(LIB_XL); const wb = new ExcelJS.Workbook();
+  sheets.forEach(([nm, cols, rows2]) => { const ws = wb.addWorksheet(nm); ws.columns = cols.map(([h, w]) => ({header:h, width:w || 16})); rows2.forEach(r => ws.addRow(r));
+    ws.getRow(1).font = {bold:true, color:{argb:'FFFFFFFF'}}; ws.getRow(1).eachCell(c => { c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F2F55'}}; }); ws.views = [{state:'frozen', ySplit:1}]; });
+  dlBlob(new Blob([await wb.xlsx.writeBuffer()], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), fname);
+}
+/* ---------- Impor daftar Produk / Material dari Excel ----------
+   Kolom: Nama (wajib), Kategori, Jenis (material: Bahan baku / Bahan tambahan), Kode, Status (Aktif / Nonaktif).
+   File "Unduh Excel" di menu ini bisa langsung dipakai sebagai template. Nama + kategori yang sudah ada → diperbarui (kode & status). */
+function itImpCard(kind) {
+  const P = kind === 'produk', X = B.itImp, R = X.rows || [], okR = R.filter(r => r.ok && r.act !== 'sama');
+  const BG = {baru:'#15803d', perbarui:'#2563eb', sama:'#94a3b8'};
+  return '<div class="card" style="border-left:4px solid #15803d"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Impor daftar ' + (P ? 'produk' : 'material') + ' dari Excel</h2><button class="s" data-a="itimpx" style="width:auto">Tutup</button></div>' +
+    '<p class="mut">Kolom: <b>Nama</b> (wajib)' + (P ? '' : ', <b>Kategori</b>, <b>Jenis</b> (Bahan baku / Bahan tambahan)') + ', <b>Kode</b>, <b>Status</b> (Aktif / Nonaktif). Paling mudah: klik <b>Unduh template</b>, tambah baris baru, lalu unggah. Nama yang sudah ada hanya diperbarui kode & statusnya; nama baru ditambahkan. Stok tidak berubah.</p>' +
+    '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:end"><button class="s" data-a="ittpl" data-v="' + kind + '" style="width:auto">⬇ Unduh template</button>' + field('File Excel (.xlsx) atau CSV', '<input id="it-file" type="file" accept=".xlsx,.csv">') + '</div>' +
+    (X.file ? '<p class="mut">File: <b>' + esc(X.file) + '</b> · ' + R.length + ' baris · <b style="color:#15803d">' + R.filter(r => r.act === 'baru').length + ' baru</b> · <b style="color:#2563eb">' + R.filter(r => r.act === 'perbarui').length + ' diperbarui</b> · ' + R.filter(r => r.act === 'sama').length + ' tanpa perubahan' + (R.filter(r => !r.ok).length ? ' · <b style="color:#dc2626">' + R.filter(r => !r.ok).length + ' dilewati</b>' : '') + '</p>' : '') +
+    (R.length ? '<div class="tw">' + tb([['No'], ['Nama'], ...(P ? [] : [['Kategori'], ['Jenis']]), ['Kode'], ['Status'], ['Hasil']], R.map((r, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(r.nm || '—') + '</b></td>' + (P ? '' : '<td>' + esc(r.kt || '') + '</td><td>' + esc(r.jn || '') + '</td>') + '<td>' + esc(r.kd || '') + '</td><td>' + (r.off ? 'Nonaktif' : 'Aktif') + '</td><td>' +
+        (r.ok ? '<span class="badge" style="background:' + BG[r.act] + '">' + ({baru:'baru', perbarui:'diperbarui', sama:'sudah ada, sama'})[r.act] + '</span>' : '<span class="badge" style="background:#dc2626">dilewati</span> <small class="mut">' + esc(r.msg) + '</small>') + '</td></tr>').join('')) + '</div>' +
+      '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="itimpsave" style="width:auto"' + (okR.length ? '' : ' disabled') + '>Simpan ' + okR.length + ' ' + (P ? 'produk' : 'material') + '</button><button class="s" data-a="itimpclr" style="width:auto">Batal</button></div>' : '') + '</div>';
+}
+async function itImpRead(file, kind) {
+  const P = kind === 'produk', A = await readSheet(file);
+  const hi = A.findIndex(r => r.some(c => /^nama( item| barang| produk| material)?$|^produk$|^material$|^item$/i.test(c)));
+  if (hi < 0) throw 'Baris judul tidak ditemukan. Kolom wajib: "Nama".';
+  const H = A[hi], ci = rx => H.findIndex(c => rx.test(c)), cN = ci(/^nama( item| barang| produk| material)?$|^produk$|^material$|^item$/i), cK = ci(/^kategori$/i), cJ = ci(/^jenis$/i), cD = ci(/^kode$/i), cS = ci(/^status$/i);
+  const all = [...cfg.alloy, ...cfg.material, ...cfg.tambah], mine = P ? cfg.alloy : [...cfg.material, ...cfg.tambah], seen = {}, newNames = [];
+  return A.slice(hi + 1).filter(r => (r[cN] || '').trim()).map(r => {
+    const nm = r[cN].trim().toUpperCase().replace(/\s+/g, ' '), kt = P ? '' : (cK >= 0 ? (r[cK] || '').trim().replace(/\s+/g, ' ') : ''), kd = cD >= 0 ? (r[cD] || '').trim() : '';
+    const off = cS >= 0 && /non|tidak|off/i.test(r[cS] || ''), jn = P ? 'Produk' : (cJ >= 0 && /tambah/i.test(r[cJ] || '') ? 'Bahan tambahan' : 'Bahan baku'), key = nm + '|' + kt.toUpperCase();
+    const o = {nm, kt, kd, off, jn, ok:true};
+    if (seen[key]) return {...o, ok:false, msg:'nama dobel di file'}; seen[key] = 1;
+    const ex = mine.find(x => itNama(x) === nm && itKat(x).toUpperCase() === kt.toUpperCase());
+    if (ex) { const m = metaOf(ex), same = (m.k || '') === (kd || m.k || '') && !!m.off === off; return {...o, n:ex, act:same && (!kd || kd === (m.k || '')) ? 'sama' : 'perbarui'}; }
+    const sameNm = [...all, ...newNames].filter(x => itNama(x) === nm || x === nm);
+    const n = !sameNm.length ? nm : kt ? nm + ' ' + kt.toUpperCase() : nm, induk = sameNm.length && kt ? nm : '';
+    if (all.includes(n) || newNames.includes(n)) return {...o, ok:false, msg:(P ? 'nama sudah dipakai di Material' : 'nama sudah dipakai (Produk / kategori lain)')};
+    newNames.push(n); return {...o, n, induk, act:'baru'};
+  });
+}
 function ppInPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
-  const lim = Date.now() - 30 * 864e5, L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && +d.ts > lim).sort((a, b) => b.ts - a.ts);
+  hrR('ppIn', 30); const L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && hrIn('ppIn', d.tgl)).sort((a, b) => b.ts - a.ts);
   return '<div class="hero"><h2>Incoming (PPIC)</h2><p>Bahan masuk ke gudang PPIC dari supplier (pembelian), PT lain, atau titipan customer (tolling). Stok PPIC bertambah.</p></div>' +
     '<div class="card"><h2>Terima barang</h2>' + field('Tanggal', dateInp('pi-tgl')) + field('Dari', selMitra('pi-pih', ['Supplier','PT','Customer'])) +
       '<p class="mut" style="margin:4px 0 0">Supplier = pembelian · PT = dari PT lain · Customer = titipan tolling</p>' +
       field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan', inp('pi-ket')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' +
-    '<div class="card"><h2>Penerimaan 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+    '<div class="card"><h2>Riwayat penerimaan · ' + hrLbl('ppIn') + '</h2>' + hrBar('ppIn') + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
 }
 /* ---------- Kirim FG ke PPIC / Produksi (menu sendiri): produk jadi dikirim ke gudang PPIC atau langsung ke Produksi untuk dilebur ulang.
    TRF from FG → to PPIC/PROD, per lot. Stok FG (dan lot) berkurang saat dikirim; tujuan bertambah setelah tujuan klik Terima. Nama produk tetap. */
@@ -1364,8 +1440,8 @@ function ppInPanel() {
    Satu lot dari Produksi bisa dipecah jadi beberapa lot (mis. sebenarnya 2 kali melting), atau sebagian dipindah ke lot lain yang produknya sama.
    Dicatat sebagai TRF from FG → to FG (dr.lotA = lot sumber, dr.lot = lot tujuan), langsung TERIMA: total stok FG tidak berubah, hanya pembagian per lot. */
 function lsPanel() {
-  const ok = canLoc('FG'), lots = lotsInFG(), F = B.ls = B.ls || {src:'', n:2}, src = lots.find(o => o.lot === F.src), lim = Date.now() - 30 * 864e5;
-  const R = stoks.filter(d => +d.ts > lim && d.jenis === 'TRF' && stDr(d).from === 'FG' && stDr(d).to === 'FG').sort((a, b) => b.ts - a.ts);
+  hrR('fgLs', 30); const ok = canLoc('FG'), lots = lotsInFG(), F = B.ls = B.ls || {src:'', n:2}, src = lots.find(o => o.lot === F.src);
+  const R = stoks.filter(d => hrIn('fgLs', d.tgl) && d.jenis === 'TRF' && stDr(d).from === 'FG' && stDr(d).to === 'FG').sort((a, b) => b.ts - a.ts);
   let h = '<div class="hero"><h2>Pecah / Pindah Lot</h2><p>Pecah satu lot jadi beberapa lot (mis. lot dari Produksi ternyata 2 kali melting), atau pindahkan sebagian isi ke lot lain dengan produk yang sama. Total stok Finish Good tidak berubah, hanya pembagian per lot.</p></div>';
   if (ok) {
     h += '<div class="card"><h2>1. Pilih lot sumber</h2><select id="ls-src" style="max-width:520px"><option value="">— pilih lot —</option>' + lots.filter(o => o.lot !== '-').map(o => '<option value="' + esc(o.lot) + '"' + (o.lot === F.src ? ' selected' : '') + '>Lot ' + esc(o.lot) + ' · ' + esc(o.item) + ' · ' + fmt(o.kg - o.out) + ' kg · ' + fmt(o.pcs - o.outp) + ' pcs' + (o.kat === KAT_T ? ' · TOLLING' : '') + '</option>').join('') + '</select></div>';
@@ -1376,27 +1452,27 @@ function lsPanel() {
         '</tbody></table></div><div class="row" style="gap:8px;margin-top:8px"><button class="s" data-a="lsadd" style="width:auto">+ Tambah baris</button></div>' + field('Keterangan', inp('ls-ket', '', 'mis. lot 01 ternyata 2 kali melting')) +
         '<div style="margin-top:12px"><button class="p" data-a="lssave" style="width:auto">Simpan pecah lot</button></div>' + (packOf(src.lot) ? '<p class="mut">⚠ Lot ' + esc(src.lot) + ' sudah punya data packing; setelah dipecah, ulangi packing & label untuk lot-lot baru.</p>' : '') + '</div>'; }
   } else h += '<div class="card"><p class="mut">' + roleName(role) + ' hanya bisa melihat. Pecah lot dicatat oleh Finish Good.</p></div>';
-  h += '<div class="card"><h2>Riwayat pecah / pindah lot (30 hari)</h2>' + recentTbl(R, [['Tanggal'], ['Produk'], ['Dari lot'], ['Ke lot'], ['Kg', 1], ['Pcs', 1], ['Keterangan'], ['Petugas']], d => { const x = stDr(d);
+  h += '<div class="card"><h2>Riwayat pecah / pindah lot · ' + hrLbl('fgLs') + '</h2>' + hrBar('fgLs') + recentTbl(R, [['Tanggal'], ['Produk'], ['Dari lot'], ['Ke lot'], ['Kg', 1], ['Pcs', 1], ['Keterangan'], ['Petugas']], d => { const x = stDr(d);
     return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(itemLbl(x.bahan)) + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td><b>' + esc(x.lotA || '-') + '</b></td><td><b>' + esc(x.lot || '-') + '</b></td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + esc(d.ket || '') + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>'; }) + '</div>';
   return h;
 }
 function fgTrfPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
-  const ok = canLoc('FG'), lots = lotsInFG(), lim = Date.now() - 30 * 864e5;
-  const L = stoks.filter(d => +d.ts > lim && d.jenis === 'TRF' && stDr(d).from === 'FG' && stDr(d).to !== 'FG').sort((a, b) => b.ts - a.ts);
+  hrR('fgTrf', 30); const ok = canLoc('FG'), lots = lotsInFG();
+  const L = stoks.filter(d => hrIn('fgTrf', d.tgl) && d.jenis === 'TRF' && stDr(d).from === 'FG' && stDr(d).to !== 'FG').sort((a, b) => b.ts - a.ts);
   const st = d => ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
   return '<div class="hero"><h2>Kirim FG ke PPIC / Produksi</h2><p>Kirim produk dari Finish Good ke gudang PPIC atau langsung ke Produksi (mis. untuk dilebur ulang). Stok FG berkurang saat dikirim; stok tujuan bertambah setelah tujuan klik Terima. Nama produk tetap dan bisa dipakai operator sebagai material.</p></div>' +
     (ok ? '<div class="card"><h2>Kirim</h2>' + field('Tanggal', dateInp('ft-tgl')) + field('Tujuan', '<select id="ft-to"><option value="PPIC">Gudang PPIC</option><option value="PROD">Langsung ke Produksi</option></select>') +
       field('No. bon / surat jalan (opsional)', inp('ft-sj')) + field('Keterangan', inp('ft-ket', '', 'mis. ingot NG untuk remelt')) +
       lines('ft', cfg.alloy.filter(isActive), {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
       '<div style="margin-top:12px"><button class="p" data-a="fgtrf" style="background:#0f766e">Kirim</button></div></div>' : '<div class="card"><p class="mut">' + roleName(role) + ' hanya bisa melihat. Pengiriman dicatat oleh Finish Good.</p></div>') +
-    '<div class="card"><h2>Kiriman FG 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Produk / lot'], ['Kg', 1], ['Pcs', 1], ['Status'], ['Petugas']], d => { const x = stDr(d);
+    '<div class="card"><h2>Riwayat kiriman FG · ' + hrLbl('fgTrf') + '</h2>' + hrBar('fgTrf') + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Produk / lot'], ['Kg', 1], ['Pcs', 1], ['Status'], ['Petugas']], d => { const x = stDr(d);
       return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(LOCS[x.to] || x.to) + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>'; }) + '</div>';
 }
 function ppOutPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
-  const lim = Date.now() - 30 * 864e5;
-  const L = stoks.filter(d => +d.ts > lim && ((d.jenis === 'TRF' && stDr(d).from === 'PPIC') || (d.jenis === 'KELUAR' && locOf(d) === 'PPIC'))).sort((a, b) => b.ts - a.ts);
+  hrR('ppOut', 30);
+  const L = stoks.filter(d => hrIn('ppOut', d.tgl) && ((d.jenis === 'TRF' && stDr(d).from === 'PPIC') || (d.jenis === 'KELUAR' && locOf(d) === 'PPIC'))).sort((a, b) => b.ts - a.ts);
   const st = d => d.jenis !== 'TRF' ? '<span class="badge" style="background:#15803d">terkirim</span>' : ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
   return '<div class="hero"><h2>Kirim Barang (PPIC)</h2><p>Kirim material dari gudang PPIC ke Produksi, ke customer, atau ke PT lain. Stok PPIC berkurang. Kiriman ke Produksi masuk stok Produksi setelah Produksi klik Terima.</p></div>' +
     '<div class="card"><h2>Kirim barang</h2>' + field('Tanggal', dateInp('po-tgl')) + field('Tujuan', selMitra('po-pih', ['Customer','PT'], true)) + trukDl +
@@ -1405,7 +1481,7 @@ function ppOutPanel() {
       (itemsAt('PPIC').some(n => ppicTol(n) > 0.0001) ? field('Ambil dari stok', '<select id="po-kat"><option value="">NON TOLLING (stok sendiri)</option><option value="TOLLING">TOLLING (titipan customer)</option></select>') : '') +
       field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
-    '<div class="card"><h2>Pengiriman 30 hari terakhir</h2>' + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+    '<div class="card"><h2>Riwayat pengiriman · ' + hrLbl('ppOut') + '</h2>' + hrBar('ppOut') + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
 }
 
 /* =====================================================================
@@ -1443,13 +1519,13 @@ function fillTrukDl() { const d = $('rp-trl'); if (d && !d.children.length) d.in
 
 function poPanel() {
   const L = poList(), ok = canPo(), f = B.poF || 'OPEN';
-  const R = L.filter(p => f === 'ALL' || (f === 'OPEN' ? p.st !== 'CLOSE' : p.st === 'CLOSE')).map(p => ({p, d:poDeliv(p)}));
+  hrR('po'); const R = L.filter(p => (f === 'ALL' || (f === 'OPEN' ? p.st !== 'CLOSE' : p.st === 'CLOSE')) && hrIn('po', p.tgl || '')).map(p => ({p, d:poDeliv(p)}));
   const grp = k => { const G = R.filter(x => (x.p.kat || 'NON TOLLING') === k); if (!G.length) return '';
     return '<tr class="grp"><td colspan="12"><b>' + k + '</b></td></tr>' + G.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(x.p.no || '—') + '</td><td>' + dmy(x.p.tgl) + '</td><td><b>' + esc(x.p.cust) + '</b></td><td>' + esc(x.p.type) + '</td><td class="n">' + kgI(x.p.qty) + '</td><td class="n">' + kgI(x.d) + '</td><td class="n"><b>' + kgI((+x.p.qty || 0) - x.d) + '</b></td><td>' + (x.p.st === 'CLOSE' ? '<span class="badge" style="background:#64748b">CLOSE</span>' : '<span class="badge" style="background:#15803d">BELUM CLOSE</span>') + '</td><td>' + esc(x.p.pasar || 'LOKAL') + '</td><td><small class="mut">' + esc(x.p.ket || '') + '</small></td><td>' + (ok ? '<button class="s" data-a="poedit" data-v="' + esc(x.p.nama) + '" style="width:auto">Ubah</button>' : '') + '</td></tr>').join('') +
       '<tr class="grp"><td colspan="5" style="text-align:right">Subtotal ' + k + '</td><td class="n">' + kgI(G.reduce((a, x) => a + (+x.p.qty || 0), 0)) + '</td><td class="n">' + kgI(G.reduce((a, x) => a + x.d, 0)) + '</td><td class="n">' + kgI(G.reduce((a, x) => a + (+x.p.qty || 0) - x.d, 0)) + '</td><td colspan="4"></td></tr>'; };
   return '<div class="hero"><h2>PO Customer</h2><p>Daftar PO dari customer (resmi + draft). Delivery dihitung otomatis dari Kirim ke customer (Finish Good) dan penjualan material PPIC yang memakai PO ini.</p></div>' +
     '<div class="card"><div class="itbar"><select id="pof">' + [['OPEN','PO belum close'], ['CLOSE','PO sudah close'], ['ALL','Semua PO']].map(([v, n]) => '<option value="' + v + '"' + (f === v ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>' +
-    (ok ? '<button class="p" data-a="ponew" style="width:auto">+ Tambah PO</button>' : '') + '</div>' +
+    (ok ? '<button class="p" data-a="ponew" style="width:auto">+ Tambah PO</button>' : '') + '</div>' + hrBar('po', 'filter tanggal PO · kosong = semua') +
     '<div class="tw"><table class="items"><thead><tr><th>No</th><th>No. PO</th><th>Tgl PO</th><th>Customer</th><th>Type / Produk</th><th class="n">Qty PO (kg)</th><th class="n">Delivery (kg)</th><th class="n">Sisa (kg)</th><th>Status</th><th>Lokal/Ekspor</th><th>Ket.</th><th></th></tr></thead><tbody>' +
     (R.length ? grp('TOLLING') + grp('NON TOLLING') : '<tr><td colspan="12" class="mut">Belum ada PO.' + (ok ? ' Klik + Tambah PO.' : '') + '</td></tr>') + '</tbody></table></div></div>';
 }
@@ -1514,7 +1590,7 @@ const sortDocs = () => stoks.filter(d => srcOf(d) === 'SORTIR' && locOf(d) === '
 const sortGroups = (from, to) => { const G = {}; sortDocs().filter(d => (!from || d.tgl >= from) && (!to || d.tgl <= to)).forEach(d => { const k = stDr(d).grp || d.id; (G[k] = G[k] || {id:k, tgl:d.tgl, shift:d.shift, sumber:stDr(d).sumber || '', ket:d.ket || '', inp:[], out:[], ts:+d.ts || 0}); G[k][d.jenis === 'MASUK' ? 'out' : 'inp'].push(d); }); return Object.values(G).sort((a, b) => b.ts - a.ts); };
 function sortirPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
-  const ok = canLoc('PPIC'), G = sortGroups(rAdd(wibDate(), -14));
+  hrR('sortir', 14); const ok = canLoc('PPIC'), G = sortGroups(HR.sortir.f1, HR.sortir.f2);
   const src = [...new Set((cfg.mitra || []).filter(m => m.jenis === 'Supplier').map(m => m.nama).concat(sortDocs().map(d => stDr(d).sumber)).filter(Boolean))];
   return '<div class="hero"><h2>Hasil Sortir (Sorting Plant)</h2><p>Catat hasil sortir per shift. Bahan asal berkurang dari stok PPIC, hasil sortir bertambah ke stok PPIC sesuai material masing-masing (mis. Velg OEM, Velg Non-OEM OK, Plat Soft Press 6063).</p></div>' +
     (ok ? '<div class="card"><h2>Input hasil sortir</h2>' + field('Tanggal', dateInp('so-tgl')) +
@@ -1524,7 +1600,7 @@ function sortirPanel() {
       field('Berat bahan asal (kg) — kosong = jumlah hasil', inp('so-kg', 'number')) + field('Keterangan', inp('so-ket', '', 'mis. Supply RGV / masih dalam tahap sortir')) +
       lines('sx', itemsFor('PPIC'), {loc:'PPIC', lbl:'Hasil sortir'}) +
       '<div style="margin-top:12px"><button class="p" data-a="sosave">Simpan hasil sortir</button></div></div>' : '') +
-    '<div class="card"><h2>Hasil sortir 14 hari terakhir</h2>' + (G.length ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['Shift', 1], ['Sumber'], ['Bahan asal'], ['Hasil'], ['Total hasil (kg)', 1], ['Ket.']],
+    '<div class="card"><h2>Riwayat hasil sortir · ' + hrLbl('sortir') + '</h2>' + hrBar('sortir') + (G.length ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['Shift', 1], ['Sumber'], ['Bahan asal'], ['Hasil'], ['Total hasil (kg)', 1], ['Ket.']],
       G.map((g, i) => '<tr><td>' + (i + 1) + '</td><td>' + dmy(g.tgl) + '</td><td class="n">' + esc(g.shift) + '</td><td>' + esc(g.sumber) + '</td><td>' + g.inp.map(d => esc(itemLbl(stDr(d).bahan)) + ' ' + kgI(d.kg)).join('<br>') + '</td><td>' + g.out.map(d => esc(itemLbl(stDr(d).bahan)) + ' <b>' + kgI(d.kg) + '</b>').join('<br>') + '</td><td class="n"><b>' + kgI(g.out.reduce((a, d) => a + (+d.kg || 0), 0)) + '</b></td><td><small>' + esc(g.ket) + '</small></td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada data sortir.</p>') + '</div>';
 }
 
@@ -1934,32 +2010,44 @@ function rptTmb(P) {
    Impor: baca Excel / CSV → pratinjau → disimpan sebagai stok OPNAME (stok sistem diganti angka di file). Hanya Supervisor / Manager (izin opname). */
 const sioLocs = () => ['PPIC', 'PROD', 'FG'].filter(l => canLoc(l));
 const sioKat = n => cfg.alloy.includes(n) ? 'Produk' : cfg.tambah.includes(n) ? 'Bahan tambahan' : 'Bahan baku';
-function sioPanel() {
-  const L = sioLocs(); B.sio = B.sio || {loc:L[0] || 'PPIC', rows:null, file:''}; if (!L.includes(B.sio.loc)) B.sio.loc = L[0] || 'PPIC';
-  const X = B.sio, R = X.rows || [], okR = R.filter(r => r.ok), loc = X.loc;
-  return '<div class="hero"><h2>Impor / Ekspor Stok</h2><p>Unduh stok sekarang ke Excel, atau isi stok awal sekaligus dari Excel. Stok yang diimpor disimpan sebagai <b>stok opname</b>: stok sistem diganti angka di file. Item yang tidak ada di file tidak berubah.</p></div>' +
-    '<div class="card"><h2>1. Pilih divisi</h2><div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><div><label>Divisi</label><select id="sio-loc">' + L.map(l => '<option value="' + l + '"' + (l === loc ? ' selected' : '') + '>' + LOCS[l] + '</option>').join('') + '</select></div>' +
-      '<button class="s" data-a="sioexp" style="width:auto;border-color:#15803d;color:#15803d">⬇ Unduh stok ' + LOCS[loc] + ' sekarang (Excel)</button></div>' +
-      '<p class="mut">File unduhan bisa langsung dipakai sebagai template: ubah kolom <b>Kg</b>' + (loc !== 'PPIC' ? ' dan <b>Pcs</b>' : '') + ', hapus baris yang tidak perlu, lalu impor di langkah 2. Kolom wajib: <b>Item</b> dan <b>Kg</b>.</p></div>' +
-    '<div class="card"><h2>2. Impor stok awal ' + LOCS[loc] + '</h2>' + field('File Excel (.xlsx) atau CSV', '<input id="sio-file" type="file" accept=".xlsx,.csv">') +
+function sioPanel(fix) {
+  const L = fix ? [fix] : sioLocs(); B.sio = B.sio || {loc:L[0] || 'PPIC', rows:null, file:'', mode:'OPN'}; if (!L.includes(B.sio.loc)) B.sio = {loc:L[0] || 'PPIC', rows:null, file:'', mode:B.sio.mode || 'OPN'};
+  const X = B.sio, R = X.rows || [], okR = R.filter(r => r.ok), loc = X.loc, IN = X.mode === 'IN', mayOpn = canLoc(loc) && can('opname'), may = IN ? canLoc(loc) : mayOpn;
+  const modeSel = '<div><label>Jenis impor</label><select id="sio-mode"><option value="OPN"' + (IN ? '' : ' selected') + '>Stok opname / stok awal (ganti saldo)</option><option value="IN"' + (IN ? ' selected' : '') + '>Barang masuk (tambah stok)</option></select></div>';
+  const head = fix ? '<div class="card" style="border-left:4px solid #15803d"><h2>Impor / ekspor stok ' + LOCS[loc] + ' dari Excel</h2><div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">' + modeSel
+    : '<div class="hero"><h2>Impor / Ekspor Stok</h2><p>Unduh stok ke Excel, isi stok awal / opname sekaligus, atau impor banyak barang masuk sekaligus.</p></div><div class="card"><h2>1. Pilih divisi & jenis impor</h2><div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end"><div><label>Divisi</label><select id="sio-loc">' + L.map(l => '<option value="' + l + '"' + (l === loc ? ' selected' : '') + '>' + LOCS[l] + '</option>').join('') + '</select></div>' + modeSel;
+  return head +
+      '<button class="s" data-a="sioexp" style="width:auto;border-color:#15803d;color:#15803d">⬇ Unduh stok ' + LOCS[loc] + ' sekarang (Excel)</button>' + (IN ? '<button class="s" data-a="siotpl" style="width:auto">⬇ Template barang masuk</button>' : '') + '</div>' +
+      (IN ? '<p class="mut"><b>Barang masuk</b>: stok ' + LOCS[loc] + ' <b>bertambah</b> sesuai baris di file (satu baris = satu penerimaan). Kolom: <b>Tanggal</b>, <b>Item</b>, <b>Kg</b>' + (loc !== 'PPIC' ? ', <b>Pcs</b>' : '') + ', <b>Dari</b> (supplier), <b>No SJ</b>, <b>Keterangan</b>. Wajib: Item dan Kg; tanggal kosong = hari ini.</p>'
+        : '<p class="mut"><b>Stok opname</b>: stok sistem <b>diganti</b> angka di file; item yang tidak ada di file tidak berubah. File "Unduh stok" bisa langsung dipakai sebagai template: ubah kolom <b>Kg</b>' + (loc !== 'PPIC' ? ' dan <b>Pcs</b>' : '') + ', hapus baris yang tidak perlu, lalu unggah. Wajib: <b>Item</b> dan <b>Kg</b>.</p>') +
+      (may ? '' : '<p class="mut" style="color:#b45309">' + (IN ? 'Impor barang masuk hanya untuk petugas ' + LOCS[loc] + '.' : 'Impor stok opname hanya untuk Supervisor / Manager ' + LOCS[loc] + '. Unduh Excel tetap bisa.') + '</p>') + (fix ? '' : '</div>') +
+    (fix ? '<h3 class="t" style="margin-top:14px">' : '<div class="card"><h2>2. ') + (IN ? 'Impor barang masuk ' : 'Impor stok opname ') + LOCS[loc] + (fix ? '</h3>' : '</h2>') + (may ? field('File Excel (.xlsx) atau CSV', '<input id="sio-file" type="file" accept=".xlsx,.csv">') : '') +
       (X.file ? '<p class="mut">File: <b>' + esc(X.file) + '</b> · ' + R.length + ' baris · <b style="color:#15803d">' + okR.length + ' siap disimpan</b>' + (R.length - okR.length ? ' · <b style="color:#dc2626">' + (R.length - okR.length) + ' dilewati</b>' : '') + '</p>' : '') +
-      (R.length ? '<div class="tw">' + tb([['No'], ['Item'], ['Kategori'], ['Stok sistem (kg)', 1], ['Stok baru (kg)', 1], ['Selisih (kg)', 1], ...(loc !== 'PPIC' ? [['Pcs', 1]] : []), ['Status']], R.map((r, i) => { const cur = r.ok ? invOf(r.item, loc).kg : 0;
+      (R.length && IN ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['Item'], ['Kg', 1], ...(loc !== 'PPIC' ? [['Pcs', 1]] : []), ['Dari'], ['No SJ'], ['Keterangan'], ['Status']], R.map((r, i) => '<tr><td>' + (i + 1) + '</td><td>' + (r.tgl ? dmy(r.tgl) : '') + '</td><td><b>' + esc(r.item || '—') + '</b></td><td class="n"><b>' + (r.ok ? fmt(r.kg) : esc(r.raw || '')) + '</b></td>' + (loc !== 'PPIC' ? '<td class="n">' + (r.ok ? fmt(r.pcs) : '') + '</td>' : '') + '<td>' + esc(r.dari || '') + '</td><td>' + esc(r.sj || '') + '</td><td>' + esc(r.ket || '') + '</td><td>' +
+          (r.ok ? '<span class="badge" style="background:#15803d">siap</span>' : '<span class="badge" style="background:#dc2626">dilewati</span> <small class="mut">' + esc(r.msg) + '</small>') + '</td></tr>').join('')) + '</div>' +
+        '<p class="mut">Total masuk: <b>' + fmt(okR.reduce((a, r) => a + r.kg, 0)) + ' kg</b></p>' +
+        '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="sioimp" style="width:auto"' + (okR.length ? '' : ' disabled') + '>Simpan ' + okR.length + ' barang masuk ' + LOCS[loc] + '</button><button class="s" data-a="sioclr" style="width:auto">Batal</button></div>' :
+       R.length ? '<div class="tw">' + tb([['No'], ['Item'], ['Kategori'], ['Stok sistem (kg)', 1], ['Stok baru (kg)', 1], ['Selisih (kg)', 1], ...(loc !== 'PPIC' ? [['Pcs', 1]] : []), ['Status']], R.map((r, i) => { const cur = r.ok ? invOf(r.item, loc).kg : 0;
           return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(r.item || '—') + '</b></td><td>' + (r.ok ? sioKat(r.item) : '') + '</td><td class="n">' + (r.ok ? fmt(cur) : '') + '</td><td class="n"><b>' + (r.ok ? fmt(r.kg) : esc(r.raw || '')) + '</b></td><td class="n"' + (r.ok && r.kg - cur < 0 ? ' style="color:#dc2626"' : '') + '>' + (r.ok ? fmt(r.kg - cur) : '') + '</td>' + (loc !== 'PPIC' ? '<td class="n">' + (r.ok ? fmt(r.pcs) : '') + '</td>' : '') +
             '<td>' + (r.ok ? '<span class="badge" style="background:#15803d">siap</span>' : '<span class="badge" style="background:#dc2626">dilewati</span> <small class="mut">' + esc(r.msg) + '</small>') + '</td></tr>'; }).join('')) + '</div>' +
         field('Keterangan', inp('sio-ket', '', 'mis. stok awal Januari 2027')) +
         '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="sioimp" style="width:auto"' + (okR.length ? '' : ' disabled') + '>Simpan ' + okR.length + ' item sebagai stok ' + LOCS[loc] + '</button><button class="s" data-a="sioclr" style="width:auto">Batal</button></div>' : '') + '</div>';
 }
-async function sioRead(file, loc) {
-  const name = file.name || '', rowsA = [];
-  if (/\.csv$/i.test(name)) { const t = await file.text(), d = (t.split(/\r?\n/)[0] || '').includes(';') ? ';' : ',';
-    t.split(/\r?\n/).forEach(l => { if (l.trim()) rowsA.push(l.split(d).map(c => c.replace(/^"|"$/g, '').trim())); }); }
-  else { await loadJs(LIB_XL); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await file.arrayBuffer()); const ws = wb.worksheets[0];
-    ws.eachRow({includeEmpty:false}, r => { const a = []; r.eachCell({includeEmpty:true}, (c, i) => { let v = c.value; if (v && typeof v === 'object') v = v.result ?? v.text ?? (v.richText ? v.richText.map(x => x.text).join('') : ''); a[i - 1] = v == null ? '' : String(v).trim(); }); rowsA.push(a); }); }
+async function sioRead(file, loc, mode) {
+  const rowsA = await readSheet(file);
   const hi = rowsA.findIndex(r => r.some(c => /^item$|^nama( item| barang)?$|^material$|^produk$/i.test(c)) && r.some(c => /^kg$|^berat|^stok/i.test(c)));
   if (hi < 0) throw 'Baris judul tidak ditemukan. Kolom wajib: "Item" dan "Kg".';
   const H = rowsA[hi], ci = rx => H.findIndex(c => rx.test(c)), cI = ci(/^item$|^nama( item| barang)?$|^material$|^produk$/i), cK = ci(/^kg$|^berat|^stok/i), cP = ci(/^pcs$/i);
   const known = new Set([...itemsAt(loc), ...(loc === 'PPIC' ? [...cfg.material, ...cfg.tambah] : loc === 'FG' ? cfg.alloy : [...cfg.material, ...cfg.tambah, ...cfg.alloy])]), up = {}; known.forEach(n => up[String(n).toUpperCase()] = n);
   const num = v => { v = String(v || '').trim(); if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(v)) v = v.replace(/\./g, '').replace(',', '.'); else v = v.replace(',', '.'); return v === '' ? NaN : +v; };
+  if (mode === 'IN') { const cT = ci(/^tanggal|^tgl/i), cF = ci(/^dari$|supplier|^pihak|^sumber/i), cS = ci(/^no\.? ?sj|surat jalan/i), cR = ci(/^ket/i), today = wibDate();
+    return rowsA.slice(hi + 1).filter(r => (r[cI] || '').trim()).map(r => { const raw = (r[cI] || '').trim(), item = up[raw.toUpperCase()], kg = num(r[cK]), pcs = cP >= 0 ? num(r[cP]) : 0, t0 = cT >= 0 ? xDate(r[cT]) : '';
+      const o = {item:item || raw, raw:r[cK], kg, pcs:isNaN(pcs) ? 0 : pcs, tgl:t0 || today, dari:cF >= 0 ? (r[cF] || '').trim() : '', sj:cS >= 0 ? (r[cS] || '').trim() : '', ket:cR >= 0 ? (r[cR] || '').trim() : '', ok:true};
+      if (!item) return {...o, ok:false, msg:'item tidak ada di Data Master ' + LOCS[loc]};
+      if (t0 === null) return {...o, tgl:'', ok:false, msg:'tanggal tidak terbaca (pakai dd/mm/yyyy)'};
+      if (o.tgl > today) return {...o, ok:false, msg:'tanggal di masa depan'};
+      if (isNaN(kg) || kg <= 0) return {...o, ok:false, msg:'kg kosong / bukan angka'};
+      return o; }); }
   const seen = {};
   return rowsA.slice(hi + 1).filter(r => (r[cI] || '').trim()).map(r => { const raw = (r[cI] || '').trim(), item = up[raw.toUpperCase()], kg = num(r[cK]), pcs = cP >= 0 ? num(r[cP]) : 0;
     if (!item) return {item:raw, raw:r[cK], ok:false, msg:'item tidak ada di Data Master ' + LOCS[loc]};
@@ -2473,22 +2561,23 @@ function itemPanel(kind) {
   const list = P ? cfg.alloy.map(n => [n, 'Produk']) : cfg.material.map(n => [n, 'Bahan baku']).concat(cfg.tambah.map(n => [n, 'Bahan tambahan']));
   const locs = P ? ['PROD', 'FG'] : ['PPIC', 'PROD'];
   const cat = P ? '' : ST.cat;
-  const R0 = list.filter(x => !cat || x[1] === cat).map(([n, j]) => { const st = locs.map(l => invOf(n, l)); return {n, j, st, tot:st.reduce((a, s) => a + s.kg, 0), tp:st.reduce((a, s) => a + s.pcs, 0), tr:locs.reduce((a, l) => a + transit(n, l), 0), m:metaOf(n)}; });
+  const A = ST.asOf || '', R0 = list.filter(x => !cat || x[1] === cat).map(([n, j]) => { const st = locs.map(l => invOf(n, l, A)); return {n, j, st, tot:st.reduce((a, s) => a + s.kg, 0), tp:st.reduce((a, s) => a + s.pcs, 0), tr:A ? 0 : locs.reduce((a, l) => a + transit(n, l), 0), m:metaOf(n)}; });
   const tot = R0.reduce((a, x) => a + Math.max(0, x.tot), 0), minus = R0.filter(x => x.st.some(s => s.kg < 0)).length;
   const first = {}; R0.forEach((x, i) => { const k = itNama(x.n); if (!(k in first)) first[k] = i; });
   const R = R0.slice().sort((a, b) => first[itNama(a.n)] - first[itNama(b.n)] || itKat(a.n).localeCompare(itKat(b.n)));   // nama sama berdampingan
   return '<div class="hero"><h2>' + (P ? 'Produk' : 'Material') + '</h2><p>' + (P ? 'Barang jadi (ingot). Stok ada di Produksi (hasil lot yang belum diserahkan) dan Finish Good.' : 'Bahan baku & bahan tambahan. Stok ada di PPIC (gudang bahan) dan Produksi (sudah dikirim ke area produksi).') + '</p></div>' +
-    '<div class="sum">' + [['Jumlah ' + (P ? 'produk' : 'material'), R.length], ['Total stok', fmt(tot) + ' kg'], ['Stok minus', minus]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    '<div class="sum">' + [['Jumlah ' + (P ? 'produk' : 'material'), R.length], [A ? 'Total stok per ' + dmy(A) : 'Total stok', fmt(tot) + ' kg'], ['Stok minus', minus]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    (B.itImp && B.itImp.kind === kind ? itImpCard(kind) : '') +
     '<div class="card"><div class="itbar"><input id="itq" placeholder="Cari nama atau kode…" autocomplete="off">' +
       (P ? '' : '<select id="itc"><option value="">Semua jenis</option>' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (cat === c ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>') +
-      '<button class="s" data-a="itcsv" data-v="' + kind + '">Unduh Excel</button>' + (canItem() ? '<button class="p" data-a="itnew" data-v="' + kind + '" style="width:auto">+ Tambah ' + (P ? 'Produk' : 'Material') + '</button>' : '') + '</div>' +
-    '<div class="tw"><table class="items"><thead><tr><th>No</th><th>' + (P ? 'Produk' : 'Material') + '</th>' + (P ? '' : '<th>Kategori</th><th>Jenis</th>') + locs.map(l => '<th class="n">Stok ' + LOCS[l] + '</th>').join('') + '<th class="n">Total</th><th class="n">Dalam kiriman</th><th>Status</th><th></th></tr></thead><tbody>' +
+      '<button class="s" data-a="itcsv" data-v="' + kind + '">Unduh Excel</button>' + (canItem() ? '<button class="s" data-a="itimp" data-v="' + kind + '" style="width:auto;border-color:#15803d;color:#15803d">⬆ Impor Excel</button><button class="p" data-a="itnew" data-v="' + kind + '" style="width:auto">+ Tambah ' + (P ? 'Produk' : 'Material') + '</button>' : '') + '</div>' + asOfBar() +
+    '<div class="tw"><table class="items"><thead><tr><th>No</th><th>' + (P ? 'Produk' : 'Material') + '</th>' + (P ? '' : '<th>Kategori</th><th>Jenis</th>') + locs.map(l => '<th class="n">Stok ' + LOCS[l] + ' (kg)</th>').join('') + '<th class="n">Total (kg)</th><th class="n">Dalam kiriman (kg)</th><th>Status</th><th></th></tr></thead><tbody>' +
       (R.map((x, i) => '<tr data-s="' + esc((itNama(x.n) + ' ' + itKat(x.n) + ' ' + (x.m.k || '')).toLowerCase()) + '"><td>' + (i + 1) + '</td><td><b>' + esc(itNama(x.n)) + '</b>' + (x.m.k ? '<br><small class="mut">' + esc(x.m.k) + '</small>' : '') + '</td>' +
         (P ? '' : '<td>' + esc(itKat(x.n)) + '</td><td>' + esc(x.j) + '</td>') +
         x.st.map((s, i) => '<td class="n">' + (s.tracked ? '<button class="lnk" data-a="invgo" data-v="' + esc(x.n) + '" data-k="' + locs[i] + '">' + colorKg(s.kg) + '</button>' + (P && s.pcs ? '<br><small class="mut">' + fmt(s.pcs) + ' pcs</small>' : '') : '<span class="mut">—</span>') + '</td>').join('') +
         '<td class="n"><b>' + fmt(x.tot) + '</b>' + (P && x.tp ? '<br><small class="mut">' + fmt(x.tp) + ' pcs</small>' : '') + '</td><td class="n">' + (x.tr ? fmt(x.tr) : '') + '</td><td><span class="badge" style="background:' + (x.m.off ? '#94a3b8' : '#15803d') + '">' + (x.m.off ? 'Nonaktif' : 'Aktif') + '</span></td>' +
         '<td>' + (canItem() ? '<button class="s" data-a="itedit" data-v="' + esc(x.n) + '" data-k="' + kind + '">Ubah</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="10" class="mut">Belum ada data.</td></tr>') +
-    '</tbody></table></div><p class="mut">Klik angka stok untuk membuka kartu stok di divisi itu. Nama sama dengan kategori berbeda (mis. VELG kategori A dan B) punya stok sendiri-sendiri. Item nonaktif tidak muncul di tablet & form, tapi riwayatnya tetap ada.</p></div>';
+    '</tbody></table></div><p class="mut">' + (A ? '<b>Stok per ' + dmy(A) + '</b>. ' : '') + 'Klik angka stok untuk membuka kartu stok di divisi itu. Nama sama dengan kategori berbeda (mis. VELG kategori A dan B) punya stok sendiri-sendiri. Item nonaktif tidak muncul di tablet & form, tapi riwayatnya tetap ada.</p></div>';
 }
 const hasHistory = n => stoks.some(d => stDr(d).bahan === n) || rows.some(r => isN(r) && (r.alloy === n || [...(r.mat || []), ...(r.add || [])].some(e => e && e[0] === n)));
 const itNama = n => metaOf(n).induk || n;            // nama yang tampil (tanpa kategori)
@@ -3570,6 +3659,37 @@ async function act(a, v, k) {
       return;
     }
     case 'sioclr': B.sio.rows = null; B.sio.file = ''; return render();
+    case 'siotpl': {
+      const loc = B.sio.loc, P2 = loc !== 'PPIC', L = itemsAt(loc).length ? itemsAt(loc) : (loc === 'FG' ? cfg.alloy : [...cfg.material, ...cfg.tambah]);
+      try { await xlDownload('Template-barang-masuk-' + LOCS[loc].replace(/\s+/g, '-') + '.xlsx', [['Barang masuk', [['Tanggal', 13], ['Item', 32], ['Kg', 12], ...(P2 ? [['Pcs', 10]] : []), ['Dari', 26], ['No SJ', 16], ['Keterangan', 30]], []],
+          ['Daftar item', [['Item', 36], ['Kategori', 16]], L.filter(isActive).map(n => [n, sioKat(n)])]]); say('Template diunduh. Isi sheet "Barang masuk", nama item lihat sheet "Daftar item".', 'ok'); }
+      catch (e) { say('Gagal membuat Excel: ' + (e.message || e), 'er'); }
+      return;
+    }
+    case 'hrclr': HR[v] = {f1:'', f2:''}; return render();
+    case 'asofclr': ST.asOf = ''; return render();
+    case 'itimp': B.itImp = B.itImp && B.itImp.kind === v ? null : {kind:v, rows:null, file:''}; return render();
+    case 'itimpx': B.itImp = null; return render();
+    case 'itimpclr': B.itImp = B.itImp ? {...B.itImp, rows:null, file:''} : null; return render();
+    case 'ittpl': {
+      const P = v === 'produk', list = P ? cfg.alloy.map(n => [n, 'Produk']) : cfg.material.map(n => [n, 'Bahan baku']).concat(cfg.tambah.map(n => [n, 'Bahan tambahan']));
+      try { await xlDownload((P ? 'Template-produk' : 'Template-material') + '.xlsx', [[P ? 'Produk' : 'Material', [['Nama', 30], ...(P ? [] : [['Kategori', 16], ['Jenis', 16]]), ['Kode', 12], ['Status', 11]],
+          list.map(([n, j]) => [itNama(n), ...(P ? [] : [itKat(n), j]), metaOf(n).k || '', isActive(n) ? 'Aktif' : 'Nonaktif'])]]); say('Template diunduh: berisi daftar yang sudah ada. Tambah baris baru di bawahnya lalu unggah.', 'ok'); }
+      catch (e) { say('Gagal membuat Excel: ' + (e.message || e), 'er'); }
+      return;
+    }
+    case 'itimpsave': {
+      if (!canItem()) return say('Jabatan Anda tidak bisa mengubah daftar.', 'er');
+      const X = B.itImp, P = X.kind === 'produk', R = (X.rows || []).filter(r => r.ok && r.act !== 'sama'); if (!R.length) return;
+      const nb = R.filter(r => r.act === 'baru').length, nu = R.length - nb;
+      if (!confirm('Simpan ' + nb + ' ' + (P ? 'produk' : 'material') + ' baru dan perbarui ' + nu + '?')) return;
+      const c = {...cfg}; ['alloy','material','tambah'].forEach(l => c[l] = [...cfg[l]]); const meta = {...(cfg.itemMeta || {})};
+      R.forEach(r => { if (r.act === 'baru') { const tgt = P ? 'alloy' : r.jn === 'Bahan tambahan' ? 'tambah' : 'material'; if (!c[tgt].includes(r.n)) c[tgt].push(r.n);
+          const m = {...(r.kd ? {k:r.kd} : {}), ...(r.off ? {off:1} : {}), ...(!P && r.kt ? {kat:r.kt} : {}), ...(r.induk ? {induk:r.induk} : {})}; if (Object.keys(m).length) meta[r.n] = m; }
+        else { const m = {...(meta[r.n] || {})}; if (r.kd) m.k = r.kd; if (r.off) m.off = 1; else delete m.off; if (Object.keys(m).length) meta[r.n] = m; else delete meta[r.n]; } });
+      cfg = {...c, itemMeta:meta}; B.itImp = null;
+      return saveCfg(nb + ' ' + (P ? 'produk' : 'material') + ' ditambahkan' + (nu ? ', ' + nu + ' diperbarui' : '') + '.');
+    }
     case 'sioexp': {
       const loc = B.sio.loc, L = itemsAt(loc).map(n => invOf(n, loc)).sort((a, b) => sioKat(a.item).localeCompare(sioKat(b.item)) || a.item.localeCompare(b.item));
       try { await loadJs(LIB_XL); const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Stok ' + LOCS[loc]);
@@ -3583,6 +3703,14 @@ async function act(a, v, k) {
     case 'sioimp': {
       if (!col) return say('Database belum tersambung.', 'er');
       const loc = B.sio.loc, R = (B.sio.rows || []).filter(r => r.ok); if (!R.length) return;
+      if (B.sio.mode === 'IN') {
+        if (!canLoc(loc)) return say('Hanya petugas ' + LOCS[loc] + ' yang bisa mengimpor barang masuk.', 'er');
+        if (!confirm('Simpan ' + R.length + ' barang masuk ke stok ' + LOCS[loc] + ' (' + fmt(R.reduce((a, r) => a + r.kg, 0)) + ' kg)?\nStok ' + LOCS[loc] + ' bertambah.')) return;
+        let n = 0;
+        try { for (const r of R) { await invSave('MASUK', r.item, r.kg, r.ket || 'Impor Excel (' + (B.sio.file || 'Excel') + ')', r.tgl, {loc, ...(loc === 'PPIC' ? {} : {src:'IMP'}), ...(r.dari ? {pihak:r.dari} : {}), ...(r.sj ? {sj:r.sj} : {}), imp:1}, loc === 'PPIC' ? 0 : r.pcs); n++; }
+          say(n + ' barang masuk tersimpan ke stok ' + LOCS[loc] + '.', 'ok'); B.sio.rows = null; B.sio.file = ''; render(); }
+        catch (e) { say('Gagal setelah ' + n + ' baris: ' + (e.message || e.code) + '. Baris yang sudah tersimpan jangan diulang.', 'er'); }
+        return; }
       if (!canLoc(loc) || !can('opname')) return say('Hanya Supervisor / Manager ' + LOCS[loc] + ' yang bisa mengimpor stok.', 'er');
       if (!confirm('Simpan ' + R.length + ' item sebagai stok ' + LOCS[loc] + '?\nStok sistem item-item ini diganti angka di file.')) return;
       const ket = ($('sio-ket') ? $('sio-ket').value.trim() : '') || 'Impor stok awal (' + (B.sio.file || 'Excel') + ')', tgl = wibDate(); let n = 0;
@@ -3737,9 +3865,14 @@ $('app').addEventListener('click', e => { const b = e.target.closest('[data-a]')
 $('app').addEventListener('change', e => {
   const d = e.target.dataset;
   if (e.target.id === 'ls-src') { B.ls = {src:e.target.value, n:2}; return render(); }
-  if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:''}; return render(); }
+  if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
+  if (e.target.id === 'sio-mode') { B.sio = {...B.sio, mode:e.target.value, rows:null, file:''}; return render(); }
+  if (d.hr) { hrR(d.hr)[d.hk] = e.target.value; return render(); }
+  if (e.target.id === 'st-asof') { ST.asOf = e.target.value > wibDate() ? '' : e.target.value; return render(); }
+  if (e.target.id === 'it-file' && e.target.files[0] && B.itImp) { const f = e.target.files[0], k = B.itImp.kind; say('Membaca ' + f.name + '…', 'ok');
+    itImpRead(f, k).then(R => { B.itImp = {kind:k, rows:R, file:f.name}; say(R.filter(r => r.ok).length + ' baris terbaca. Periksa pratinjau lalu klik Simpan.', 'ok'); render(); }).catch(m => say(String(m.message || m), 'er')); return; }
   if (e.target.id === 'sio-file' && e.target.files[0]) { const f = e.target.files[0]; say('Membaca ' + f.name + '…', 'ok');
-    sioRead(f, B.sio.loc).then(R => { B.sio.rows = R; B.sio.file = f.name; say(R.filter(r => r.ok).length + ' baris siap disimpan. Periksa pratinjau lalu klik Simpan.', 'ok'); render(); }).catch(m => say(String(m.message || m), 'er')); return; }
+    sioRead(f, B.sio.loc, B.sio.mode).then(R => { B.sio.rows = R; B.sio.file = f.name; say(R.filter(r => r.ok).length + ' baris siap disimpan. Periksa pratinjau lalu klik Simpan.', 'ok'); render(); }).catch(m => say(String(m.message || m), 'er')); return; }
   if (e.target.id === 'itc') { ST.cat = e.target.value; return render(); }
   if (e.target.id === 'mtj') { MT.j = e.target.value; return render(); }
   if (e.target.id === 'pof') { B.poF = e.target.value; return render(); }
