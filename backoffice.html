@@ -1418,6 +1418,141 @@ function overStock(L, loc) {   // total per item melebihi stok?
 const sayK = (t, k) => { note = [t, k]; bgRender(); };
 const SRC_BY_JENIS = {Supplier:'BELI', PT:'PT', Customer:'TOLLING'};
 function recentTbl(list, head, row) { return list.length ? '<div class="tw">' + tb([['No'], ...head], list.map(d => row(d)).map((h, i) => h.replace('<tr>', '<tr><td>' + (i + 1) + '</td>')).join('')) + '</div>' : '<p class="mut">Tidak ada transaksi pada tanggal ini.</p>'; }
+/* =====================================================================
+   ANALISA BISNIS (DMAIC) — khusus Manajemen
+   KPI dihitung otomatis dari data aplikasi. Proyek perbaikan disimpan di cfg.dmaic:
+   {id, judul, kpi, t (target), pic, f1, f2 (periode baseline), sd/sv (ruang lingkup: dimensi & nilai), df:{masalah,tujuan,tim},
+    an:{man,machine,method,material,measure,env,akar}, act:[{a,pic,due,st}], tImp (mulai perbaikan), ctl:{rencana}, st:'D'|'M'|'A'|'I'|'C'|'OK', ts}
+   ===================================================================== */
+const DM_KPI = {
+  REC:{n:'Recovery produksi', u:'%', hi:1, t:90, d:'Output ingot ÷ input material per lot'},
+  DROSS:{n:'% Dross', u:'%', hi:0, t:5, d:'Dross ÷ input material per lot'},
+  RECDR:{n:'Rec dross', u:'%', hi:1, t:70, d:'Lelehan MRM ÷ dross per lot'},
+  CT:{n:'Waktu proses per lot', u:'jam', hi:0, t:4, d:'Lama proses per lot (charging pertama tidak dihitung)'},
+  GAS:{n:'Gas per ton output', u:'m³/ton', hi:0, t:100, d:'Pemakaian gas (m³) ÷ ton output per lot'},
+  QCNG:{n:'Lot NG uji QC pertama', u:'%', hi:0, t:2, d:'Persentase lot yang NG pada uji QC pertama'},
+  SEL:{n:'Kekurangan timbang supplier', u:'%', hi:0, t:0.5, d:'(Berat SJ − berat timbang) ÷ berat SJ per jumbo bag / DPB'}
+};
+const DM_DIMS = {lot:['Mesin', 'Produk', 'Shift', 'Operator'], sup:['Supplier', 'Barang']};
+const DM_ST = [['D', 'Masalah'], ['M', 'Kondisi Awal'], ['A', 'Penyebab'], ['I', 'Perbaikan'], ['C', 'Pengawasan']];
+const DM6M = [['man', 'Orang (operator, keterampilan, disiplin)'], ['machine', 'Mesin (tungku, burner, alat)'], ['method', 'Cara kerja (SOP, urutan proses)'], ['material', 'Bahan (kualitas scrap, campuran)'], ['measure', 'Pengukuran (timbangan, alat uji)'], ['env', 'Lingkungan (cuaca, kebersihan area)']];
+const DM = {id:'', tab:'D'};
+const dmT = k => +((cfg.dmT || {})[k] ?? DM_KPI[k].t);
+const dmFv = k => v => v == null || isNaN(v) ? '—' : (+v).toFixed(DM_KPI[k].u === 'jam' ? 2 : DM_KPI[k].u === 'm³/ton' ? 1 : 2).replace('.', ',');
+const dmTxt = (k, v) => dmFv(k)(v) + (DM_KPI[k].u === '%' ? '%' : ' ' + DM_KPI[k].u);
+const dmOk = (k, v, t) => DM_KPI[k].hi ? v >= t : v <= t;
+const dmCyc = r => { const p = procLog(r); return p.filter((x, i) => !(i === 0 && x[0] === 'CHARGING')).reduce((a, x) => a + Math.max(0, (x[2] || 0) - x[1]), 0); };
+function dmPts(k, f1, f2, sd, sv) {
+  let out = [];
+  if (k === 'SEL') {
+    stoks.filter(d => !d.arc && d.jenis === 'MASUK' && locOf(d) === 'PPIC' && +stDr(d).kgSJ > 0 && d.tgl >= f1 && d.tgl <= f2).forEach(d => { const x = stDr(d);
+      out.push({v:Math.max(0, (+x.kgSJ - (+d.kg || 0)) / +x.kgSJ * 100), tgl:d.tgl, ref:(x.sj ? 'SJ ' + x.sj : '') + ' ' + itemLbl(x.bahan), dim:{Supplier:x.pihak || '-', Barang:itemLbl(x.bahan)}}); });
+  } else {
+    rows.filter(r => isN(r) && r.js && r.tgl >= f1 && r.tgl <= f2).forEach(r => { let v = null; const inp = inputOf(r);
+      if (k === 'REC' && hasOut(r) && inp > 0) v = recOf(r) * 100;
+      else if (k === 'DROSS' && hasOut(r) && inp > 0 && r.dr && r.dr.dross != null && r.dr.dross !== '') v = drOf(r) / inp * 100;
+      else if (k === 'RECDR' && drOf(r) > 0 && lelOf(r) > 0) v = recDrOf(r) * 100;
+      else if (k === 'CT') { const c = dmCyc(r); if (c > 0) v = c / 3600000; }
+      else if (k === 'GAS' && gasOf(r) > 0 && hasOut(r)) v = gasOf(r) / (+r.out) * 1000;
+      else if (k === 'QCNG') { const H = (r.dr || {}).qcHist || [], q0 = H[0] || (r.dr || {}).qc; if (q0) v = q0.res === 'NG' ? 100 : 0; }
+      if (v != null && isFinite(v)) out.push({v, tgl:r.tgl, ref:(r.lot || '-') + ' · ' + (r.tungku || ''), dim:{Mesin:r.tungku || '-', Produk:r.alloy || '-', Shift:'Shift ' + (r.shift || '?'), Operator:(r.crew || [])[0] || '-'}}); });
+  }
+  if (sd && sv) out = out.filter(x => x.dim[sd] === sv);
+  return out.sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)));
+}
+function dmInvN(p) {   // invers distribusi normal (Acklam)
+  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239], b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572], c = [-.007784894002430293, -.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783], d = [.007784695709041462, .3224671290700398, 2.445134137142996, 3.754408661907416];
+  if (p <= 0) return -Infinity; if (p >= 1) return Infinity; const pl = .02425;
+  if (p < pl) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  if (p > 1 - pl) { const q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+  const q = p - .5, r = q * q; return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+function dmStat(k, P, t) {
+  const n = P.length; if (!n) return {n:0};
+  const V = P.map(x => x.v), m = V.reduce((a, v) => a + v, 0) / n, sd = n > 1 ? Math.sqrt(V.reduce((a, v) => a + (v - m) ** 2, 0) / (n - 1)) : 0;
+  const bad = P.filter(x => !dmOk(k, x.v, t)).length, pd = bad / n, sig = pd === 0 ? null : dmInvN(1 - pd) + 1.5;
+  return {n, m, sd, min:Math.min(...V), max:Math.max(...V), bad, pOk:(n - bad) / n, ucl:m + 3 * sd, lcl:Math.max(0, m - 3 * sd), sig, dpmo:Math.round(pd * 1e6)};
+}
+const dmSig = st => st.n ? (st.sig == null ? '> 6' : Math.max(0, st.sig).toFixed(2).replace('.', ',')) : '—';
+const dmDaily = P => { const m = new Map(); P.forEach(x => { const o = m.get(x.tgl) || {s:0, n:0}; o.s += x.v; o.n++; m.set(x.tgl, o); }); return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([d, o]) => ({tgl:d, v:o.s / o.n, n:o.n})); };
+function dmCtrl(k, P, base, t, ttl) {
+  const D = dmDaily(P); if (!D.length) return '<p class="mut">Belum ada data pada periode ini.</p>';
+  return (ttl ? '<h3 class="t">' + ttl + '</h3>' : '') + lineChart(D.map(z => dLbl(z.tgl)), [
+    {n:DM_KPI[k].n + ' (rata-rata per hari)', c:'#2563eb', v:D.map(z => z.v)},
+    {n:'Target', c:'#15803d', dash:true, nl:true, v:D.map(() => t)},
+    ...(base && base.n ? [{n:'Rata-rata periode awal', c:'#64748b', dash:true, nl:true, v:D.map(() => base.m)}, {n:'Batas atas', c:'#dc2626', dash:true, nl:true, v:D.map(() => base.ucl)}, ...(base.lcl > 0 ? [{n:'Batas bawah', c:'#dc2626', dash:true, nl:true, v:D.map(() => base.lcl)}] : [])] : [])
+  ], {fv:dmFv(k), auto:true});
+}
+function dmPareto(k, P, t, dim) {
+  const by = {}; P.forEach(x => { const g = x.dim[dim] || '-', o = by[g] = by[g] || {g, n:0, s:0, bad:0}; o.n++; o.s += x.v; if (!dmOk(k, x.v, t)) o.bad++; });
+  const R = Object.values(by).sort((a, b) => b.bad - a.bad || (DM_KPI[k].hi ? a.s / a.n - b.s / b.n : b.s / b.n - a.s / a.n)), TB = R.reduce((a, o) => a + o.bad, 0); let cum = 0;
+  return '<div class="tw">' + tb([[dim], ['Data', 1], ['Rata-rata', 1], ['Gap vs target', 1], ['Tidak sesuai', 1], ['% dari masalah', 1], ['Total berjalan', 1], ['']],
+    R.map(o => { const av = o.s / o.n, gp = DM_KPI[k].hi ? av - t : t - av, sh = TB ? o.bad / TB : 0, c0 = cum; cum += sh; const vital = TB && o.bad && c0 < .8;
+      return '<tr' + (vital ? ' style="background:#fef2f2"' : '') + '><td><b>' + esc(o.g) + '</b></td><td class="n">' + o.n + '</td><td class="n">' + dmTxt(k, av) + '</td><td class="n" style="color:' + (gp < 0 ? '#dc2626' : '#15803d') + '">' + (gp > 0 ? '+' : '') + dmFv(k)(gp) + '</td><td class="n">' + o.bad + '</td><td class="n">' + (TB ? (sh * 100).toFixed(1).replace('.', ',') + '%' : '—') + '</td><td class="n">' + (TB ? (cum * 100).toFixed(1).replace('.', ',') + '%' : '—') + '</td><td>' + (vital ? '<span class="badge" style="background:#dc2626">fokus utama</span>' : '') + '</td></tr>'; }).join('')) + '</div>';
+}
+const dmCur = () => (cfg.dmaic || []).find(p => p.id === DM.id);
+const dmTiles = (k, st, t, lbl) => '<div class="sum">' + [['Data (' + (DM_KPI[k].u === '%' && k === 'SEL' ? 'DPB' : 'lot') + ')', st.n || 0], ['Rata-rata', st.n ? dmTxt(k, st.m) : '—'], ['Target', dmTxt(k, t)], ['Sesuai target', st.n ? (st.pOk * 100).toFixed(1).replace('.', ',') + '%' : '—'], ['Variasi (σ)', st.n ? dmFv(k)(st.sd) : '—'], ['Level sigma', dmSig(st)]].map((x, i) => '<div' + (i === 1 && st.n ? ' style="border-left-color:' + (dmOk(k, st.m, t) ? '#15803d' : '#dc2626') + '"' : '') + '><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' + (lbl ? '<p class="mut" style="margin:-4px 0 10px">' + lbl + '</p>' : '');
+function dmaicPanel() {
+  const L = cfg.dmaic || [], p = dmCur();
+  if (!p) {
+    const t1 = wibDate(), f30 = rAdd(t1, -29), p1 = rAdd(f30, -30), p2 = rAdd(f30, -1);
+    let h = '<div class="hero"><h2>Analisa Bisnis</h2><p>Pantau angka penting pabrik dan lakukan perbaikan dalam 5 langkah: <b>1. Masalah</b> → <b>2. Kondisi awal</b> → <b>3. Penyebab</b> → <b>4. Perbaikan</b> → <b>5. Pengawasan</b>. Angka diambil otomatis dari data produksi, QC, dan gudang.</p></div>' + arcBar(p1, t1);
+    h += '<div class="card"><h2>Angka penting (KPI) 30 hari terakhir <small class="mut">(' + dmy(f30) + ' – ' + dmy(t1) + ', dibanding 30 hari sebelumnya)</small></h2><div class="tw">' + tb([['KPI'], ['Satuan'], ['Target', 1], ['Sekarang', 1], ['30 hari lalu', 1], ['Tren'], ['Sesuai target', 1], ['Level sigma', 1], ['Data', 1], ['']],
+      Object.keys(DM_KPI).map(k => { const t = dmT(k), A = dmStat(k, dmPts(k, f30, t1), t), B2 = dmStat(k, dmPts(k, p1, p2), t), K = DM_KPI[k];
+        const tr = A.n && B2.n ? A.m - B2.m : null, good = tr == null ? null : (K.hi ? tr > 0 : tr < 0);
+        return '<tr><td><b>' + K.n + '</b><br><small class="mut">' + K.d + '</small></td><td>' + K.u + '</td><td class="n"><input type="number" step="any" data-dmt="' + k + '" value="' + t + '" style="width:80px;text-align:right"></td><td class="n"><b style="color:' + (A.n ? (dmOk(k, A.m, t) ? '#15803d' : '#dc2626') : 'inherit') + '">' + (A.n ? dmTxt(k, A.m) : '—') + '</b></td><td class="n">' + (B2.n ? dmTxt(k, B2.m) : '—') + '</td><td>' +
+          (tr == null || Math.abs(tr) < 1e-9 ? '<span class="mut">—</span>' : '<b style="color:' + (good ? '#15803d' : '#dc2626') + '">' + (tr > 0 ? '▲ ' : '▼ ') + dmFv(k)(Math.abs(tr)) + (good ? ' membaik' : ' memburuk') + '</b>') + '</td><td class="n">' + (A.n ? (A.pOk * 100).toFixed(1).replace('.', ',') + '%' : '—') + '</td><td class="n">' + dmSig(A) + '</td><td class="n">' + (A.n || '') + '</td><td><button class="s" data-a="dmnew" data-v="' + k + '" style="width:auto;min-height:0;padding:5px 10px"' + (A.n ? '' : ' disabled') + '>+ Buat analisa</button></td></tr>'; }).join('')) + '</div>' +
+      '<div class="row" style="gap:8px;margin-top:10px;align-items:center"><button class="s" data-a="dmtsave" style="width:auto">Simpan target</button><small class="mut">Merah = belum mencapai target, hijau = sudah. Level sigma = ukuran kestabilan mutu dari jumlah data yang tidak sesuai target (makin tinggi makin baik; 3 = cukup, 6 = sangat baik).</small></div></div>';
+    h += '<div class="card"><h2>Daftar analisa & perbaikan (' + L.length + ')</h2>' + (L.length ? '<div class="tw">' + tb([['No'], ['Judul'], ['KPI'], ['Awal', 1], ['Sekarang (30 hari)', 1], ['Target', 1], ['Langkah'], ['PIC'], ['Aksi selesai', 1]],
+      L.slice().sort((a, b) => (a.st === 'OK') - (b.st === 'OK') || (b.ts || 0) - (a.ts || 0)).map((q, i) => { const b0 = dmStat(q.kpi, dmPts(q.kpi, q.f1, q.f2, q.sd, q.sv), q.t), nw = dmStat(q.kpi, dmPts(q.kpi, f30, t1, q.sd, q.sv), q.t), A = q.act || [];
+        return '<tr><td>' + (i + 1) + '</td><td><a href="#" data-a="dmopen" data-v="' + esc(q.id) + '"><b>' + esc(q.judul) + '</b></a>' + (q.sd && q.sv ? '<br><small class="mut">' + esc(q.sd + ': ' + q.sv) + '</small>' : '') + '</td><td>' + DM_KPI[q.kpi].n + '</td><td class="n">' + (b0.n ? dmTxt(q.kpi, b0.m) : '—') + '</td><td class="n"><b style="color:' + (nw.n ? (dmOk(q.kpi, nw.m, q.t) ? '#15803d' : '#dc2626') : 'inherit') + '">' + (nw.n ? dmTxt(q.kpi, nw.m) : '—') + '</b></td><td class="n">' + dmTxt(q.kpi, q.t) + '</td><td>' +
+          (q.st === 'OK' ? '<span class="badge" style="background:#15803d">Selesai</span>' : '<span class="badge" style="background:#2563eb">' + (DM_ST.find(x => x[0] === q.st) || DM_ST[0])[1] + '</span>') + '</td><td>' + esc(q.pic || '') + '</td><td class="n">' + A.filter(x => x.st === 'Selesai').length + ' / ' + A.length + '</td></tr>'; }).join('')) + '</div>' : '<p class="mut">Belum ada analisa. Klik <b>+ Buat analisa</b> pada angka yang ingin diperbaiki (biasanya yang merah).</p>') + '</div>';
+    return h;
+  }
+  const k = p.kpi, K = DM_KPI[k], t = +p.t, BP = dmPts(k, p.f1, p.f2, p.sd, p.sv), BS = dmStat(k, BP, t), dims = DM_DIMS[k === 'SEL' ? 'sup' : 'lot'], tab = DM.tab;
+  const aF = p.tImp || rAdd(p.f2, 1), AP = dmPts(k, aF, wibDate(), p.sd, p.sv), AS = dmStat(k, AP, t);
+  const inp = (f, v, ph, w) => '<input data-dm="' + f + '" value="' + esc(v ?? '') + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + ' style="width:' + (w || '100%') + '">';
+  const ta = (f, v, ph) => '<textarea data-dm="' + f + '" rows="3" style="width:100%"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>' + esc(v || '') + '</textarea>';
+  const auto = BS.n ? K.n + (p.sd && p.sv ? ' ' + p.sv : '') + ' periode ' + dmy(p.f1) + ' – ' + dmy(p.f2) + ' rata-rata ' + dmTxt(k, BS.m) + ', ' + (dmOk(k, BS.m, t) ? 'sudah' : 'belum') + ' memenuhi target ' + dmTxt(k, t) + '. ' + BS.bad + ' dari ' + BS.n + ' data (' + ((1 - BS.pOk) * 100).toFixed(1).replace('.', ',') + '%) tidak sesuai target (level sigma ' + dmSig(BS) + ').' : 'Belum ada data pada periode awal.';
+  let h = '<div class="card" style="border-left:4px solid #2563eb"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">' + esc(p.judul) + '</h2><p class="mut" style="margin:4px 0 0">' + K.n + (p.sd && p.sv ? ' · ' + esc(p.sd + ': ' + p.sv) : '') + ' · periode awal ' + dmy(p.f1) + ' – ' + dmy(p.f2) + (p.pic ? ' · PIC ' + esc(p.pic) : '') + '</p></div><div class="row" style="gap:6px"><button class="s" data-a="dmopen" data-v="" style="width:auto">← Semua analisa</button><button class="s" data-a="dmdel" style="width:auto;color:#dc2626;border-color:#fecaca">Hapus</button></div></div>' +
+    '<div class="chips" style="margin-top:12px">' + DM_ST.map(([c, n2], i) => { const done = DM_ST.findIndex(x => x[0] === p.st) > i || p.st === 'OK'; return '<button class="' + (tab === c ? 'p' : 's') + '" data-a="dmtab" data-v="' + c + '" style="width:auto">' + (done ? '✓ ' : (i + 1) + '. ') + n2 + '</button>'; }).join('') + (p.st === 'OK' ? '<span class="badge" style="background:#15803d;align-self:center">Selesai</span>' : '') + '</div></div>';
+  const nextBtn = c => { const i = DM_ST.findIndex(x => x[0] === c); return '<div class="row" style="gap:8px;margin-top:14px"><button class="p" data-a="dmsave" style="width:auto">Simpan</button>' + (i < 4 ? '<button class="s" data-a="dmsave" data-v="' + DM_ST[i + 1][0] + '" style="width:auto">Simpan & lanjut ke ' + DM_ST[i + 1][1] + ' →</button>' : (p.st !== 'OK' ? '<button class="s" data-a="dmsave" data-v="OK" style="width:auto;border-color:#15803d;color:#15803d">Simpan & tandai selesai</button>' : '')) + '</div>'; };
+  if (tab === 'D') {
+    h += '<div class="card"><h2>1. Masalah — apa yang mau diperbaiki & targetnya</h2><div class="fgrid">' + field('Judul', inp('judul', p.judul)) + field('Penanggung jawab (PIC)', inp('pic', p.pic)) +
+      field('Angka yang dianalisa', '<select data-dm="kpi">' + Object.keys(DM_KPI).map(x => '<option value="' + x + '"' + (x === k ? ' selected' : '') + '>' + DM_KPI[x].n + ' (' + DM_KPI[x].u + ')</option>').join('') + '</select>') + field('Target (' + K.u + ', ' + (K.hi ? 'makin tinggi makin baik' : 'makin rendah makin baik') + ')', '<input type="number" step="any" data-dm="t" value="' + esc(p.t) + '">') +
+      field('Periode awal dari', '<input type="date" data-dm="f1" value="' + esc(p.f1) + '">') + field('Periode awal sampai', '<input type="date" data-dm="f2" value="' + esc(p.f2) + '">') +
+      field('Khusus untuk', '<select data-dm="sd"><option value="">Semua</option>' + dims.map(d => '<option' + (p.sd === d ? ' selected' : '') + '>' + d + '</option>').join('') + '</select>') +
+      field('Pilih', '<select data-dm="sv"><option value="">—</option>' + (p.sd ? [...new Set(dmPts(k, p.f1, p.f2).map(x => x.dim[p.sd]))].sort().map(v => '<option' + (p.sv === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') : '') + '</select>') + '</div>' +
+      '<div class="note" style="margin:12px 0">' + esc(auto) + '</div>' +
+      field('Pernyataan masalah <small class="mut" style="text-transform:none;letter-spacing:0">— terisi otomatis dari data, boleh diubah</small>', ta('df.masalah', (p.df || {}).masalah || auto).replace('<textarea ', '<textarea data-auto="' + esc(auto) + '" ')) + field('Tujuan (target yang ingin dicapai & kapan)', ta('df.tujuan', (p.df || {}).tujuan, 'mis. Naikkan recovery ' + (p.sv || '') + ' ke ' + dmTxt(k, t) + ' dalam 2 bulan')) +
+      field('Tim', inp('df.tim', (p.df || {}).tim, 'nama anggota tim')) + nextBtn('D') + '</div>';
+  } else if (tab === 'M') {
+    const W = BP.slice().sort((a, b) => K.hi ? a.v - b.v : b.v - a.v).slice(0, 10);
+    h += '<div class="card"><h2>2. Kondisi awal — angka sebelum perbaikan</h2>' + dmTiles(k, BS, t, 'Periode ' + dmy(p.f1) + ' – ' + dmy(p.f2) + ' · terendah ' + dmFv(k)(BS.min) + ' · tertinggi ' + dmFv(k)(BS.max)) +
+      dmCtrl(k, BP, BS, t, 'Grafik pemantauan periode awal') + '<p class="mut">Garis merah = batas wajar (rata-rata ± 3σ). Titik di luar garis merah = ada kejadian tidak biasa yang perlu dicari penyebabnya.</p>' +
+      '<h3 class="t" style="margin-top:14px">10 data terburuk</h3>' + (W.length ? '<div class="tw">' + tb([['Tanggal'], ['Data'], ...dims.map(d => [d]), [K.n, 1]], W.map(x => '<tr><td>' + dmy(x.tgl) + '</td><td>' + esc(x.ref) + '</td>' + dims.map(d => '<td>' + esc(x.dim[d]) + '</td>').join('') + '<td class="n"><b style="color:' + (dmOk(k, x.v, t) ? '#15803d' : '#dc2626') + '">' + dmTxt(k, x.v) + '</b></td></tr>').join('')) + '</div>' : '<p class="mut">—</p>') + nextBtn('M') + '</div>';
+  } else if (tab === 'A') {
+    h += '<div class="card"><h2>3. Penyebab — di mana masalahnya paling banyak</h2><p class="mut">Diurutkan dari penyumbang masalah terbanyak. Baris merah = <b>fokus utama</b> (penyumbang ±80% masalah), perbaiki ini dulu.</p>' +
+      dims.filter(d => d !== p.sd).map(d => '<h3 class="t" style="margin-top:14px">Per ' + d + '</h3>' + dmPareto(k, BP, t, d)).join('') + '</div>' +
+      '<div class="card"><h2>Kemungkinan penyebab</h2><p class="mut">Tulis dugaan penyebab di tiap kelompok, lalu simpulkan penyebab utamanya.</p><div class="fgrid">' + DM6M.map(([f, n2]) => field(n2, ta('an.' + f, (p.an || {})[f]))).join('') + '</div>' +
+      field('Penyebab utama', ta('an.akar', (p.an || {}).akar, 'Tanya "kenapa?" berulang kali sampai ketemu penyebab yang bisa diperbaiki')) + nextBtn('A') + '</div>';
+  } else if (tab === 'I') {
+    const A = p.act && p.act.length ? p.act : [{a:'', pic:'', due:'', st:'Rencana'}];
+    h += '<div class="card"><h2>4. Perbaikan — apa yang akan dilakukan</h2><div class="tw"><table><thead><tr><th>No</th><th>Aksi perbaikan</th><th>PIC</th><th>Target tanggal</th><th>Status</th><th></th></tr></thead><tbody>' +
+      A.map((x, i) => '<tr><td>' + (i + 1) + '</td><td><input data-dma="a" data-i="' + i + '" value="' + esc(x.a) + '" style="min-width:260px"></td><td><input data-dma="pic" data-i="' + i + '" value="' + esc(x.pic) + '" style="width:130px"></td><td><input type="date" data-dma="due" data-i="' + i + '" value="' + esc(x.due) + '"></td><td><select data-dma="st" data-i="' + i + '">' + ['Rencana', 'Berjalan', 'Selesai'].map(z => '<option' + (x.st === z ? ' selected' : '') + '>' + z + '</option>').join('') + '</select></td><td><button class="s" data-a="dmactdel" data-v="' + i + '" style="width:auto;min-height:0;padding:4px 10px">×</button></td></tr>').join('') +
+      '</tbody></table></div><button class="s" data-a="dmactadd" style="width:auto;margin-top:8px">+ Tambah aksi</button>' +
+      '<div style="margin-top:12px;max-width:260px">' + field('Perbaikan mulai berlaku tanggal', '<input type="date" data-dm="tImp" value="' + esc(p.tImp || '') + '">') + '</div>' + nextBtn('I') + '</div>' +
+      '<div class="card"><h2>Sebelum vs sesudah perbaikan</h2>' + (AS.n ? '<div class="tw">' + tb([[''], ['Sebelum', 1], ['Sesudah (' + dmy(aF) + ' – sekarang)', 1], ['Perubahan', 1]], [['Rata-rata', BS.m, AS.m, 1], ['Sesuai target', BS.pOk * 100, AS.pOk * 100, 2], ['Variasi (σ)', BS.sd, AS.sd, 3]].map(([n2, a, b, ty]) => { const dv = b - a, good = ty === 1 ? (K.hi ? dv > 0 : dv < 0) : ty === 2 ? dv > 0 : dv < 0;
+          return '<tr><td><b>' + n2 + '</b></td><td class="n">' + (ty === 2 ? a.toFixed(1).replace('.', ',') + '%' : dmFv(k)(a)) + '</td><td class="n"><b>' + (ty === 2 ? b.toFixed(1).replace('.', ',') + '%' : dmFv(k)(b)) + '</b></td><td class="n" style="color:' + (Math.abs(dv) < 1e-9 ? 'inherit' : good ? '#15803d' : '#dc2626') + '">' + (dv > 0 ? '+' : '') + (ty === 2 ? dv.toFixed(1).replace('.', ',') + ' poin' : dmFv(k)(dv)) + '</td></tr>'; }).join('') +
+          '<tr><td><b>Level sigma</b></td><td class="n">' + dmSig(BS) + '</td><td class="n"><b>' + dmSig(AS) + '</b></td><td></td></tr><tr><td><b>Jumlah data</b></td><td class="n">' + BS.n + '</td><td class="n">' + AS.n + '</td><td></td></tr>') + '</div>' : '<p class="mut">Belum ada data sesudah ' + dmy(aF) + '. Isi tanggal mulai perbaikan, lalu tunggu data produksi berikutnya.</p>') + '</div>';
+  } else {
+    const viol = dmDaily(AP).filter(z => BS.n && (z.v > BS.ucl || z.v < BS.lcl)).length, below = dmDaily(AP).filter(z => !dmOk(k, z.v, t)).length;
+    h += '<div class="card"><h2>5. Pengawasan — jaga supaya hasilnya bertahan</h2>' + dmTiles(k, AS, t, 'Sejak ' + dmy(aF) + ' · ' + viol + ' hari di luar batas wajar · ' + below + ' hari belum mencapai target') +
+      dmCtrl(k, AP, BS, t, 'Grafik pemantauan sesudah perbaikan') + (AS.n && BS.n ? '<div class="note">' + (dmOk(k, AS.m, t) ? '✅ Rata-rata sesudah perbaikan sudah memenuhi target.' : '⚠️ Rata-rata sesudah perbaikan belum memenuhi target.') + ' Rata-rata ' + dmTxt(k, BS.m) + ' → ' + dmTxt(k, AS.m) + '.</div>' : '') +
+      field('Cara menjaga hasil (SOP, seberapa sering dicek, siapa yang memantau, tindakan kalau keluar batas)', ta('ctl.rencana', (p.ctl || {}).rencana)) + nextBtn('C') + '</div>';
+  }
+  return h;
+}
 /* ---------- Umur stok (aging) FIFO ---------- */
 const AGE_B = [[0, 7, '0–7 hari', '#15803d'], [8, 30, '8–30 hari', '#2563eb'], [31, 60, '31–60 hari', '#d97706'], [61, 1e9, '> 60 hari', '#dc2626']];
 const ageB = a => a == null ? -1 : AGE_B.findIndex(([f, t]) => a >= f && a <= t);
@@ -1999,24 +2134,30 @@ function rptSort(P) {
 /* ---------- D. Daily Report Produksi (per mesin) ---------- */
 /* Grafik garis (SVG, ikut tercetak). cats: [{p, p2}], series: [{n, c, v:[...], right (sumbu % kanan), dash}] */
 function lineChart(cats, series, o) {
-  o = o || {}; const n = cats.length;
+  o = o || {}; const n = cats.length, fv = o.fv || kgI;
   if (!n || !series.some(z => z.v.some(v => v))) return '<p style="text-align:center;color:#888;margin:10px 0">Belum ada data untuk grafik</p>';
-  const W = Math.max(560, Math.min(980, 200 + n * 80), n * 40), H = 330, pl = 60, pr = 54, pt = 44, pb = 50, cw = (W - pl - pr) / Math.max(1, n);
+  const W = Math.max(560, Math.min(980, 200 + n * 80), n * 40), H = 330, pl = 60, pr = 54, pt = 44 + (series.reduce((a, z) => a + 43 + z.n.length * 6.1, 0) > W - 40 ? 15 : 0), pb = 50, cw = (W - pl - pr) / Math.max(1, n);
   const L = series.filter(z => !z.right), R = series.filter(z => z.right), big = n <= 16;
-  const mx = Math.max(1, ...L.flatMap(z => z.v.map(v => +v || 0))) * 1.18, mr = Math.max(1, ...R.flatMap(z => z.v.map(v => +v || 0))) * 1.15;
-  const x = i => pl + cw * i + cw / 2, y = v => pt + (H - pt - pb) * (1 - v / mx), yr = v => pt + (H - pt - pb) * (1 - v / mr);
+  const LV = L.flatMap(z => z.v.filter(v => v != null && v !== '').map(Number)), vMax = Math.max(...LV, 0), vMin = Math.min(...LV, vMax), rg = (vMax - vMin) || Math.abs(vMax) || 1;
+  const lo = o.auto ? Math.max(0, vMin - rg * .35) : 0, mx = o.auto ? vMax + rg * .35 : Math.max(1, vMax) * 1.18, mr = Math.max(1, ...R.flatMap(z => z.v.map(v => +v || 0))) * 1.15;
+  const x = i => pl + cw * i + cw / 2, y = v => pt + (H - pt - pb) * (1 - (v - lo) / ((mx - lo) || 1)), yr = v => pt + (H - pt - pb) * (1 - v / mr);
   let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" xmlns="http://www.w3.org/2000/svg" style="font:11px Arial;display:block;margin:6px auto 4px;max-width:' + W + 'px">', top = '';
-  for (let i = 0; i <= 4; i++) { const v = mx * i / 4, yy = y(v); s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="#e5e7eb"/><text x="' + (pl - 6) + '" y="' + (yy + 4) + '" text-anchor="end" fill="#555">' + kgI(v) + '</text>'; }
+  for (let i = 0; i <= 4; i++) { const v = lo + (mx - lo) * i / 4, yy = y(v); s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="#e5e7eb"/><text x="' + (pl - 6) + '" y="' + (yy + 4) + '" text-anchor="end" fill="#555">' + fv(v) + '</text>'; }
   if (R.length) for (let i = 0; i <= 4; i++) { const v = mr * i / 4; s += '<text x="' + (W - pr + 6) + '" y="' + (yr(v) + 4) + '" fill="' + R[0].c + '">' + Math.round(v * 100) + '%</text>'; }
   cats.forEach((c, i) => { s += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + pt + '" y2="' + (H - pb) + '" stroke="#f3f4f6"/><text x="' + x(i) + '" y="' + (H - pb + 16) + '" text-anchor="middle" font-weight="bold" font-size="' + (big ? 11 : 9.5) + '">' + esc(c.p) + '</text>' + (c.p2 ? '<text x="' + x(i) + '" y="' + (H - pb + 29) + '" text-anchor="middle" fill="#666" font-size="9.5">' + esc(c.p2) + '</text>' : ''); });
   const hl = ' stroke="#fff" stroke-width="3" paint-order="stroke"';
-  series.forEach((z, si) => { const Y = z.right ? yr : y, pts = z.v.map((v, i) => v || v === 0 && !z.right ? [x(i), Y(+v || 0), +v || 0] : null);
+  series.forEach((z, si) => { const Y = z.right ? yr : y, pts = z.v.map((v, i) => (v || v === 0) && !(v === 0 && z.right) ? [x(i), Y(+v || 0), +v || 0] : null);
     let seg = [], segs = []; pts.forEach(q => { if (q) seg.push(q); else if (seg.length) { segs.push(seg); seg = []; } }); if (seg.length) segs.push(seg);
+    const cst = z.nl && z.v.length && z.v.every(v => v != null && Math.abs(v - z.v[0]) < 1e-9);
+    if (cst) { const yy = Y(+z.v[0]); s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="' + z.c + '" stroke-width="1.6"' + (z.dash ? ' stroke-dasharray="6 4"' : '') + '/>'; top += '<text x="' + (W - pr - 4) + '" y="' + (yy - 4) + '" text-anchor="end" font-size="9.5" fill="' + z.c + '"' + hl + '>' + esc(z.n) + ' ' + fv(+z.v[0]) + '</text>'; return; }
     segs.forEach(g => { s += '<polyline fill="none" stroke="' + z.c + '" stroke-width="' + (z.right ? 2 : 2.6) + '" stroke-linejoin="round"' + (z.dash ? ' stroke-dasharray="6 4"' : '') + ' points="' + g.map(q => q[0] + ',' + q[1]).join(' ') + '"/>'; });
-    pts.forEach((q, i) => { if (!q) return; const lb = z.right ? (q[2] * 100).toFixed(1).replace('.', ',') + '%' : kgI(q[2]);
-      s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + (z.right ? 3.5 : 4.5) + '" fill="#fff" stroke="' + z.c + '" stroke-width="2.4"><title>' + esc(cats[i].p) + ' · ' + esc(z.n) + ': ' + (z.right ? lb : fmt(q[2]) + ' kg') + '</title></circle>';
-      if (big && q[2]) top += '<text x="' + q[0] + '" y="' + (q[1] + (si === 1 && !z.right ? 17 : -9)) + '" text-anchor="middle" font-size="10" font-weight="bold" fill="' + z.c + '"' + hl + '>' + lb + '</text>'; }); });
-  let lx = 0; s += top + '<g transform="translate(' + (W / 2 - series.length * 62) + ',14)">' + series.map(z => { const g = '<line x1="' + lx + '" x2="' + (lx + 22) + '" y1="5" y2="5" stroke="' + z.c + '" stroke-width="2.6"' + (z.dash ? ' stroke-dasharray="6 4"' : '') + '/><circle cx="' + (lx + 11) + '" cy="5" r="3.5" fill="#fff" stroke="' + z.c + '" stroke-width="2"/><text x="' + (lx + 27) + '" y="9">' + esc(z.n) + '</text>'; lx += 27 + z.n.length * 6.2 + 18; return g; }).join('') + '</g>';
+    pts.forEach((q, i) => { if (!q || z.nl) return; const lb = z.right ? (q[2] * 100).toFixed(1).replace('.', ',') + '%' : fv(q[2]);
+      s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + (z.right ? 3.5 : 4.5) + '" fill="#fff" stroke="' + z.c + '" stroke-width="2.4"><title>' + esc(cats[i].p) + ' · ' + esc(z.n) + ': ' + (z.right ? lb : (o.fv ? lb : fmt(q[2]) + ' kg')) + '</title></circle>';
+      if (big && q[2] && !z.nl) top += '<text x="' + q[0] + '" y="' + (q[1] + (si === 1 && !z.right ? 17 : -9)) + '" text-anchor="middle" font-size="10" font-weight="bold" fill="' + z.c + '"' + hl + '>' + lb + '</text>'; }); });
+  const LG = series.map(z => ({z, w:27 + z.n.length * 6.1 + 16})), rowsL = [[]]; let rw = 0;
+  LG.forEach(g => { if (rw + g.w > W - 40 && rowsL[rowsL.length - 1].length) { rowsL.push([]); rw = 0; } rowsL[rowsL.length - 1].push(g); rw += g.w; });
+  s += top; rowsL.forEach((R2, ri) => { const tw = R2.reduce((a, g) => a + g.w, 0); let lx = (W - tw) / 2;
+    s += R2.map(({z, w}) => { const g = '<g transform="translate(' + lx + ',' + (10 + ri * 15) + ')"><line x1="0" x2="22" y1="5" y2="5" stroke="' + z.c + '" stroke-width="2.6"' + (z.dash ? ' stroke-dasharray="6 4"' : '') + '/>' + (z.nl ? '' : '<circle cx="11" cy="5" r="3.5" fill="#fff" stroke="' + z.c + '" stroke-width="2"/>') + '<text x="27" y="9">' + esc(z.n) + '</text></g>'; lx += w; return g; }).join(''); });
   return s + '</svg>';
 }
 /* Input vs Output + Recovery (garis) */
@@ -2989,6 +3130,7 @@ function tabOk(t) {
   if (t === 'stokIO') return can('opname') && sioLocs().length > 0;
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'rplan') return canLoc('FG') || canLoc('PPIC');
+  if (t === 'dmaic') return allDiv();   // Analisa Bisnis: Manajemen saja
   if (t === 'ageFG') return canLoc('FG');
   if (t === 'agePP') return canLoc('PPIC');
   if (t === 'rDel') return canLoc('FG');   // laporan Delivery FG: Finish Good + Manajemen
@@ -3032,6 +3174,7 @@ function navHtml() {
     divs +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
+    (tabOk('dmaic') ? '<small>MANAJEMEN</small>' + b('dmaic', 'Analisa Bisnis') : '') +
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') || tabOk('ageFG') || tabOk('agePP') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('ageFG', 'Umur Stok FG (FIFO)') + b('agePP', 'Umur Stok PPIC (FIFO)') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') + b('mitraH', 'Riwayat Customer & Supplier') +
@@ -3092,6 +3235,7 @@ function renderCore() {
     else if (B.tab === 'mitra') h = mitraPanel();
     else if (B.tab === 'mitraH') h = mitraHPanel();
     else if (B.tab === 'ageFG') h = ageFGPanel();
+    else if (B.tab === 'dmaic') h = dmaicPanel();
     else if (B.tab === 'agePP') h = agePPPanel();
     else if (B.tab === 'ppIn') h = ppInPanel();
     else if (B.tab === 'ppOut') h = ppOutPanel();
@@ -3810,6 +3954,28 @@ async function act(a, v, k) {
       return;
     }
     case 'hrclr': HR[v] = {f1:'', f2:''}; return render();
+    case 'dmopen': DM.id = v; DM.tab = v ? ((cfg.dmaic || []).find(q => q.id === v) || {}).st || 'D' : 'D'; if (DM.tab === 'OK') DM.tab = 'C'; B.tab = 'dmaic'; window.scrollTo(0, 0); return render();
+    case 'dmtab': DM.tab = v; return render();
+    case 'dmtsave': { if (!allDiv()) return; const T = {...(cfg.dmT || {})}; document.querySelectorAll('[data-dmt]').forEach(i => { if (i.value !== '' && !isNaN(+i.value)) T[i.dataset.dmt] = +i.value; }); cfg = {...cfg, dmT:T}; return saveCfg('Target KPI tersimpan.'); }
+    case 'dmnew': {
+      if (!allDiv()) return; const t1 = wibDate(), id = 'DM' + Date.now().toString(36);
+      const q = {id, judul:'Perbaikan ' + DM_KPI[v].n, kpi:v, t:dmT(v), pic:'', f1:rAdd(t1, -29), f2:t1, sd:'', sv:'', df:{}, an:{}, act:[], tImp:'', ctl:{}, st:'D', ts:Date.now()};
+      cfg = {...cfg, dmaic:[...(cfg.dmaic || []), q]}; DM.id = id; DM.tab = 'D'; return saveCfg('Analisa dibuat. Lengkapi langkah 1: Masalah.');
+    }
+    case 'dmdel': { const q = dmCur(); if (!q || !confirm('Hapus analisa "' + q.judul + '"?')) return; cfg = {...cfg, dmaic:(cfg.dmaic || []).filter(x => x.id !== q.id)}; DM.id = ''; return saveCfg('Analisa dihapus.'); }
+    case 'dmactadd': case 'dmactdel': case 'dmsave': {
+      const q0 = dmCur(); if (!q0 || !allDiv()) return; const q = JSON.parse(JSON.stringify(q0));
+      document.querySelectorAll('[data-dm]').forEach(i => { const f = i.dataset.dm, val = i.dataset.auto != null && i.value.trim() === i.dataset.auto.trim() ? '' : i.value; if (f.includes('.')) { const [a1, b1] = f.split('.'); q[a1] = {...(q[a1] || {}), [b1]:val}; } else q[f] = f === 't' ? +val : val; });
+      if (document.querySelector('[data-dma]')) { const A = []; document.querySelectorAll('[data-dma]').forEach(i => { const j = +i.dataset.i; A[j] = A[j] || {}; A[j][i.dataset.dma] = i.value; }); q.act = A.filter(Boolean); }
+      if (q.kpi !== q0.kpi) { q.sd = ''; q.sv = ''; } if (q.sd !== q0.sd) q.sv = '';
+      if (a === 'dmactadd') q.act = [...(q.act || []), {a:'', pic:'', due:'', st:'Rencana'}];
+      if (a === 'dmactdel') q.act = (q.act || []).filter((x, j) => j !== +v);
+      if (a === 'dmactdel' || a === 'dmactadd') q.act = q.act.filter((x, j, A2) => x.a || x.pic || x.due || j === A2.length - 1 || a === 'dmactadd');
+      if (!q.judul) return say('Judul wajib diisi.', 'er'); if (!q.f1 || !q.f2 || q.f1 > q.f2) return say('Periode awal tidak valid.', 'er');
+      if (a === 'dmsave' && v) { const ord = 'DMAICOK'; if (v === 'OK' || ord.indexOf(v) > ord.indexOf(q.st || 'D')) q.st = v; if (v !== 'OK') DM.tab = v; }
+      cfg = {...cfg, dmaic:(cfg.dmaic || []).map(x => x.id === q.id ? q : x)};
+      return saveCfg(a === 'dmsave' ? (v === 'OK' ? 'Analisa ditandai selesai.' : 'Tersimpan.') : '');
+    }
     case 'agexl': {
       const fg = v === 'FG', R = (fg ? ageFGRows() : agePPRows()).filter(r => (!AG.it || r.item === AG.it) && (!fg || !AG.kat || r.kat === AG.kat));
       try { await xlDownload('Umur-stok-' + (fg ? 'FG' : 'PPIC') + '-' + wibDate() + '.xlsx', [[fg ? 'Lot FG' : 'Stok PPIC', fg ? [['Urutan FIFO', 10], ['No Lot', 16], ['Produk', 20], ['Jenis', 13], ['Tgl terima', 12], ['Umur (hari)', 11], ['Kelompok', 12], ['Sisa kg', 12], ['Sisa pcs', 10]] : [['No', 6], ['Bahan', 26], ['Tgl datang', 12], ['Umur (hari)', 11], ['Kelompok', 12], ['Dari', 28], ['No SJ', 16], ['Sisa kg', 12]],
@@ -4029,6 +4195,7 @@ $('app').addEventListener('change', e => {
   const d = e.target.dataset;
   if (e.target.id === 'ls-src') { B.ls = {src:e.target.value, n:2}; return render(); }
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
+  if (e.target.dataset && ['kpi', 'sd'].includes(e.target.dataset.dm) && dmCur()) { return act('dmsave', '', ''); }
   if (e.target.id === 'ag-it') { AG.it = e.target.value; return render(); }
   if (e.target.id === 'ag-kat') { AG.kat = e.target.value; return render(); }
   if (e.target.id === 'mh-n') { MH.n = e.target.value; return render(); }
