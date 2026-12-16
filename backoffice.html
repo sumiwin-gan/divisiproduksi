@@ -362,7 +362,7 @@ label{font-size:12px;font-weight:600;color:var(--mut)}
 .rp .note{font-weight:700;margin:8px 0 0}.rp .foot{color:#64748b;font-style:italic;font-size:12px;margin-top:6px}
 .rp .notebox{background:#fef3c7;border:1px solid #f59e0b;border-radius:6px;padding:8px 10px;margin-top:8px}
 .rp .kpis{display:flex;gap:12px;margin:16px 0 4px}.rp .kpi{flex:1;border:1px solid #e5e7eb;border-top:4px solid var(--c2);border-radius:10px;padding:12px 14px}
-.rp .kpi span{display:block;font-size:12px;font-weight:700;color:#444}.rp .kpi b{font-size:28px;color:var(--c1)}
+.rp .kpi span{display:block;font-size:12px;font-weight:700;color:#444}.rp .kpi b{font-size:28px;color:var(--c1)}.rp .kpi b small{display:block;font-size:12px;font-weight:600;color:#666}
 .rp .cols{display:flex;gap:16px;align-items:flex-start}.rp .cols>div{flex:1;min-width:0}
 .rp ul.bl{margin:0;padding:10px 12px 10px 28px;border:1px solid #e5e7eb;min-height:60px}.rp ul.bl li{margin:3px 0}
 .rp .box{border:2px solid;border-radius:10px;overflow:hidden}.rp .boxh{color:#fff;font-weight:700;padding:7px 10px;text-align:center}
@@ -566,6 +566,14 @@ const gtOf = r => (r.out && gasOf(r)) ? gasOf(r) / r.out * 1000 : 0;
 const drOf = r => +(r.dr && r.dr.dross) || 0;
 const lelOf = r => +(r.dr && r.dr.lel) || 0;
 const recDrOf = r => drOf(r) ? lelOf(r) / drOf(r) : 0;
+/* NERACA MATERIAL per lot (hanya lot yang output ingotnya sudah diisi):
+   Material = Ingot + Besi + Dross + (Sisa akhir − Sisa awal) + Susut
+   Dross    = Lelehan MRM + Abu (+ susut di pres bila abu ditimbang)
+   Susut    = bagian material yang tidak tercatat di mana pun (oksidasi, tumpah, salah timbang, atau dross belum diisi).
+   Rec lelehan = lelehan ÷ material · Rec total = (ingot + besi + lelehan) ÷ material. */
+const susOf = r => hasOut(r) ? inputOf(r) + swOf(r) - saOf(r) - (+r.out || 0) - feOf(r) - drOf(r) : 0;
+const recLelOf = r => { const i = inputOf(r); return i > 0 && hasOut(r) ? lelOf(r) / i : 0; };
+const recAllOf = r => { const i = inputOf(r); return i > 0 && hasOut(r) ? ((+r.out || 0) + feOf(r) + lelOf(r)) / i : 0; };
 
 
 /* Sisa cairan per tungku per shift (berantai antar shift):
@@ -860,9 +868,9 @@ function livePanel() {
     }).join('<hr>') || '<p>Tidak ada charging aktif di tungku ini.</p>') + '</div>';
 }
 
-const DETAIL_HEAD = [['Tgl'],['Shift'],['Tungku'],['Lot'],['Alloy'],['Operator'],['Material',1],['Sisa awal',1],['Sisa akhir',1],['Output',1],['Besi',1],['Recovery',1],['Dross kg',1],['Lelehan MRM',1],['Rec dross',1],['QC'],['Proses'],['Timer'],['Mulai'],['Selesai'],['Durasi'],['Gas m³',1],['m³/ton',1],['Suhu cairan',1],['Ket']];
+const DETAIL_HEAD = [['Tgl'],['Shift'],['Tungku'],['Lot'],['Alloy'],['Operator'],['Material',1],['Sisa awal',1],['Sisa akhir',1],['Output',1],['Besi',1],['Recovery',1],['Dross kg',1],['Lelehan MRM',1],['Rec dross',1],['Rec total',1],['Susut kg',1],['QC'],['Proses'],['Timer'],['Mulai'],['Selesai'],['Durasi'],['Gas m³',1],['m³/ton',1],['Suhu cairan',1],['Ket']];
 const detailRow = (r, actions) => '<tr><td>' + dmy(r.tgl) + '</td><td>' + esc(r.shift) + '</td><td>' + esc(r.tungku) + '</td><td>' + esc(r.lot) + '</td><td>' + esc(r.alloy) + '</td><td>' + esc((r.crew || []).join(', ')) + '</td>' +
-  '<td class="n">' + fmt(inputOf(r)) + '</td><td class="n">' + (swOf(r) ? fmt(swOf(r)) : '') + '</td><td class="n">' + (saOf(r) ? fmt(saOf(r)) : '') + '</td><td class="n">' + (r.js ? (hasOut(r) ? fmt(r.out) : '<b style="color:#b45309">belum diisi</b>') : '') + '</td><td class="n">' + (feOf(r) ? fmt(feOf(r)) : '') + '</td><td class="n">' + (hasOut(r) ? pct(recOf(r)) : '—') + '</td><td class="n">' + (drOf(r) ? fmt(drOf(r)) : '') + '</td><td class="n">' + (lelOf(r) ? fmt(lelOf(r)) : '') + '</td><td class="n">' + (drOf(r) ? pct(recDrOf(r)) : '') + '</td><td>' + qcCell(r) + '</td>' +
+  '<td class="n">' + fmt(inputOf(r)) + '</td><td class="n">' + (swOf(r) ? fmt(swOf(r)) : '') + '</td><td class="n">' + (saOf(r) ? fmt(saOf(r)) : '') + '</td><td class="n">' + (r.js ? (hasOut(r) ? fmt(r.out) : '<b style="color:#b45309">belum diisi</b>') : '') + '</td><td class="n">' + (feOf(r) ? fmt(feOf(r)) : '') + '</td><td class="n">' + (hasOut(r) ? pct(recOf(r)) : '—') + '</td><td class="n">' + (drOf(r) ? fmt(drOf(r)) : '') + '</td><td class="n">' + (lelOf(r) ? fmt(lelOf(r)) : '') + '</td><td class="n">' + (drOf(r) ? pct(recDrOf(r)) : '') + '</td><td class="n">' + (hasOut(r) ? pct(recAllOf(r)) : '—') + '</td><td class="n"' + (hasOut(r) && susOf(r) < -0.5 ? ' style="color:#c00000;font-weight:700" title="Minus: hasil lebih besar dari material — cek timbangan / sisa cairan"' : '') + '>' + (hasOut(r) ? fmt(susOf(r)) + (drOf(r) ? '' : '<br><small class="mut">dross belum</small>') : '') + '</td><td>' + qcCell(r) + '</td>' +
   '<td>' + stageBadge(r) + '</td><td>' + stageTimer(r) + '</td><td>' + esc(r.jm) + '</td><td>' + esc(r.js) + '</td><td>' + durOf(r) + '</td>' +
   '<td class="n">' + (gasOf(r) ? fmt(gasOf(r)) : '') + '</td><td class="n">' + (gtOf(r) ? fmt(gtOf(r)) : '') + '</td><td class="n">' + (r.sc ? fmt(r.sc) : '') + '</td><td>' + esc(r.ket) + '</td>' +
   (actions ? '<td><button class="s" data-a="live" data-v="' + esc(r.id) + '">Detail</button>' + (can('edit') ? ' <button class="s" data-a="edit" data-v="' + esc(r.id) + '">Edit</button>' : '') + (can('del') ? ' <button class="s d" data-a="del" data-v="' + esc(r.id) + '">' + (B.sure === r.id ? 'Yakin hapus?' : 'Hapus') + '</button>' : '') + '</td>' : '') + '</tr>';
@@ -889,7 +897,7 @@ function dashboard() {
     (() => { const kl = kuras.filter(k => (!B.f1 || k.tgl >= B.f1) && (!B.f2 || k.tgl <= B.f2) && (!B.f3 || k.tungku === B.f3) && (!B.f4 || String(k.shift) === B.f4)).sort((a, b) => b.ts - a.ts);
       return kl.length ? '<div class="card"><h2>Riwayat kuras tungku</h2><div class="tw">' + tb([['Waktu WIB'], ['Tgl shift'], ['Shift'], ['Tungku'], ['Alasan'], ['Hasil kuras kg', 1], ['Operator']],
         kl.map(k => '<tr><td>' + wib(k.ts) + '</td><td>' + dmy(k.tgl) + '</td><td>' + esc(k.shift) + '</td><td>' + esc(k.tungku) + '</td><td>' + esc(k.ket) + '</td><td class="n">' + (+k.kg ? fmt(k.kg) : '-') + '</td><td>' + esc(Array.isArray(k.crew) ? k.crew.join(', ') : k.crew) + '</td></tr>').join('')) + '</div></div>' : ''; })() +
-    '<div class="card"><h2>Detail</h2><div class="tw">' + tb(DETAIL_HEAD.concat([['']]), l.map(r => detailRow(r, true)).join('') || '<tr><td colspan="26">Tidak ada data</td></tr>') + '</div></div>';
+    '<div class="card"><h2>Detail</h2><div class="tw">' + tb(DETAIL_HEAD.concat([['']]), l.map(r => detailRow(r, true)).join('') || '<tr><td colspan="28">Tidak ada data</td></tr>') + '</div></div>';
   return h;
 }
 
@@ -899,29 +907,51 @@ function dashboard() {
 const PROD_TABS = {prod:'Ringkasan Produksi', prodproduct:'Per Produk', prodmachine:'Per Mesin', prodshift:'Per Shift', prodtrend:'Tren Produksi'};
 function prodData() { const [a, b] = periodRange(P); return rows.filter(r => isN(r) && r.js && r.tgl && r.tungku && (!a || r.tgl >= a) && (!b || r.tgl <= b) && (!P.alloy || r.alloy === P.alloy) && (!P.machine || r.tungku === P.machine) && (!P.shift || r.shift === P.shift)); }
 function prodKey() { return B.tab === 'prodmachine' ? r => r.tungku : B.tab === 'prodshift' ? r => 'Shift ' + (r.shift || '?') : B.tab === 'prodtrend' ? r => r.tgl : r => r.alloy || 'Belum ditentukan'; }
+const prodZero = k => ({name:k, n:0, i:0, ni:0, o:0, ro:0, fe:0, d:0, l:0, bn:0, bi:0, bo:0, bfe:0, bd:0, bl:0, ba:0, bsc:0, su:0, nd:0});
+const pq = (a, b) => b ? (100 * a / b).toFixed(2) + '%' : '—';
 function prodGroup(list, key) {
   const m = new Map();
-  for (const r of list) { const k = key(r), g = m.get(k) || {name:k, n:0, i:0, ni:0, o:0, ro:0, fe:0, d:0, l:0}; g.n++; g.i += inputOf(r); g.ni += recInOf(r); g.ro += recOutOf(r); g.fe += feOf(r); g.o += +r.out || 0; g.d += drOf(r); g.l += lelOf(r); m.set(k, g); }
+  for (const r of list) { const k = key(r), g = m.get(k) || prodZero(k); g.n++; g.i += inputOf(r); g.ni += recInOf(r); g.ro += recOutOf(r); g.fe += feOf(r); g.o += +r.out || 0; g.d += drOf(r); g.l += lelOf(r);
+    if (hasOut(r)) { g.bn++; g.bi += inputOf(r); g.bo += +r.out || 0; g.bfe += feOf(r); g.bd += drOf(r); g.bl += lelOf(r); g.ba += drOf(r) ? abuOf(r) : 0; g.bsc += saOf(r) - swOf(r); g.su += susOf(r); if (!drOf(r)) g.nd++; }
+    m.set(k, g); }
   return [...m.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
 }
-const prodTable = (g, label) => '<div class="tw">' + tb([[label], ['Lot', 1], ['Material kg', 1], ['Output kg', 1], ['Besi kg', 1], ['Recovery', 1], ['Dross kg', 1], ['Lelehan MRM', 1], ['Rec dross', 1]],
-  g.map(x => '<tr><td>' + esc(x.name) + '</td><td class="n">' + x.n + '</td><td class="n">' + fmt(x.i) + '</td><td class="n">' + fmt(x.o) + '</td><td class="n">' + fmt(x.fe) + '</td><td class="n">' + (x.ni ? (100 * x.ro / x.ni).toFixed(2) + '%' : '—') + '</td><td class="n">' + fmt(x.d) + '</td><td class="n">' + fmt(x.l) + '</td><td class="n">' + (x.d ? (100 * x.l / x.d).toFixed(2) + '%' : '—') + '</td></tr>').join('') || '<tr><td colspan="9">Tidak ada produksi selesai</td></tr>') + '</div>';
+const prodTable = (g, label) => '<div class="tw">' + tb([[label], ['Lot', 1], ['Material kg', 1], ['Ingot kg', 1], ['Rec ingot', 1], ['Besi kg', 1], ['Dross kg', 1], ['% Dross', 1], ['Lelehan MRM', 1], ['Rec dross', 1], ['Rec lelehan', 1], ['Rec total', 1], ['Susut kg', 1], ['% Susut', 1]],
+  g.map(x => '<tr><td>' + esc(x.name) + '</td><td class="n">' + x.n + '</td><td class="n">' + fmt(x.i) + '</td><td class="n">' + fmt(x.o) + '</td><td class="n"><b>' + (x.ni ? (100 * x.ro / x.ni).toFixed(2) + '%' : '—') + '</b></td><td class="n">' + fmt(x.fe) + '</td><td class="n">' + fmt(x.d) + '</td><td class="n">' + pq(x.bd, x.bi) + '</td><td class="n">' + fmt(x.l) + '</td><td class="n">' + (x.d ? (100 * x.l / x.d).toFixed(2) + '%' : '—') + '</td><td class="n">' + pq(x.bl, x.bi) + '</td><td class="n"><b>' + pq(x.bo + x.bfe + x.bl, x.bi) + '</b></td><td class="n"' + (x.su < -0.5 ? ' style="color:#c00000"' : '') + '>' + fmt(x.su) + '</td><td class="n"' + (x.su < -0.5 ? ' style="color:#c00000"' : '') + '>' + pq(x.su, x.bi) + '</td></tr>').join('') || '<tr><td colspan="14">Tidak ada produksi selesai</td></tr>') + '</div>';
+/* Neraca material: ke mana larinya material yang masuk tungku */
+function neracaCard(t) {
+  if (!t.bn) return '';
+  const M = t.bi, presLoss = t.bd - t.bl - t.ba, rows2 = [
+    ['Ingot', t.bo, 'Rec ingot', '#c00000', 0], ...(t.bfe ? [['Besi (Fe)', t.bfe, '', '#64748b', 0]] : []), ['Dross', t.bd, '% dross', '#78716c', 0],
+    ['↳ Lelehan MRM (dipakai lagi)', t.bl, 'Rec lelehan', '#c2410c', 1], ['↳ Abu (dibuang)', t.ba, '', '#a8a29e', 1], ...(Math.abs(presLoss) > 0.5 ? [['↳ Susut di pres', presLoss, '', '#a8a29e', 1]] : []),
+    ...(Math.abs(t.bsc) > 0.5 ? [[t.bsc > 0 ? 'Tertinggal di tungku (sisa cairan)' : 'Sisa cairan lot sebelumnya ikut keluar', t.bsc, '', '#0284c7', 0]] : []),
+    ['Susut / tidak tercatat', t.su, '', t.su < -0.5 ? '#c00000' : '#b45309', 0]];
+  const bar = (v, c) => '<div style="height:8px;border-radius:4px;background:#eef2f7;min-width:120px"><div style="height:8px;border-radius:4px;background:' + c + ';width:' + Math.max(0, Math.min(100, M ? 100 * v / M : 0)).toFixed(1) + '%"></div></div>';
+  return '<div class="card"><h3 class="t">Neraca material</h3><p class="mut" style="margin-top:-4px">Material ' + fmt(M) + ' kg dari ' + t.bn + ' lot yang output ingotnya sudah diisi — ke mana saja larinya.</p><div class="tw">' +
+    tb([['Bagian'], ['Kg', 1], ['% dari material', 1], [''], ['Keterangan']],
+      '<tr><td><b>Material masuk tungku</b></td><td class="n"><b>' + fmt(M) + '</b></td><td class="n"><b>100.00%</b></td><td>' + bar(M, '#334155') + '</td><td class="mut">Termasuk lelehan yang dimasukkan lagi, tanpa bahan tambahan</td></tr>' +
+      rows2.map(x => '<tr><td' + (x[4] ? ' style="padding-left:22px;color:#64748b"' : '') + '>' + x[0] + '</td><td class="n">' + fmt(x[1]) + '</td><td class="n">' + pq(x[1], M) + '</td><td>' + bar(x[1], x[3]) + '</td><td class="mut">' + (x[2] ? x[2] : '') + '</td></tr>').join('') +
+      '<tr class="tot"><td><b>Recovery total</b> (ingot + besi + lelehan)</td><td class="n"><b>' + fmt(t.bo + t.bfe + t.bl) + '</b></td><td class="n"><b>' + pq(t.bo + t.bfe + t.bl, M) + '</b></td><td></td><td class="mut">Yang kembali jadi barang berguna</td></tr>') + '</div>' +
+    (t.nd ? '<p class="mut" style="color:#b45309">⚠ ' + t.nd + ' lot belum diisi dross — dross lot itu masih terhitung sebagai susut.</p>' : '') +
+    (t.su < -0.5 ? '<p class="mut" style="color:#c00000">⚠ Susut minus: hasil yang tercatat lebih besar dari material. Biasanya karena sisa cairan dari lot sebelumnya tidak dicatat, atau salah timbang.</p>' : '') +
+    '<p class="mut">Rumus: Material = Ingot + Besi + Dross + Sisa cairan tertinggal + Susut. Dross dipres di MRM jadi Lelehan + Abu.</p></div>';
+}
 
 function prodPanel() {
-  const l = prodData(), key = prodKey(), g = prodGroup(l, key), t = prodGroup(l, () => 'TOTAL')[0] || {n:0, i:0, ni:0, o:0, ro:0, fe:0, d:0, l:0}, [a, b] = periodRange(P);
+  const l = prodData(), key = prodKey(), g = prodGroup(l, key), t = prodGroup(l, () => 'TOTAL')[0] || prodZero('TOTAL'), [a, b] = periodRange(P);
   const names = [...new Set(l.map(key))].sort();
   const shiftCmp = names.map(n => [n, SHIFTS.map(s => l.filter(r => key(r) === n && r.shift === s).reduce((x, r) => x + (+r.out || 0), 0))]);
   return '<div class="hero"><h2>' + PROD_TABS[B.tab] + '</h2><p>Charging selesai · ' + esc(a ? dmy(a) + ' s/d ' + dmy(b) : 'seluruh histori') + '</p></div>' + arcBar(a, b) +
     '<div class="card noprint">' + periodFilters(P, 'prod', true) + '<div class="chips"><button class="s" data-a="prodcsv">Unduh Excel</button><button class="s" data-a="print">Cetak / PDF</button></div></div>' +
-    '<div class="sum">' + [['Lot selesai', t.n], ['Material kg', fmt(t.i)], ['Output ingot kg', fmt(t.o)], ['Besi kg', fmt(t.fe)], ['Recovery', t.ni ? (100 * t.ro / t.ni).toFixed(2) + '%' : '—'], ['Dross kg', fmt(t.d)], ['Rec dross', t.d ? (100 * t.l / t.d).toFixed(2) + '%' : '—']].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
-    '<div class="card"><h3 class="t">Input vs Output (kg) & Recovery</h3>' + ioChart(g.map(x => ({...(B.tab === 'prodtrend' && /^\d{4}-\d{2}-\d{2}$/.test(x.name) ? dLbl(x.name) : {p:x.name}), a:x.i, b:x.o, rr:x.ni ? x.ro / x.ni : null}))) + prodTable(g, 'Kelompok') +
+    '<div class="sum">' + [['Lot selesai', t.n], ['Material kg', fmt(t.i)], ['Output ingot kg', fmt(t.o)], ['Rec ingot', t.ni ? (100 * t.ro / t.ni).toFixed(2) + '%' : '—'], ['Dross kg', fmt(t.d)], ['Lelehan MRM kg', fmt(t.l)], ['Rec lelehan', pq(t.bl, t.bi)], ['Rec total', pq(t.bo + t.bfe + t.bl, t.bi)], ['Susut kg', fmt(t.su)]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+    neracaCard(t) + '<div class="card"><h3 class="t">Input vs Output (kg) & Recovery</h3>' + ioChart(g.map(x => ({...(B.tab === 'prodtrend' && /^\d{4}-\d{2}-\d{2}$/.test(x.name) ? dLbl(x.name) : {p:x.name}), a:x.i, b:x.o, rr:x.ni ? x.ro / x.ni : null}))) + prodTable(g, 'Kelompok') +
       '<h3 class="t" style="margin-top:18px">Output per shift (kg)</h3>' + lineChart(names.map(nm => B.tab === 'prodtrend' && /^\d{4}-\d{2}-\d{2}$/.test(nm) ? dLbl(nm) : {p:nm}), SHIFTS.map((sh, i) => ({n:'Shift ' + sh, c:['#2563eb', '#0d9488', '#d97706'][i % 3], v:shiftCmp.map(z => z[1][i])}))) +
       '<p class="mut">Output dihitung ke shift yang tercatat di lot (tidak dipecah walau lintas shift).</p>' +
       '<h3 class="t">Detail lot selesai</h3><div class="tw">' + tb(DETAIL_HEAD, l.map(r => detailRow(r, false)).join('')) + '</div></div>';
 }
 function prodCsv() {
   const g = prodGroup(prodData(), prodKey());
-  downloadCsv(B.tab + '-' + P.period + '.csv', [['Kelompok','Lot','Material kg','Output kg','Besi kg','Recovery %','Dross kg','Lelehan MRM kg','Rec dross %'], ...g.map(x => [x.name, x.n, x.i, x.o, x.fe, x.ni ? (100 * x.ro / x.ni).toFixed(2) : '', x.d, x.l, x.d ? (100 * x.l / x.d).toFixed(2) : ''])], {total:true, title:'Laporan Produksi · ' + PROD_TABS[B.tab], sub:(() => { const [a, b] = periodRange(P); return P.period === 'all' ? 'Semua periode' : a === b ? dmy(a) : dmy(a) + ' s/d ' + dmy(b); })()});
+  downloadCsv(B.tab + '-' + P.period + '.csv', [['Kelompok','Lot','Material kg','Ingot kg','Rec ingot %','Besi kg','Dross kg','% Dross','Lelehan MRM kg','Rec dross %','Rec lelehan %','Rec total %','Abu kg','Susut kg','% Susut'], ...g.map(x => [x.name, x.n, x.i, x.o, x.ni ? (100 * x.ro / x.ni).toFixed(2) : '', x.fe, x.d, x.bi ? (100 * x.bd / x.bi).toFixed(2) : '', x.l, x.d ? (100 * x.l / x.d).toFixed(2) : '', x.bi ? (100 * x.bl / x.bi).toFixed(2) : '', x.bi ? (100 * (x.bo + x.bfe + x.bl) / x.bi).toFixed(2) : '', x.ba, x.su, x.bi ? (100 * x.su / x.bi).toFixed(2) : ''])], {total:true, title:'Laporan Produksi · ' + PROD_TABS[B.tab], sub:(() => { const [a, b] = periodRange(P); return P.period === 'all' ? 'Semua periode' : a === b ? dmy(a) : dmy(a) + ' s/d ' + dmy(b); })()});
 }
 
 /* =====================================================================
@@ -2197,23 +2227,28 @@ function rptProd(P, SH) {
   const K = kuras.filter(k => inP(P, k.tgl) && (!SH || String(k.shift) === SH));
   const shs = [...new Set(L.map(r => String(r.shift)).concat(K.map(k => String(k.shift))))].sort();
   const M = cfg.tungku.filter(t => L.some(r => r.tungku === t) || K.some(k => k.tungku === t)).concat([...new Set(L.map(r => r.tungku))].filter(t => !cfg.tungku.includes(t)));
-  const R2 = M.map(t => { const l = L.filter(r => r.tungku === t), i = l.reduce((a, r) => a + inputOf(r), 0), o = l.reduce((a, r) => a + (+r.out || 0), 0);
+  const R2 = M.map(t => { const l = L.filter(r => r.tungku === t), i = l.reduce((a, r) => a + inputOf(r), 0), o = l.reduce((a, r) => a + (+r.out || 0), 0), fin = l.filter(hasOut), S = f => fin.reduce((a, r) => a + f(r), 0);
+    const nb = {bi:S(inputOf), d:S(drOf), le:S(lelOf), fe:S(feOf), su:S(susOf)};
     const kk = K.filter(k => k.tungku === t), ket = P.one ? [...new Set(kk.map(k => 'KURAS (S' + k.shift + ')'))] : (kk.length ? ['KURAS ' + kk.length + 'x'] : []);
     if (i > 0 && !o) ket.push(P.one ? 'AWALAN' : 'BELUM ADA OUTPUT');
-    return {t, p:[...new Set(l.map(r => r.alloy).filter(Boolean))].join(' / '), i, o, ket}; });
-  const TI = R2.reduce((a, x) => a + x.i, 0), TO = R2.reduce((a, x) => a + x.o, 0), n = noteOf('PRD', P.key);
+    return {t, p:[...new Set(l.map(r => r.alloy).filter(Boolean))].join(' / '), i, o, ket, ...nb}; });
+  const TI = R2.reduce((a, x) => a + x.i, 0), TO = R2.reduce((a, x) => a + x.o, 0), n = noteOf('PRD', P.key), TS = k => R2.reduce((a, x) => a + x[k], 0);
+  const TB = TS('bi'), TD = TS('d'), TL = TS('le'), TF = TS('fe'), TU = TS('su'), rT = x => x.bi ? pctR((x.o2 + x.fe + x.le) / x.bi) : '-';
+  R2.forEach(x => { x.o2 = L.filter(r => r.tungku === x.t && hasOut(r)).reduce((a, r) => a + (+r.out || 0), 0); });
+  const TO2 = TS('o2');
   let h = rpHead(P.PRE + ' REPORT PRODUKSI', esc(CO_NAME()).toUpperCase() + '<br><b>' + (P.one ? dHari(D).replace(/-/g, '/') : 'Periode ' + P.label) + ' &nbsp;|&nbsp; Shift ' + (shs.length ? shs.join(' & ') : (SH || '-')) + '</b>', '#a50f15', '#c00000');
-  h += '<div style="height:14px"></div>' + rpT([['Mesin'], ['Nama Produk'], ['Input (kg)', 1], ['Output (kg)', 1], ['Recovery', 1], ['Keterangan']],
-    (R2.map(x => '<tr>' + tdR('<b>' + esc(x.t) + '</b>') + tdR(esc(x.p || '-')) + tdR(fmt(x.i), 'n') + tdR(fmt(x.o), 'n') + tdR(x.i && x.o ? pctR(x.o / x.i) : '-', 'n' + (x.i && x.o && x.o / x.i < .7 ? ' neg' : '')) +
-      tdR(x.ket.length ? x.ket.map(k => '<span class="tag">' + k + '</span>').join(' ') : '-', 'cc') + '</tr>').join('') || '<tr><td colspan="6" class="cc">Belum ada data produksi</td></tr>') +
-    '<tr class="tot"><td colspan="2" class="cc" style="font-size:18px">TOTAL</td><td class="n" style="font-size:16px">' + fmt(TI) + '</td><td class="n" style="font-size:16px">' + fmt(TO) + '</td><td class="n" style="font-size:16px">' + (TI ? pctR(TO / TI) : '-') + '</td><td></td></tr>') +
-    '<div class="kpis">' + [['TOTAL INPUT', fmt(TI) + ' kg'], ['TOTAL OUTPUT', fmt(TO) + ' kg'], ['RECOVERY', TI ? pctR(TO / TI) : '-']].map((x, i) => '<div class="kpi"' + (i === 2 ? ' style="border-top-color:#15803d"' : '') + '><span>' + x[0] + '</span><b' + (i === 2 ? ' style="color:#15803d"' : '') + '>' + x[1] + '</b></div>').join('') + '</div>' +
+  h += '<div style="height:14px"></div>' + rpT([['Mesin'], ['Nama Produk'], ['Input (kg)', 1], ['Output (kg)', 1], ['Rec ingot', 1], ['Dross (kg)', 1], ['Lelehan (kg)', 1], ['Rec total', 1], ['Susut (kg)', 1], ['Keterangan']],
+    (R2.map(x => '<tr>' + tdR('<b>' + esc(x.t) + '</b>') + tdR(esc(x.p || '-').split(' / ').join('<br>')) + tdR(fmt(x.i), 'n') + tdR(fmt(x.o), 'n') + tdR(x.i && x.o ? pctR(x.o / x.i) : '-', 'n' + (x.i && x.o && x.o / x.i < .7 ? ' neg' : '')) +
+      tdR(fmt(x.d), 'n') + tdR(fmt(x.le), 'n') + tdR(rT(x), 'n') + tdR(x.bi ? fmt(x.su) : '-', 'n' + (x.su < -0.5 ? ' neg' : '')) +
+      tdR(x.ket.length ? x.ket.map(k => '<span class="tag">' + k + '</span>').join(' ') : '-', 'cc') + '</tr>').join('') || '<tr><td colspan="10" class="cc">Belum ada data produksi</td></tr>') +
+    '<tr class="tot"><td colspan="2" class="cc" style="font-size:18px">TOTAL</td><td class="n" style="font-size:16px">' + fmt(TI) + '</td><td class="n" style="font-size:16px">' + fmt(TO) + '</td><td class="n" style="font-size:16px">' + (TI ? pctR(TO / TI) : '-') + '</td><td class="n" style="font-size:16px">' + fmt(TD) + '</td><td class="n" style="font-size:16px">' + fmt(TL) + '</td><td class="n" style="font-size:16px">' + (TB ? pctR((TO2 + TF + TL) / TB) : '-') + '</td><td class="n" style="font-size:16px">' + (TB ? fmt(TU) : '-') + '</td><td></td></tr>') +
+    '<div class="kpis">' + [['TOTAL INPUT', fmt(TI) + ' kg'], ['TOTAL OUTPUT', fmt(TO) + ' kg'], ['RECOVERY INGOT', TI ? pctR(TO / TI) : '-'], ['RECOVERY TOTAL', TB ? pctR((TO2 + TF + TL) / TB) + '<small>ingot + besi + lelehan</small>' : '-'], ['SUSUT / TIDAK TERCATAT', TB ? fmt(TU) + ' kg<small>' + pctR(TU / TB) + ' dari input</small>' : '-']].map((x, i) => '<div class="kpi"' + (i === 2 || i === 3 ? ' style="border-top-color:#15803d"' : i === 4 ? ' style="border-top-color:#b45309"' : '') + '><span>' + x[0] + '</span><b' + (i === 2 || i === 3 ? ' style="color:#15803d"' : i === 4 ? ' style="color:' + (TU < -0.5 ? '#c00000' : '#b45309') + '"' : '') + '>' + x[1] + '</b></div>').join('') + '</div>' +
     chSec('GRAFIK INPUT vs OUTPUT PER MESIN', R2.filter(x => x.i || x.o).map(x => ({p:x.t, p2:x.p, a:x.i, b:x.o}))) +
     (P.one ? '' : (() => { const dd = daysOf(P).map(x => { const l = L.filter(r => r.tgl === x); return {x, i:l.reduce((a, r) => a + inputOf(r), 0), o:l.reduce((a, r) => a + (+r.out || 0), 0)}; }).filter(z => z.i || z.o);
       return rpSec('REKAP PER HARI') + rpT([['Tanggal'], ['Input (kg)', 1], ['Output (kg)', 1], ['Recovery', 1]], (dd.map(z => '<tr>' + tdR(dHari(z.x)) + tdR(fmt(z.i), 'n') + tdR(fmt(z.o), 'n') + tdR(z.i && z.o ? pctR(z.o / z.i) : '-', 'n' + (z.i && z.o && z.o / z.i < .7 ? ' neg' : '')) + '</tr>').join('') || '<tr><td colspan="4" class="cc">—</td></tr>') +
         '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TI) + '</td><td class="n">' + fmt(TO) + '</td><td class="n">' + (TI ? pctR(TO / TI) : '-') + '</td></tr>') +
         chSec('GRAFIK INPUT vs OUTPUT PER HARI', dd.map(z => ({...dLbl(z.x), a:z.i, b:z.o}))); })()) +
-    '<div class="foot">Input = material dimasukkan ke tungku (termasuk lelehan, tanpa bahan tambahan). Output = ingot. Recovery = Output ÷ Input. AWALAN / BELUM ADA OUTPUT = sudah charging tapi belum ada output.</div>' +
+    '<div class="foot">Input = material dimasukkan ke tungku (termasuk lelehan, tanpa bahan tambahan). Output = ingot. Rec ingot = Output ÷ Input. Rec total = (ingot + besi + lelehan MRM) ÷ input. Susut = input + sisa cairan awal − sisa akhir − ingot − besi − dross (bagian yang tidak tercatat; minus = hasil lebih besar dari input, cek timbangan / sisa cairan). Rec total & susut hanya dari lot yang output-nya sudah diisi. AWALAN / BELUM ADA OUTPUT = sudah charging tapi belum ada output.</div>' +
     (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
 }
