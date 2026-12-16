@@ -1287,9 +1287,55 @@ function mitraPanel() {
     '<div class="card"><div class="itbar"><input id="mtq" placeholder="Cari nama…" autocomplete="off"><select id="mtj"><option value="">Semua jenis</option>' + M_JENIS.map(j => '<option' + (MT.j === j ? ' selected' : '') + '>' + j + '</option>').join('') + '</select>' +
       (canMitra() ? '<button class="p" data-a="mitranew" style="width:auto">+ Tambah</button>' : '') + '</div>' +
     '<div class="tw"><table class="items"><thead><tr><th>No</th><th>Nama</th><th>Jenis</th><th>Alamat</th><th>Telepon</th><th class="n">Transaksi</th><th>Status</th><th></th></tr></thead><tbody>' +
-      (L.map((m, i) => '<tr data-s="' + esc(m.nama.toLowerCase()) + '"><td>' + (i + 1) + '</td><td><b>' + esc(m.nama) + '</b></td><td>' + esc(m.jenis) + '</td><td style="white-space:normal">' + esc(m.alamat || '') + '</td><td>' + esc(m.telp || '') + '</td><td class="n">' + used(m.nama) + '</td><td><span class="badge" style="background:' + (m.off ? '#94a3b8' : '#15803d') + '">' + (m.off ? 'Nonaktif' : 'Aktif') + '</span></td><td>' +
+      (L.map((m, i) => '<tr data-s="' + esc(m.nama.toLowerCase()) + '"><td>' + (i + 1) + '</td><td>' + (tabOk('mitraH') ? '<a href="#" data-a="mhopen" data-v="' + esc(m.nama) + '" title="Lihat riwayat transaksi"><b>' + esc(m.nama) + '</b></a>' : '<b>' + esc(m.nama) + '</b>') + '</td><td>' + esc(m.jenis) + '</td><td style="white-space:normal">' + esc(m.alamat || '') + '</td><td>' + esc(m.telp || '') + '</td><td class="n">' + used(m.nama) + '</td><td><span class="badge" style="background:' + (m.off ? '#94a3b8' : '#15803d') + '">' + (m.off ? 'Nonaktif' : 'Aktif') + '</span></td><td>' +
         (canMitra() ? '<button class="s" data-a="mitraedit" data-v="' + esc(m.nama) + '">Ubah</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="8" class="mut">Belum ada data. Klik + Tambah.</td></tr>') +
     '</tbody></table></div></div>';
+}
+/* ---------- Riwayat Customer & Supplier ----------
+   Per mitra: jumlah PO (customer), jumlah kedatangan / pengiriman (dihitung per surat jalan / tiket timbang / truk-rit), total kg, selisih timbang.
+   Hanya transaksi di divisi yang boleh dilihat pengguna (PPIC / FG). */
+const MH = {n:'', j:'', q:''};
+const mhDocs = n => stoks.filter(d => !d.arc && ['MASUK', 'KELUAR'].includes(d.jenis) && stDr(d).pihak && (!n || stDr(d).pihak === n) && canLoc(locOf(d)) && hrIn('mitraH', d.tgl));
+const mhTrips = L => { const m = new Map(); L.forEach(d => { const x = stDr(d), k = d.jenis + '|' + x.pihak + '|' + (x.tmb || (x.sj ? 'SJ' + x.sj : d.tgl + '|' + (x.truk || '') + '|' + (x.rit || '') + '|' + (x.fotoRef || d.id)));
+  const o = m.get(k) || {k, arah:d.jenis === 'MASUK' ? 'Datang' : 'Kirim', pihak:x.pihak, tgl:d.tgl, ts:+d.ts || 0, sj:x.sj || '', truk:x.truk || '', loc:locOf(d), it:[], kg:0, pcs:0, sjKg:0, hasSJ:false, po:new Set()};
+  o.it.push(itemLbl(x.bahan) + ' ' + fmt(d.kg) + ' kg'); o.kg += +d.kg || 0; o.pcs += +d.pcs || 0; if (x.kgSJ) { o.sjKg += +x.kgSJ || 0; o.hasSJ = true; } if (x.po) o.po.add(x.po); if (d.tgl < o.tgl) o.tgl = d.tgl; m.set(k, o); });
+  return [...m.values()].sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)) || b.ts - a.ts); };
+const mhPO = n => (canLoc('FG') || canLoc('PPIC')) ? poList().filter(p => (!n || p.cust === n) && hrIn('mitraH', p.tgl || '')) : [];
+const mhJenis = n => ((cfg.mitra || []).find(m => m.nama === n) || {}).jenis || '';
+function mitraHPanel() {
+  hrR('mitraH');
+  const names = [...new Set([...(cfg.mitra || []).map(m => m.nama), ...stoks.filter(d => stDr(d).pihak && canLoc(locOf(d))).map(d => stDr(d).pihak), ...poList().map(p => p.cust)].filter(Boolean))].sort();
+  let h = '<div class="hero"><h2>Riwayat Customer & Supplier</h2><p>Berapa kali PO, berapa kali datang / dikirim, total kg, dan selisih timbang per customer / supplier. Klik nama untuk melihat detail transaksinya.</p></div>' +
+    '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end"><div><label>Customer / Supplier</label><select id="mh-n"><option value="">— Semua (ringkasan) —</option>' + names.map(n => '<option' + (MH.n === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
+    (MH.n ? '' : '<div><label>Jenis</label><select id="mh-j"><option value="">Semua jenis</option>' + M_JENIS.map(j => '<option' + (MH.j === j ? ' selected' : '') + '>' + j + '</option>').join('') + '</select></div>') +
+    '<button class="s" data-a="mhxl" style="width:auto;border-color:#15803d;color:#15803d">⬇ Unduh Excel</button></div><div style="margin-top:10px">' + hrBar('mitraH', 'kosong = semua data yang termuat') + '</div></div>';
+  if (!MH.n) {
+    const T = mhTrips(mhDocs('')), P = mhPO(''), by = {};
+    names.forEach(n => by[n] = {n, j:mhJenis(n), po:0, poKg:0, dt:0, dKg:0, kr:0, kKg:0, sel:0, last:''});
+    T.forEach(t => { const o = by[t.pihak]; if (!o) return; if (t.arah === 'Datang') { o.dt++; o.dKg += t.kg; if (t.hasSJ) o.sel += t.kg - t.sjKg; } else { o.kr++; o.kKg += t.kg; } if (t.tgl > o.last) o.last = t.tgl; });
+    P.forEach(p => { const o = by[p.cust]; if (!o) return; o.po++; o.poKg += +p.qty || 0; if ((p.tgl || '') > o.last) o.last = p.tgl; });
+    const R = Object.values(by).filter(o => (!MH.j || o.j === MH.j) && (o.po || o.dt || o.kr));
+    h += '<div class="sum">' + [['Mitra bertransaksi', R.length], ['PO', R.reduce((a, o) => a + o.po, 0)], ['Kedatangan', R.reduce((a, o) => a + o.dt, 0)], ['Pengiriman', R.reduce((a, o) => a + o.kr, 0)]].map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>' +
+      '<div class="card"><h2>Ringkasan per mitra · ' + hrLbl('mitraH') + '</h2>' + (R.length ? '<div class="tw">' + tb([['No'], ['Nama'], ['Jenis'], ['PO', 1], ['Qty PO (kg)', 1], ['Datang', 1], ['Kg datang', 1], ['Selisih timbang (kg)', 1], ['Dikirim', 1], ['Kg dikirim', 1], ['Terakhir']],
+        R.sort((a, b) => String(b.last).localeCompare(String(a.last))).map((o, i) => '<tr><td>' + (i + 1) + '</td><td><a href="#" data-a="mhopen" data-v="' + esc(o.n) + '"><b>' + esc(o.n) + '</b></a></td><td>' + esc(o.j || '—') + '</td><td class="n">' + (o.po || '') + '</td><td class="n">' + (o.po ? kgI(o.poKg) : '') + '</td><td class="n">' + (o.dt || '') + '</td><td class="n">' + (o.dt ? fmt(o.dKg) : '') + '</td><td class="n"' + (o.sel < 0 ? ' style="color:#dc2626"' : '') + '>' + (o.dt && o.sel ? (o.sel > 0 ? '+' : '') + fmt(o.sel) : '') + '</td><td class="n">' + (o.kr || '') + '</td><td class="n">' + (o.kr ? fmt(o.kKg) : '') + '</td><td>' + (o.last ? dmy(o.last) : '') + '</td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada transaksi pada periode ini.</p>') + '</div>';
+    return h;
+  }
+  const n = MH.n, T = mhTrips(mhDocs(n)), D = T.filter(t => t.arah === 'Datang'), K = T.filter(t => t.arah === 'Kirim'), P = mhPO(n).sort((a, b) => String(b.tgl).localeCompare(String(a.tgl))), m = (cfg.mitra || []).find(x => x.nama === n) || {};
+  const sel = D.filter(t => t.hasSJ).reduce((a, t) => a + t.kg - t.sjKg, 0), byIt = {};
+  [...stoks].filter(d => !d.arc && stDr(d).pihak === n && ['MASUK', 'KELUAR'].includes(d.jenis) && canLoc(locOf(d)) && hrIn('mitraH', d.tgl)).forEach(d => { const k = d.jenis + '|' + stDr(d).bahan, o = byIt[k] = byIt[k] || {arah:d.jenis === 'MASUK' ? 'Datang' : 'Kirim', it:stDr(d).bahan, n:0, kg:0, pcs:0}; o.n++; o.kg += +d.kg || 0; o.pcs += +d.pcs || 0; });
+  h += '<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">' + esc(n) + ' <small class="mut">' + esc(m.jenis || '') + '</small></h2><button class="s" data-a="mhopen" data-v="" style="width:auto">← Semua mitra</button></div>' +
+      (m.alamat || m.telp ? '<p class="mut" style="margin:6px 0 0">' + esc([m.alamat, m.telp].filter(Boolean).join(' · ')) + '</p>' : '') + '<p class="mut" style="margin:4px 0 0">Periode: ' + hrLbl('mitraH') + '</p></div>' +
+    '<div class="sum">' + [['PO', P.length], ['Qty PO', kgI(P.reduce((a, p) => a + (+p.qty || 0), 0)) + ' kg'], ['Datang', D.length + 'x · ' + fmt(D.reduce((a, t) => a + t.kg, 0)) + ' kg'], ['Selisih timbang', (sel > 0 ? '+' : '') + fmt(sel) + ' kg'], ['Dikirim', K.length + 'x · ' + fmt(K.reduce((a, t) => a + t.kg, 0)) + ' kg']].filter((x, i) => !(i === 3 && !D.some(t => t.hasSJ))).map(x => '<div><b>' + x[1] + '</b><span>' + x[0] + '</span></div>').join('') + '</div>';
+  if (P.length) h += '<div class="card"><h2>PO (' + P.length + ')</h2><div class="tw">' + tb([['No'], ['No. PO'], ['Tanggal'], ['Produk'], ['Jenis'], ['Qty (kg)', 1], ['Terkirim (kg)', 1], ['Sisa (kg)', 1], ['Kirim (x)', 1], ['Status']],
+      P.map((p, i) => { const dv = poDeliv(p), nk = new Set(stoks.filter(d => isDeliv(d) && stDr(d).po === p.nama).map(d => stDr(d).sj || d.tgl)).size; return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(p.no || '—') + '</b></td><td>' + dmy(p.tgl) + '</td><td>' + esc(p.type || '') + '</td><td>' + katTag(p.kat || KAT_N) + '</td><td class="n">' + kgI(p.qty) + '</td><td class="n">' + kgI(dv) + '</td><td class="n"><b>' + kgI((+p.qty || 0) - dv) + '</b></td><td class="n">' + nk + '</td><td>' + (p.st === 'CLOSE' ? '<span class="badge" style="background:#94a3b8">Close</span>' : '<span class="badge" style="background:#15803d">Open</span>') + '</td></tr>'; }).join('')) + '</div></div>';
+  const tripTbl = (L, ttl, isD) => '<div class="card"><h2>' + ttl + ' (' + L.length + 'x)</h2>' + (L.length ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['No. SJ'], ['Truk'], ['Barang'], ['Total kg', 1], ...(isD ? [['Kg SJ', 1], ['Selisih', 1]] : [['Pcs', 1], ['PO']]), ['Divisi']],
+      L.map((t, i) => '<tr><td>' + (i + 1) + '</td><td>' + dmy(t.tgl) + '</td><td>' + esc(t.sj || '—') + '</td><td>' + esc(t.truk || '') + '</td><td style="white-space:normal"><small>' + esc(t.it.join(' · ')) + '</small></td><td class="n"><b>' + fmt(t.kg) + '</b></td>' +
+        (isD ? '<td class="n">' + (t.hasSJ ? fmt(t.sjKg) : '') + '</td><td class="n"' + (t.hasSJ && t.kg - t.sjKg < 0 ? ' style="color:#dc2626"' : '') + '>' + (t.hasSJ ? ((t.kg - t.sjKg) > 0 ? '+' : '') + fmt(t.kg - t.sjKg) : '') + '</td>' : '<td class="n">' + (t.pcs ? fmt(t.pcs) : '') + '</td><td><small>' + esc([...t.po].map(x => (poList().find(p => p.nama === x) || {}).no || x).join(', ')) + '</small></td>') + '<td>' + LOCS[t.loc] + '</td></tr>').join('')) + '</div>' : '<p class="mut">Tidak ada.</p>') + '</div>';
+  if (D.length || !K.length) h += tripTbl(D, 'Kedatangan barang', true);
+  if (K.length) h += tripTbl(K, 'Pengiriman barang', false);
+  const IT = Object.values(byIt);
+  if (IT.length) h += '<div class="card"><h2>Rekap per barang</h2><div class="tw">' + tb([['Arah'], ['Barang'], ['Transaksi', 1], ['Total kg', 1], ['Pcs', 1]], IT.sort((a, b) => a.arah.localeCompare(b.arah) || b.kg - a.kg).map(o => '<tr><td>' + o.arah + '</td><td><b>' + esc(itemLbl(o.it)) + '</b></td><td class="n">' + o.n + '</td><td class="n">' + fmt(o.kg) + '</td><td class="n">' + (o.pcs ? fmt(o.pcs) : '') + '</td></tr>').join('')) + '</div></div>';
+  return h;
 }
 function mitraModal(name, after, defJ) {
   const m = name ? (cfg.mitra || []).find(x => x.nama === name) || {} : {jenis:defJ}, used = name && stoks.some(d => stDr(d).pihak === name);
@@ -2845,6 +2891,7 @@ const navIc = k => '<svg viewBox="0 0 24 24">' + (NAV_IC[k] || NAV_IC[k.startsWi
 const PROD_ROLE = () => allDiv() || myDiv() === 'PROD';   // laporan produksi
 function tabOk(t) {
   if (['itemP','itemM','mitra','pin'].includes(t)) return true;
+  if (t === 'mitraH') return canLoc('PPIC') || canLoc('FG');   // riwayat transaksi per customer / supplier
   if (t === 'hist') return PROD_ROLE();   // riwayat tungku = data Produksi
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
   if (t === 'fgTrf' || t === 'fgLs') return seeLoc('FG');
@@ -2895,7 +2942,7 @@ function navHtml() {
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
-    '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') +
+    '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') + b('mitraH', 'Riwayat Customer & Supplier') +
     (tabOk('hist') ? '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') : '') +
     '<small>ADMINISTRASI</small>' + b('stokIO', 'Impor / Ekspor Stok') + b('sehat', 'Kesehatan Sistem') + b('staff', 'Petugas Gudang (HP)') + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('pin', 'Ganti PIN') : '') +
     '<div class="logout"><button data-a="logout">' + navIc('logout') + '<span>Keluar</span></button></div></aside>';
@@ -2951,6 +2998,7 @@ function renderCore() {
     else if (B.tab === 'tmbTl') h = tlPanel();
     else if (B.tab === 'itemP') h = itemPanel('produk');
     else if (B.tab === 'mitra') h = mitraPanel();
+    else if (B.tab === 'mitraH') h = mitraHPanel();
     else if (B.tab === 'ppIn') h = ppInPanel();
     else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'fgTrf') h = fgTrfPanel();
@@ -3667,6 +3715,18 @@ async function act(a, v, k) {
       return;
     }
     case 'hrclr': HR[v] = {f1:'', f2:''}; return render();
+    case 'mhopen': MH.n = v; B.tab = 'mitraH'; window.scrollTo(0, 0); return render();
+    case 'mhxl': {
+      const n = MH.n, T = mhTrips(mhDocs(n)), P = mhPO(n), per = hrLbl('mitraH');
+      try { await xlDownload('Riwayat-' + (n || 'semua-mitra').replace(/[^\w]+/g, '-') + '.xlsx', [
+          ['Transaksi', [['Tanggal', 12], ['Mitra', 28], ['Arah', 9], ['No SJ', 16], ['Truk', 14], ['Barang', 50], ['Total kg', 12], ['Kg SJ', 11], ['Selisih', 10], ['Pcs', 9], ['Divisi', 12]],
+            T.map(t => [dmy(t.tgl), t.pihak, t.arah, t.sj, t.truk, t.it.join('; '), +t.kg.toFixed(2), t.hasSJ ? +t.sjKg.toFixed(2) : '', t.hasSJ ? +(t.kg - t.sjKg).toFixed(2) : '', t.pcs || '', LOCS[t.loc]])],
+          ['PO', [['No PO', 16], ['Tanggal', 12], ['Customer', 28], ['Produk', 18], ['Jenis', 12], ['Qty kg', 12], ['Terkirim kg', 12], ['Sisa kg', 12], ['Status', 9]],
+            P.map(p => { const dv = poDeliv(p); return [p.no || '', dmy(p.tgl), p.cust, p.type || '', p.kat || KAT_N, +p.qty || 0, +dv.toFixed(2), +((+p.qty || 0) - dv).toFixed(2), p.st === 'CLOSE' ? 'Close' : 'Open']; })]]);
+        say('Excel riwayat ' + (n || 'semua mitra') + ' (' + per + ') diunduh.', 'ok'); }
+      catch (e) { say('Gagal membuat Excel: ' + (e.message || e), 'er'); }
+      return;
+    }
     case 'asofclr': ST.asOf = ''; return render();
     case 'itimp': B.itImp = B.itImp && B.itImp.kind === v ? null : {kind:v, rows:null, file:''}; return render();
     case 'itimpx': B.itImp = null; return render();
@@ -3866,6 +3926,8 @@ $('app').addEventListener('change', e => {
   const d = e.target.dataset;
   if (e.target.id === 'ls-src') { B.ls = {src:e.target.value, n:2}; return render(); }
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
+  if (e.target.id === 'mh-n') { MH.n = e.target.value; return render(); }
+  if (e.target.id === 'mh-j') { MH.j = e.target.value; return render(); }
   if (e.target.id === 'sio-mode') { B.sio = {...B.sio, mode:e.target.value, rows:null, file:''}; return render(); }
   if (d.hr) { hrR(d.hr)[d.hk] = e.target.value; return render(); }
   if (e.target.id === 'st-asof') { ST.asOf = e.target.value > wibDate() ? '' : e.target.value; return render(); }
