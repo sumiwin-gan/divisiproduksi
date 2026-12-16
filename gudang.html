@@ -157,9 +157,9 @@ const katTag = k => '<span class="badge" style="background:' + (k === KAT_T ? '#
 const katLotFG = lot => { const d = stoks.filter(z => z.jenis === 'TRF' && stDr(z).to === 'FG' && stDr(z).lot === lot && !['TOLAK','BATAL'].includes(stDr(z).st)).sort((a, b) => b.ts - a.ts)[0]; return d ? katOf(stDr(d)) : KAT_N; };
 const katDeliv = (lot, po) => lot && lot !== '-' ? katLotFG(lot) : katOf((cfg.po || []).find(p => p.nama === po));
 /* Material Tolling di PPIC (sama dengan Backoffice): masuk dari Customer = Tolling; keluar Tolling bila "Ambil dari stok: Tolling" */
-function ppicTol(item) {
-  const r0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && /^RESET/.test(d.ket || '')).reduce((m, d) => Math.max(m, +d.ts || 0), 0);
-  return stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
+function ppicTol(item) {   // titik awal = Reset stok (0) atau saldo awal arsip (dr.tol), lalu kejadian sesudahnya
+  const a0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && (/^RESET/.test(d.ket || '') || stDr(d).arsip)).sort((a, b) => b.ts - a.ts)[0], r0 = a0 ? +a0.ts || 0 : 0, v0 = a0 && !/^RESET/.test(a0.ket || '') ? +stDr(a0).tol || 0 : 0;
+  return v0 + stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
     if (d.jenis === 'MASUK' && locOf(d) === 'PPIC' && (srcOf(d) === 'TOLLING' || x.kat === KAT_T)) return a + (+d.kg || 0);
     if (x.kat === KAT_T && ((d.jenis === 'TRF' && x.from === 'PPIC' && !['TOLAK','BATAL'].includes(x.st)) || (d.jenis === 'KELUAR' && locOf(d) === 'PPIC'))) return a - (+d.kg || 0);
     return a; }, 0);

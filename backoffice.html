@@ -1078,9 +1078,9 @@ const katLotFG = lot => { const d = stoks.filter(z => z.jenis === 'TRF' && stDr(
 const katDeliv = (lot, po) => lot && lot !== '-' ? katLotFG(lot) : katOf((cfg.po || []).find(p => p.nama === po));
 /* Material Tolling di PPIC: masuk dari Customer (src TOLLING) otomatis Tolling; keluar Tolling bila "Ambil dari stok: Tolling" (dr.kat).
    Tolling = masuk Tolling − keluar Tolling (dihitung ulang dari 0 setelah Reset stok). Non Tolling = stok PPIC − Tolling. */
-function ppicTol(item) {
-  const r0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && /^RESET/.test(d.ket || '')).reduce((m, d) => Math.max(m, +d.ts || 0), 0);
-  return stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
+function ppicTol(item) {   // titik awal = Reset stok (0) atau saldo awal arsip (dr.tol), lalu kejadian sesudahnya
+  const a0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && (/^RESET/.test(d.ket || '') || stDr(d).arsip)).sort((a, b) => b.ts - a.ts)[0], r0 = a0 ? +a0.ts || 0 : 0, v0 = a0 && !/^RESET/.test(a0.ket || '') ? +stDr(a0).tol || 0 : 0;
+  return v0 + stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
     if (d.jenis === 'MASUK' && locOf(d) === 'PPIC' && (srcOf(d) === 'TOLLING' || x.kat === KAT_T)) return a + (+d.kg || 0);
     if (x.kat === KAT_T && ((d.jenis === 'TRF' && x.from === 'PPIC' && !['TOLAK','BATAL'].includes(x.st)) || (d.jenis === 'KELUAR' && locOf(d) === 'PPIC'))) return a - (+d.kg || 0);
     return a; }, 0);
@@ -2155,7 +2155,7 @@ function coaPanel() {
           D.E.map(e => field(e, '<input id="cs-' + e + '-' + esc(it) + '" value="' + esc(el[e] ?? '') + '" style="width:78px"' + (canStd ? '' : ' disabled') + '>')).join('') + '</div></div>'; }).join('') +
         '<div class="row" style="gap:12px;flex-wrap:wrap;align-items:end">' + field('Kode form COA', '<input id="coa-code" value="' + esc(std._code || 'FO/QC/02/R0') + '" style="width:150px"' + (canStd ? '' : ' disabled') + '>') + (canStd ? '<button class="s" data-a="coastd" style="width:auto">Simpan standar</button>' : '') + '</div></div>';
     return h; }
-  h += '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">' + field('Bulan', '<input type="month" id="coa-m" value="' + esc(m) + '">') + field('Cari (no SJ, customer, truk, PO)', '<input id="coa-q" value="' + esc(COAF.q) + '">') + '<button class="s" data-a="coafind" style="width:auto">Tampilkan</button></div></div>' +
+  h += '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">' + field('Bulan', '<input type="month" id="coa-m" value="' + esc(m) + '">') + field('Cari (no SJ, customer, truk, PO)', '<input id="coa-q" value="' + esc(COAF.q) + '">') + '<button class="s" data-a="coafind" style="width:auto">Tampilkan</button></div></div>' + arcBar(m + '-01', monEnd(m + '-01')) +
     '<div class="card"><h2>' + F.length + ' pengiriman Finish Good</h2>' + (F.length ? '<div class="tw">' + tb([['No. Surat Jalan'], ['Tanggal'], ['Customer'], ['Produk'], ['Lot', 1], ['QC lengkap'], ['Total kg', 1], ['']], F.map(o => { const D = coaData(o), ok = !D.miss.length;
       return '<tr><td><b>' + (o.sj ? esc(o.sj) : '<span class="mut">belum bernomor</span>') + '</b></td><td>' + dmy(o.tgl) + '</td><td>' + esc(o.pihak) + '</td><td>' + esc(D.items.join(', ')) + '</td><td class="n">' + D.L.length + '</td><td><span class="badge" style="background:' + (ok ? '#15803d' : '#dc2626') + '">' + (D.L.length - D.miss.length) + ' / ' + D.L.length + '</span></td><td class="n">' + fmt(o.kg) + '</td><td><button class="p" data-a="coaopen" data-v="' + esc(o.key) + '" style="width:auto;min-height:0;padding:6px 12px">Buka COA</button></td></tr>'; }).join('')) + '</div>' : '<p class="mut">Tidak ada pengiriman FG pada bulan ini.</p>') + '</div>';
   return h;
