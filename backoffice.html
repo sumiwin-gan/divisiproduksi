@@ -1997,6 +1997,32 @@ function rptSort(P) {
 }
 
 /* ---------- D. Daily Report Produksi (per mesin) ---------- */
+/* Grafik Input vs Output (batang) + Recovery % (garis) untuk laporan — SVG, ikut tercetak */
+function ioChart(L, o) {
+  o = Object.assign({la:'Input (kg)', lb:'Output (kg)', lr:'Recovery', ca:'#94a3b8', cb:'#c00000', cr:'#15803d'}, o || {});
+  if (!L.length) return '<p style="text-align:center;color:#888;margin:10px 0">Belum ada data untuk grafik</p>';
+  const n = L.length, W = Math.max(560, Math.min(980, 160 + n * 90), n * 46), H = 320, pl = 58, pr = 52, pt = 40, pb = 62, cw = (W - pl - pr) / n, bw = Math.max(5, Math.min(26, cw * .34));
+  const mx = Math.max(1, ...L.map(x => Math.max(x.a, x.b))) * 1.15, rs = L.filter(x => x.a > 0 && x.b > 0).map(x => x.b / x.a), mr = Math.max(1, ...rs) * 1.12;
+  const y = v => pt + (H - pt - pb) * (1 - v / mx), yr = v => pt + (H - pt - pb) * (1 - v / mr), cx = i => pl + cw * i + cw / 2, big = n <= 14;
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" xmlns="http://www.w3.org/2000/svg" style="font:11px Arial;display:block;margin:6px auto 4px;max-width:' + W + 'px">';
+  for (let i = 0; i <= 4; i++) { const v = mx * i / 4, yy = y(v); s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + yy + '" y2="' + yy + '" stroke="#e5e7eb"/><text x="' + (pl - 6) + '" y="' + (yy + 4) + '" text-anchor="end" fill="#555">' + kgI(v) + '</text>'; }
+  for (let i = 0; i <= 4; i++) { const v = mr * i / 4; s += '<text x="' + (W - pr + 6) + '" y="' + (yr(v) + 4) + '" fill="' + o.cr + '">' + Math.round(v * 100) + '%</text>'; }
+  let top = '';
+  L.forEach((x, i) => { const c = cx(i);
+    s += '<rect x="' + (c - bw - 1) + '" y="' + y(x.a) + '" width="' + bw + '" height="' + Math.max(0, y(0) - y(x.a)) + '" fill="' + o.ca + '" rx="2"><title>' + esc(x.p) + ' · ' + o.la + ': ' + fmt(x.a) + '</title></rect>' +
+      '<rect x="' + (c + 1) + '" y="' + y(x.b) + '" width="' + bw + '" height="' + Math.max(0, y(0) - y(x.b)) + '" fill="' + o.cb + '" rx="2"><title>' + esc(x.p) + ' · ' + o.lb + ': ' + fmt(x.b) + '</title></rect>';
+    if (big) { const hl = ' stroke="#fff" stroke-width="3" paint-order="stroke"'; if (x.a) top += '<text x="' + (c - bw / 2 - 1) + '" y="' + (y(x.a) - 5) + '" text-anchor="end" font-size="9.5" fill="#475569"' + hl + '>' + kgI(x.a) + '</text>'; if (x.b) top += '<text x="' + (c + bw / 2 + 3) + '" y="' + (y(x.b) - 5) + '" text-anchor="start" font-size="9.5" fill="' + o.cb + '" font-weight="bold"' + hl + '>' + kgI(x.b) + '</text>'; }
+    s += '<text x="' + c + '" y="' + (H - pb + 16) + '" text-anchor="middle" font-weight="bold" font-size="' + (big ? 11 : 10) + '">' + esc(x.p) + '</text>' + (x.p2 ? '<text x="' + c + '" y="' + (H - pb + 29) + '" text-anchor="middle" fill="#666" font-size="9.5">' + esc(x.p2) + '</text>' : '') +
+      (big && x.a > 0 && x.b > 0 ? '<text x="' + c + '" y="' + (H - pb + (x.p2 ? 43 : 30)) + '" text-anchor="middle" font-size="10" font-weight="bold" fill="' + o.cr + '">' + (x.b / x.a * 100).toFixed(1).replace('.', ',') + '%</text>' : ''); });
+  const pts = L.map((x, i) => x.a > 0 && x.b > 0 ? [cx(i), yr(x.b / x.a), x.b / x.a] : null);
+  let seg = []; const segs = []; pts.forEach(q => { if (q) seg.push(q); else if (seg.length) { segs.push(seg); seg = []; } }); if (seg.length) segs.push(seg);
+  segs.forEach(g => { s += '<polyline fill="none" stroke="' + o.cr + '" stroke-width="2" points="' + g.map(q => q[0] + ',' + q[1]).join(' ') + '"/>'; });
+  pts.forEach(q => { if (!q) return; s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="3.5" fill="#fff" stroke="' + o.cr + '" stroke-width="2"><title>' + o.lr + ' ' + (q[2] * 100).toFixed(1).replace('.', ',') + '%</title></circle>'; });
+  s += top + '<g transform="translate(' + (W / 2 - 190) + ',12)"><rect width="12" height="10" fill="' + o.ca + '"/><text x="16" y="9">' + o.la + '</text><rect x="130" width="12" height="10" fill="' + o.cb + '"/><text x="146" y="9">' + o.lb + '</text><line x1="262" x2="280" y1="5" y2="5" stroke="' + o.cr + '" stroke-width="2"/><circle cx="271" cy="5" r="3" fill="#fff" stroke="' + o.cr + '" stroke-width="2"/><text x="285" y="9">' + o.lr + '</text></g>';
+  return s + '</svg>';
+}
+const chSec = (t, L, o) => rpSec(t) + '<div style="overflow-x:auto">' + ioChart(L, o) + '</div>';
+const dLbl = x => { const d = new Date(x + 'T00:00:00'); return {p:x.slice(8, 10) + '/' + x.slice(5, 7), p2:['Min','Sen','Sel','Rab','Kam','Jum','Sab'][d.getDay()]}; };
 function rptProd(P, SH) {
   const D = P.to, L = rows.filter(r => isN(r) && inP(P, r.tgl) && (!SH || String(r.shift) === SH));
   const K = kuras.filter(k => inP(P, k.tgl) && (!SH || String(k.shift) === SH));
@@ -2013,9 +2039,11 @@ function rptProd(P, SH) {
       tdR(x.ket.length ? x.ket.map(k => '<span class="tag">' + k + '</span>').join(' ') : '-', 'cc') + '</tr>').join('') || '<tr><td colspan="6" class="cc">Belum ada data produksi</td></tr>') +
     '<tr class="tot"><td colspan="2" class="cc" style="font-size:18px">TOTAL</td><td class="n" style="font-size:16px">' + fmt(TI) + '</td><td class="n" style="font-size:16px">' + fmt(TO) + '</td><td class="n" style="font-size:16px">' + (TI ? pctR(TO / TI) : '-') + '</td><td></td></tr>') +
     '<div class="kpis">' + [['TOTAL INPUT', fmt(TI) + ' kg'], ['TOTAL OUTPUT', fmt(TO) + ' kg'], ['RECOVERY', TI ? pctR(TO / TI) : '-']].map((x, i) => '<div class="kpi"' + (i === 2 ? ' style="border-top-color:#15803d"' : '') + '><span>' + x[0] + '</span><b' + (i === 2 ? ' style="color:#15803d"' : '') + '>' + x[1] + '</b></div>').join('') + '</div>' +
+    chSec('GRAFIK INPUT vs OUTPUT PER MESIN', R2.filter(x => x.i || x.o).map(x => ({p:x.t, p2:x.p, a:x.i, b:x.o}))) +
     (P.one ? '' : (() => { const dd = daysOf(P).map(x => { const l = L.filter(r => r.tgl === x); return {x, i:l.reduce((a, r) => a + inputOf(r), 0), o:l.reduce((a, r) => a + (+r.out || 0), 0)}; }).filter(z => z.i || z.o);
       return rpSec('REKAP PER HARI') + rpT([['Tanggal'], ['Input (kg)', 1], ['Output (kg)', 1], ['Recovery', 1]], (dd.map(z => '<tr>' + tdR(dHari(z.x)) + tdR(fmt(z.i), 'n') + tdR(fmt(z.o), 'n') + tdR(z.i && z.o ? pctR(z.o / z.i) : '-', 'n' + (z.i && z.o && z.o / z.i < .7 ? ' neg' : '')) + '</tr>').join('') || '<tr><td colspan="4" class="cc">—</td></tr>') +
-        '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TI) + '</td><td class="n">' + fmt(TO) + '</td><td class="n">' + (TI ? pctR(TO / TI) : '-') + '</td></tr>'); })()) +
+        '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TI) + '</td><td class="n">' + fmt(TO) + '</td><td class="n">' + (TI ? pctR(TO / TI) : '-') + '</td></tr>') +
+        chSec('GRAFIK INPUT vs OUTPUT PER HARI', dd.map(z => ({...dLbl(z.x), a:z.i, b:z.o}))); })()) +
     '<div class="foot">Input = material dimasukkan ke tungku (termasuk lelehan, tanpa bahan tambahan). Output = ingot. Recovery = Output ÷ Input. AWALAN / BELUM ADA OUTPUT = sudah charging tapi belum ada output.</div>' +
     (n.a ? '<div class="note">Catatan: ' + esc(n.a) + '</div>' : '') + (n.b ? '<div class="note">' + esc(n.b) + '</div>' : '');
   return h + '<div class="rpfoot">Dibuat dari Backoffice ' + esc(CO_NAME()) + ' · ' + new Date().toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + '</div></div>';
@@ -2064,10 +2092,12 @@ function rptLel(P, SH) {
   h += rpSec('A. PER MESIN') + rpT([['Mesin'], ['Lot selesai', 1], ['Material (kg)', 1], ['Dross (kg)', 1], ['% Dross', 1], ['Lelehan MRM (kg)', 1], ['Rec dross', 1], ['Abu (kg)', 1], ['Sludge (kg)', 1], ['Remahan (kg)', 1], ['FE (kg)', 1]],
     (R2.map(x => '<tr>' + tdR('<b>' + esc(x.t) + '</b>') + tdR(x.n, 'n') + tdR(fmt(x.m), 'n') + tdR(fmt(x.dr), 'n') + tdR(x.pd ? pctR(x.pd) : '-', 'n') + tdR(fmt(x.le), 'n hl') + tdR(x.dr ? pctR(x.rd) : '-', 'n') + tdR(fmt(x.abu), 'n') + tdR(fmt(x.sl), 'n') + tdR(fmt(x.rm), 'n') + tdR(fmt(x.fe), 'n') + '</tr>').join('') || '<tr><td colspan="11" class="cc">Belum ada data</td></tr>') +
     '<tr class="tot"><td>TOTAL</td><td class="n">' + T('n') + '</td><td class="n">' + fmt(T('m')) + '</td><td class="n">' + fmt(TD) + '</td><td class="n">' + (TM && TD ? pctR(sum(F, drOf) / TM) : '-') + '</td><td class="n">' + fmt(TL) + '</td><td class="n">' + (TD ? pctR(TL / TD) : '-') + '</td><td class="n">' + fmt(TA) + '</td><td class="n">' + fmt(T('sl')) + '</td><td class="n">' + fmt(T('rm')) + '</td><td class="n">' + fmt(T('fe')) + '</td></tr>');
+  h += chSec('GRAFIK DROSS vs LELEHAN PER MESIN', R2.filter(x => x.dr || x.le).map(x => ({p:x.t, a:x.dr, b:x.le})), {la:'Dross (kg)', lb:'Lelehan MRM (kg)', lr:'Rec dross', ca:'#a8a29e', cb:'#c2410c', cr:'#15803d'});
   if (!P.one) { const dd = daysOf(P).map(x => { const d = DL.filter(r => r.tgl === x), u = USE.filter(z => z.r.tgl === x); return {x, dr:sum(d, drOf), le:sum(d, lelOf), u:u.reduce((a, z) => a + z.kg, 0)}; }).filter(z => z.dr || z.le || z.u);
     h += rpSec('B. REKAP PER HARI') + rpT([['Tanggal'], ['Dross (kg)', 1], ['Lelehan MRM (kg)', 1], ['Rec dross', 1], ['Lelehan dipakai ulang (kg)', 1]],
       (dd.map(z => '<tr>' + tdR(dHari(z.x)) + tdR(fmt(z.dr), 'n') + tdR(fmt(z.le), 'n') + tdR(z.dr ? pctR(z.le / z.dr) : '-', 'n') + tdR(fmt(z.u), 'n') + '</tr>').join('') || '<tr><td colspan="5" class="cc">Belum ada data</td></tr>') +
-      '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TD) + '</td><td class="n">' + fmt(TL) + '</td><td class="n">' + (TD ? pctR(TL / TD) : '-') + '</td><td class="n">' + fmt(TU) + '</td></tr>'); }
+      '<tr class="tot"><td>TOTAL ' + dd.length + ' hari</td><td class="n">' + fmt(TD) + '</td><td class="n">' + fmt(TL) + '</td><td class="n">' + (TD ? pctR(TL / TD) : '-') + '</td><td class="n">' + fmt(TU) + '</td></tr>') +
+      chSec('GRAFIK DROSS vs LELEHAN PER HARI', dd.filter(z => z.dr || z.le).map(z => ({...dLbl(z.x), a:z.dr, b:z.le})), {la:'Dross (kg)', lb:'Lelehan MRM (kg)', lr:'Rec dross', ca:'#a8a29e', cb:'#c2410c', cr:'#15803d'}); }
   h += rpSec((P.one ? 'B' : 'C') + '. DETAIL PER LOT') + rpT([['Tanggal'], ['Shift', 0], ['Mesin'], ['No. Lot'], ['Produk'], ['Dross (kg)', 1], ['Lelehan (kg)', 1], ['Rec dross', 1], ['Abu (kg)', 1]],
     DL.map(r => '<tr>' + tdR(dmy(r.tgl)) + tdR(esc(r.shift), 'cc') + tdR(esc(r.tungku)) + tdR(esc(r.lot || '-')) + tdR(esc(r.alloy || '-')) + tdR(fmt(drOf(r)), 'n') + tdR(fmt(lelOf(r)), 'n') + tdR(drOf(r) ? pctR(recDrOf(r)) : '-', 'n') + tdR(drOf(r) ? fmt(abuOf(r)) : '-', 'n') + '</tr>').join('') || '<tr><td colspan="9" class="cc">Belum ada dross / lelehan tercatat</td></tr>');
   h += rpSec((P.one ? 'C' : 'D') + '. LELEHAN DIPAKAI ULANG KE TUNGKU') + rpT([['Tanggal'], ['Shift', 0], ['Mesin'], ['No. Lot'], ['Bahan'], ['Kg', 1]],
