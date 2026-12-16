@@ -2553,14 +2553,24 @@ const coaStd = () => cfg.coaStd || {};
 const f3 = v => v === '' || v == null || isNaN(+v) ? '—' : (+v).toLocaleString('id-ID', {minimumFractionDigits:3, maximumFractionDigits:3});
 const f1 = v => v === '' || v == null || isNaN(+v) ? '—' : (+v).toLocaleString('id-ID', {minimumFractionDigits:1, maximumFractionDigits:2});
 function rootLot(lot) { let l = lot, n = 0; while (n++ < 20) { const d = stoks.find(z => z.jenis === 'TRF' && stDr(z).from === 'FG' && stDr(z).to === 'FG' && stDr(z).lot === l); if (!d || !stDr(d).lotA) break; l = stDr(d).lotA; } return l; }
+/* Cari hasil QC untuk lot di surat jalan. Toleran: spasi/huruf besar-kecil, nama produk beda tulis, dan
+   ambil hasil OK terakhir yang ada komposisinya (dr.qc, atau dari riwayat qcHist kalau dr.qc tertimpa). */
+const nLot = x => String(x == null ? '' : x).trim().toUpperCase();
+const qcOkOf = r => { const d = (r && r.dr) || {}, A = [d.qc, ...((d.qcHist || []).slice().reverse())].filter(q => q && q.res !== 'NG' && q.el && Object.values(q.el).some(v => v !== '' && v != null)); return A.sort((a, b) => (+b.ts || 0) - (+a.ts || 0))[0] || null; };
 function coaQc(lot, item) {
-  const root = rootLot(lot), L = rows.filter(r => isN(r) && String(r.lot) === String(root) && (!item || r.alloy === item)), r = L.find(x => x.dr && x.dr.qc) || L[0];
-  const q = r && r.dr && r.dr.qc, el = {}; if (q && q.el) Object.entries(q.el).forEach(([k, v]) => { if (v !== '' && v != null && !isNaN(+String(v).replace(',', '.'))) el[k] = +String(v).replace(',', '.'); });
+  const root = rootLot(lot), keys = [...new Set([nLot(root), nLot(lot)])].filter(Boolean);
+  const cand = keys.length ? rows.filter(r => isN(r) && keys.includes(nLot(r.lot))) : [], wi = cand.filter(r => nLot(r.alloy) === nLot(item)), pool = wi.length ? wi : cand;
+  const hit = pool.map(x => ({x, q:qcOkOf(x)})).filter(z => z.q).sort((a, b) => (+b.q.ts || 0) - (+a.q.ts || 0))[0];
+  const r = hit ? hit.x : pool[0], q = hit ? hit.q : null, el = {};
+  const why = !keys.length ? 'No Lot kosong di pengiriman' : !cand.length ? 'No Lot ' + lot + ' tidak ditemukan di data produksi' : 'belum ada hasil QC OK dengan komposisi'; if (q && q.el) Object.entries(q.el).forEach(([k, v]) => { if (v !== '' && v != null && !isNaN(+String(v).replace(',', '.'))) el[k] = +String(v).replace(',', '.'); });
   if (q && el.Al == null && Object.keys(el).length) el.Al = 100 - Object.entries(el).filter(([k]) => k !== 'Al').reduce((a, [, v]) => a + v, 0);
-  return {root, r, q, el, has:!!(q && Object.keys(el).length)};
+  const has = !!(q && Object.keys(el).length);
+  return {root, r, q, el, has, why:has ? '' : why, rid:r ? r.id : ''};
 }
+/* Pengiriman FG (surat jalan) yang memuat lot produksi ini */
+const sjOfLot = r => { const k = nLot(r && r.lot); return k ? sjList().filter(o => o.loc === 'FG' && o.docs.some(d => locOf(d) === 'FG' && [nLot(stDr(d).lot), nLot(rootLot(stDr(d).lot))].includes(k))) : []; };
 function coaData(o) {
-  const G = new Map(); o.docs.filter(d => locOf(d) === 'FG').forEach(d => { const x = stDr(d), k = (x.lot || '-') + '|' + x.bahan; const g = G.get(k) || {lot:x.lot || '', item:x.bahan, kg:0, pcs:0}; g.kg += +d.kg || 0; g.pcs += +d.pcs || 0; G.set(k, g); });
+  const G = new Map(); o.docs.filter(d => locOf(d) === 'FG').forEach(d => { const x = stDr(d), k = (nLot(x.lot) || '-') + '|' + nLot(x.bahan); const g = G.get(k) || {lot:x.lot || '', item:x.bahan, kg:0, pcs:0}; g.kg += +d.kg || 0; g.pcs += +d.pcs || 0; G.set(k, g); });
   const L = [...G.values()].map(g => ({...g, ...coaQc(g.lot, g.item)})), E = coaEls(), tk = L.reduce((a, g) => a + g.kg, 0), tp = L.reduce((a, g) => a + g.pcs, 0);
   const avg = {}; E.forEach(e => { const W = L.filter(g => g.el[e] != null), w = W.reduce((a, g) => a + g.kg, 0); avg[e] = w ? W.reduce((a, g) => a + g.el[e] * g.kg, 0) / w : null; });
   const items = [...new Set(L.map(g => g.item))], po = o.po.map(poNo).join(', ');
@@ -2573,7 +2583,7 @@ function coaPanel() {
   let h = '<div class="hero"><h2>Certificate of Analysis (COA)</h2><p>COA dibuat otomatis dari pengiriman Finish Good: lot yang dikirim, pcs & berat, dan hasil uji tiap lot dari menu Input Hasil QC. Tidak perlu isi template manual.</p></div>';
   if (sel) { const D = coaData(sel), C = B.coa, std = coaStd();
     h += '<div class="card" style="border-left:4px solid #15803d"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">COA · ' + esc(sel.sj || 'tanpa nomor') + ' · ' + esc(sel.pihak) + '</h2><button class="s" data-a="coaclose" style="width:auto">← Kembali ke daftar</button></div>' +
-      (D.miss.length ? '<div class="msg er" style="margin-top:10px">' + D.miss.length + ' lot belum punya hasil QC: ' + esc(D.miss.map(g => g.lot || '(tanpa lot)').join(', ')) + '. Isi dulu di menu Input Hasil QC.</div>' : '') +
+      (D.miss.length ? '<div class="msg er" style="margin-top:10px">' + D.miss.length + ' lot belum punya hasil QC — kolom unsurnya akan kosong di sertifikat:' + D.miss.map(g => '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Lot ' + esc(g.lot || '(tanpa lot)') + '</b> · ' + esc(g.item) + ' — ' + esc(g.why) + (g.rid && canLoc('QC') ? ' <button class="s" data-a="coaqc" data-v="' + esc(g.rid) + '" style="width:auto;padding:4px 10px">Isi hasil QC →</button>' : '') + '</div>').join('') + '</div>' : '') +
       '<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">' + field('Certificate No.', '<input id="coa-no" value="' + esc(C.no) + '">') + field('Our Sales Order No', '<input id="coa-so" value="' + esc(C.so) + '">') +
       field('Specification', '<input id="coa-sp" value="' + esc(C.sp) + '">') + field('Purchase Order No', '<input id="coa-po" value="' + esc(C.po) + '">') + '</div>' +
       '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="coaprint" style="width:auto">🖨 Cetak / Simpan PDF</button><button class="s" data-a="coaxl" style="width:auto;border-color:#15803d;color:#15803d">⬇ Excel</button></div></div>' +
@@ -2615,6 +2625,7 @@ function qcInPanel() {
         qcElList().map(e => '<label style="display:block;margin:0"><span style="display:block;font-size:11px;font-weight:700;margin-bottom:4px">' + esc(e) + '</span><input type="number" step="any" inputmode="decimal" data-qel="' + esc(e) + '" value="' + esc(p.el && qcNum(p.el[e]) != null ? qcNum(p.el[e]) : '') + '" style="width:100%;box-sizing:border-box"></label>').join('') + '</div>' +
       '<div style="margin-top:12px">' + field('Alasan NG / catatan (wajib kalau NG)', '<textarea id="qc-why" rows="2" style="width:100%;max-width:560px">' + esc(p.reason || '') + '</textarea>') + '</div>' +
       '<div class="row" style="gap:8px;margin-top:12px"><button class="p" data-a="qcsave" style="width:auto">Simpan hasil QC</button></div>' +
+      (() => { const S = sjOfLot(sel), ok = !!qcOkOf(sel); return '<h3 class="t" style="margin-top:16px">Cetak COA</h3>' + (S.length ? '<div class="tw">' + tb([['No. Surat Jalan'], ['Tanggal'], ['Customer'], ['Total kg', 1], ['']], S.map(o => '<tr><td><b>' + esc(o.sj || 'belum bernomor') + '</b></td><td>' + dmy(o.tgl) + '</td><td>' + esc(o.pihak) + '</td><td class="n">' + fmt(o.kg) + '</td><td><button class="' + (ok ? 'p' : 's') + '" data-a="qccoa" data-v="' + esc(o.key) + '" style="width:auto">Buka COA</button></td></tr>').join('')) + '</div>' + (ok ? '' : '<p class="mut">Simpan hasil QC OK dulu supaya komposisinya masuk ke sertifikat.</p>') : '<p class="mut">Lot ini belum dikirim Finish Good ke customer. COA dibuat per surat jalan — tombolnya muncul di sini setelah ada pengiriman.</p>'); })() +
       (((sel.dr || {}).qcHist || []).length ? '<h3 class="t" style="margin-top:16px">Riwayat uji lot ini</h3><div class="tw">' + tb([['Waktu'], ['Hasil'], ['Komposisi'], ['Catatan'], ['Petugas']], (sel.dr.qcHist || []).slice().reverse().map(x => '<tr><td>' + (x.ts ? wib(x.ts) : '—') + '</td><td><span class="badge" style="background:' + QC_BG[x.res === 'NG' ? 'NG' : 'OK'] + '">' + esc(x.res || 'OK') + '</span></td><td>' + esc(qcElTxt(x)) + '</td><td>' + esc(x.reason || '') + '</td><td>' + esc(x.by || '') + (x.src === 'BO' ? '' : ' <small class="mut">(tablet)</small>') + '</td></tr>').join('')) + '</div>' : '') + '</div>';
     return h; }
   h += '<div class="card noprint"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,240px));gap:12px;align-items:end">' + field('Bulan', '<input type="month" id="qc-m" value="' + esc(m) + '">') +
@@ -3941,7 +3952,9 @@ async function act(a, v, k) {
     }
     case 'coafind': COAF.m = $('coa-m').value; COAF.q = $('coa-q').value; return render();
     case 'coaclose': B.coa = null; return render();
-    case 'coaopen': { const o = sjList().find(x => x.key === v); if (!o) return; const D = coaData(o), std = coaStd();
+    case 'coaqc': { const r = rows.find(x => x.id === v); if (!r) return; B.tab = 'qcIn'; QCF.m = String(r.tgl || '').slice(0, 7) || QCF.m; QCF.sel = v; QCF.res = ''; window.scrollTo(0, 0); return render(); }
+    case 'qccoa': case 'coaopen': { const o = sjList().find(x => x.key === v); if (!o) return; const D = coaData(o), std = coaStd();
+      if (a === 'qccoa') { B.tab = 'coa'; COAF.m = o.tgl.slice(0, 7); COAF.q = ''; }
       B.coa = {key:v, no:'COA/' + CO_TAG() + '/' + (o.sj ? String(o.sj).split('/').slice(-2).join('/') : o.tgl.replace(/-/g, '')), so:'', po:D.po, sp:D.items.map(it => (std[it] || {}).spec || it).join(', ')}; window.scrollTo(0, 0); return render(); }
     case 'coaprint': case 'coaxl': {
       const o = sjList().find(x => x.key === (B.coa || {}).key); if (!o) return;
@@ -3977,7 +3990,8 @@ async function act(a, v, k) {
       const full = {...rest, dr};
       try { await col.doc(id).set(full); rows = rows.map(x => x.id === id ? {id, ...full} : x);
         await writeLog('QC', 'Hasil QC ' + res + ' · lot ' + (r.lot || '-') + ' · ' + (r.alloy || '') + (Object.keys(el).length ? ' · ' + qcElTxt(q) : '') + (why ? ' · ' + why : '') + ' · ' + by, r);
-        QCF.sel = ''; QCF.res = ''; return say('Hasil QC lot ' + (r.lot || '-') + ' tersimpan (' + res + ').', 'ok'); }
+        const inSj = res === 'OK' && sjOfLot(r).length; QCF.res = ''; if (!inSj) QCF.sel = '';
+        return say('Hasil QC lot ' + (r.lot || '-') + ' tersimpan (' + res + ').' + (inSj ? ' Klik "Buka COA" di bawah untuk mencetak sertifikat.' : ''), 'ok'); }
       catch (e) { return say('Gagal menyimpan: ' + (e.message || e.code || e), 'er'); }
     }
     case 'qcstdsave': {
