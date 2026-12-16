@@ -3165,6 +3165,7 @@ const loginPanel = () => { if (!usersLoaded) loadUsers();
    RENDER
    ===================================================================== */
 const NAV_IC = {
+  cari:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
   sortir:'<path d="M3 6h18M6 12h12M10 18h4"/>',
   po:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
   rplan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
@@ -3209,8 +3210,66 @@ const NAV_IC = {
 const navIc = k => '<svg viewBox="0 0 24 24">' + (NAV_IC[k] || NAV_IC[k.startsWith('prod') ? 'prod' : k.startsWith('mp') ? 'mp' : 'lap']) + '</svg>';
 /* Menu per divisi: hanya Manajemen (Factory Manager / Admin Sistem) melihat semua; jabatan lain (termasuk Manager) = divisinya sendiri */
 const PROD_ROLE = () => allDiv() || myDiv() === 'PROD';   // laporan produksi
+/* =====================================================================
+   PENCARIAN: satu kotak cari untuk lot, stok FG per lot, surat jalan, PO, customer/supplier, produk/material, transaksi stok.
+   Hanya menampilkan data divisi yang boleh dilihat pengguna. Semua kata harus cocok (urutan bebas).
+   ===================================================================== */
+const CR = {q:'', g:'', all:{}};
+function cariPanel() {
+  const q = CR.q.trim(), T = q.toUpperCase().split(/\s+/).filter(Boolean), hit = (...a) => { const h = a.flat().map(x => String(x == null ? '' : x)).join(' ').toUpperCase(); return T.every(t => h.includes(t)); };
+  let h = '<div class="hero"><h2>Pencarian</h2><p>Cari apa saja: No Lot, produk, surat jalan, PO, customer, supplier, material, truk, nama petugas. Boleh beberapa kata, mis. <b>ADC12 chemco</b>.</p></div>' +
+    '<div class="card noprint"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:end"><div style="flex:1;min-width:240px">' + field('Kata kunci', '<input id="cari-q" data-keep value="' + esc(q) + '" placeholder="mis. 1111111, ADC12, SJ/SWM/2612, CHEMCO" autofocus style="width:100%;font-size:16px">') + '</div><button class="p" data-a="cari" style="width:auto">🔍 Cari</button>' + (q ? '<button class="s" data-a="carix" style="width:auto">Hapus</button>' : '') + '</div></div>';
+  if (!q) return h + '<div class="card"><p class="mut" style="margin:0">Ketik kata kunci lalu tekan Enter.</p></div>';
+  const G = [], lim = (k, L) => CR.all[k] ? L : L.slice(0, 30), more = (k, L) => L.length > 30 && !CR.all[k] ? '<button class="s" data-a="carimore" data-v="' + k + '" style="width:auto;margin-top:8px">Tampilkan semua ' + L.length + '</button>' : '';
+  const btn = (a, v, t, cls) => '<button class="' + (cls || 's') + '" data-a="' + a + '" data-v="' + esc(v) + '" style="width:auto;min-height:0;padding:5px 10px">' + t + '</button>';
+  // 1. Lot produksi
+  if (PROD_ROLE() || canLoc('QC') || seeLoc('FG')) {
+    const L = rows.filter(r => isN(r) && hit(r.lot, r.alloy, r.tungku, dmy(r.tgl), r.tgl, r.crew, r.ket, (r.mat || []).map(x => x[0]), katOf(r.dr || {}))).sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)) || (+b.ts - +a.ts));
+    if (L.length) G.push(['lot', 'Lot produksi', L.length, tb([['Tanggal'], ['Tungku'], ['No Lot'], ['Produk'], ['Input kg', 1], ['Output kg', 1], ['Recovery', 1], ['QC'], ['Stok FG kg', 1], ['']],
+      lim('lot', L).map(r => { const st = fgStokOfLot(r); return '<tr><td>' + dmy(r.tgl) + ' <small class="mut">S' + esc(r.shift || '') + '</small></td><td>' + esc(r.tungku || '') + '</td><td><b>' + esc(r.lot || '—') + '</b>' + (r.js ? '' : ' <small class="mut">(di tungku)</small>') + '</td><td>' + esc(r.alloy || '') + '</td><td class="n">' + fmt(inputOf(r)) + '</td><td class="n">' + (hasOut(r) ? fmt(r.out) : '—') + '</td><td class="n">' + (hasOut(r) ? pct(recOf(r)) : '—') + '</td><td>' + qcBadge(r) + '</td><td class="n">' + (st && st.kg > 0.0001 ? '<b>' + fmt(st.kg) + '</b>' : '—') + '</td><td style="white-space:nowrap">' +
+        [PROD_ROLE() ? btn('live', r.id, 'Detail') : '', canLoc('QC') ? btn('coaqc', r.id, 'Hasil QC') : '', canLoc('QC') && qcOkOf(r) ? btn('qclotcoa', r.id, 'COA', 'p') : ''].join(' ') + '</td></tr>'; }).join('')) + more('lot', L)]);
+  }
+  // 2. Stok FG per lot
+  if (seeLoc('FG') || canLoc('QC')) {
+    const L = fifoSort(lotsInFG().filter(o => hit(o.lot, o.item, o.kat, rootLot(o.lot))));
+    if (L.length) G.push(['stk', 'Stok Finish Good per lot', L.length, tb([['No Lot'], ['Produk'], ['Jenis'], ['Sisa kg', 1], ['Pcs', 1], ['Diterima'], ['Umur', 1]],
+      lim('stk', L).map(o => '<tr><td><b>' + esc(o.lot) + '</b></td><td>' + esc(itemLbl(o.item)) + '</td><td>' + katTag(o.kat || 'NON TOLLING') + '</td><td class="n"><b>' + fmt(o.kg - o.out) + '</b></td><td class="n">' + fmt(o.pcs - o.outp) + '</td><td>' + (o.tgl ? dmy(o.tgl) : '—') + '</td><td class="n">' + (o.tgl ? lotAge(o) + ' hr' : '') + '</td></tr>').join('') +
+      '<tr class="tot"><td colspan="3">TOTAL</td><td class="n">' + fmt(L.reduce((a, o) => a + o.kg - o.out, 0)) + '</td><td class="n">' + fmt(L.reduce((a, o) => a + o.pcs - o.outp, 0)) + '</td><td colspan="2"></td></tr>') + more('stk', L)]);
+  }
+  // 3. Surat jalan
+  if (tabOk('sj')) {
+    const L = sjList().filter(o => seeLoc(o.loc) && hit(o.sj, o.pihak, o.truk, o.sopir, dmy(o.tgl), o.tgl, o.po.map(poNo), o.docs.map(d => [stDr(d).lot, stDr(d).bahan])));
+    if (L.length) G.push(['sj', 'Surat jalan / pengiriman', L.length, tb([['No. Surat Jalan'], ['Tanggal'], ['Dari'], ['Customer'], ['PO'], ['Barang / Lot'], ['Kg', 1], ['']],
+      lim('sj', L).map(o => '<tr><td><b>' + esc(o.sj || 'belum bernomor') + '</b></td><td>' + dmy(o.tgl) + '</td><td>' + esc(LOCS[o.loc] || o.loc) + '</td><td>' + esc(o.pihak) + '</td><td>' + esc(o.po.map(poNo).join(', ')) + '</td><td><small>' + esc([...new Set(o.docs.map(d => itemLbl(stDr(d).bahan) + (stDr(d).lot ? ' · ' + stDr(d).lot : '')))].join(', ')) + '</small></td><td class="n">' + fmt(o.kg) + '</td><td style="white-space:nowrap">' +
+        btn('carisj', o.key, 'Buka') + (canLoc('QC') && o.loc === 'FG' ? ' ' + btn('qccoa', o.key, 'COA', 'p') : '') + '</td></tr>').join('')) + more('sj', L)]);
+  }
+  // 4. PO customer
+  if (tabOk('po')) {
+    const L = poList().filter(p => hit(p.no, p.nama, p.cust, p.type, p.kat, dmy(p.tgl), p.st));
+    if (L.length) G.push(['po', 'PO customer', L.length, tb([['No PO'], ['Tanggal'], ['Customer'], ['Produk'], ['Qty kg', 1], ['Terkirim kg', 1], ['Sisa kg', 1], ['Status'], ['']],
+      lim('po', L).map(p => { const d = poDeliv(p); return '<tr><td><b>' + esc(p.no || '—') + '</b></td><td>' + dmy(p.tgl) + '</td><td>' + esc(p.cust) + '</td><td>' + esc(p.type || '') + '</td><td class="n">' + kgI(p.qty) + '</td><td class="n">' + kgI(d) + '</td><td class="n"><b>' + kgI((+p.qty || 0) - d) + '</b></td><td>' + esc(p.st === 'CLOSE' ? 'CLOSE' : 'OPEN') + '</td><td>' + btn('caripo', '', 'Buka') + '</td></tr>'; }).join('')) + more('po', L)]);
+  }
+  // 5. Customer & supplier
+  { const L = (cfg.mitra || []).filter(m => hit(m.nama, m.jenis, m.alamat, m.telp));
+    if (L.length) G.push(['mt', 'Customer & supplier', L.length, tb([['Nama'], ['Jenis'], ['Alamat'], ['Telp'], ['']],
+      lim('mt', L).map(m => '<tr><td><b>' + esc(m.nama) + '</b>' + (m.off ? ' <small class="mut">(nonaktif)</small>' : '') + '</td><td>' + esc(m.jenis) + '</td><td><small>' + esc(m.alamat || '') + '</small></td><td>' + esc(m.telp || '') + '</td><td>' + (tabOk('mitraH') ? btn('mhopen', m.nama, 'Riwayat') : '') + '</td></tr>').join('')) + more('mt', L)]); }
+  // 6. Produk & material + stok per lokasi
+  { const locs = Object.keys(LOCS).filter(seeLoc), P = [...new Set([...(cfg.alloy || []), ...(cfg.material || [])])].filter(n => hit(n, itemLbl(n)));
+    if (P.length) G.push(['it', 'Produk & material', P.length, tb([['Nama'], ['Jenis'], ...locs.map(l => ['Stok ' + LOCS[l] + ' kg', 1])],
+      lim('it', P).map(n => '<tr><td><b>' + esc(itemLbl(n)) + '</b></td><td>' + ((cfg.alloy || []).includes(n) ? 'Produk' : 'Material') + '</td>' + locs.map(l => { const v = invOf(n, l); return '<td class="n">' + (v.tracked ? fmt(v.kg) : '—') + '</td>'; }).join('') + '</tr>').join('')) + more('it', P)]); }
+  // 7. Transaksi stok
+  { const lc = d => d.jenis === 'TRF' ? [stDr(d).from, stDr(d).to] : [locOf(d)];
+    const L = stoks.filter(d => ['MASUK','KELUAR','OPNAME','TRF'].includes(d.jenis) && lc(d).some(seeLoc) && hit(d.jenis, stDr(d).bahan, itemLbl(stDr(d).bahan), stDr(d).lot, stDr(d).lotA, stDr(d).sj, stDr(d).pihak, stDr(d).truk, stDr(d).po && poNo(stDr(d).po), d.crew, d.ket, stDr(d).why, dmy(d.tgl), d.tgl)).sort((a, b) => +b.ts - +a.ts);
+    const jn = d => d.jenis === 'TRF' ? (LOCS[stDr(d).from] || stDr(d).from) + ' → ' + (LOCS[stDr(d).to] || stDr(d).to) + (stDr(d).st && stDr(d).st !== 'TERIMA' ? ' (' + stDr(d).st.toLowerCase() + ')' : '') : d.jenis + ' · ' + (LOCS[locOf(d)] || locOf(d));
+    if (L.length) G.push(['tx', 'Transaksi stok', L.length, tb([['Waktu'], ['Jenis'], ['Barang'], ['No Lot'], ['Kg', 1], ['Pihak / SJ'], ['Oleh'], ['Ket']],
+      lim('tx', L).map(d => '<tr><td>' + dmy(d.tgl) + (d.ts ? '<br><small class="mut">' + wib(d.ts).split(' ')[1] + '</small>' : '') + '</td><td><small>' + esc(jn(d)) + '</small></td><td>' + esc(itemLbl(stDr(d).bahan)) + '</td><td>' + esc(stDr(d).lot || '') + '</td><td class="n">' + fmt(d.kg) + '</td><td><small>' + esc([stDr(d).pihak, stDr(d).sj].filter(Boolean).join(' · ')) + '</small></td><td><small>' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small></td><td><small>' + esc(d.ket || stDr(d).why || '') + '</small></td></tr>').join('')) + more('tx', L)]); }
+  const tot = G.reduce((a, g) => a + g[2], 0);
+  h += '<div class="chips noprint" style="margin:0 0 10px">' + '<span class="mut" style="margin-right:6px">' + tot + ' hasil:</span>' + G.map(g => '<button class="' + (CR.g === g[0] ? 'p' : 's') + '" data-a="carig" data-v="' + g[0] + '" style="width:auto;min-height:0;padding:5px 12px">' + g[1] + ' (' + g[2] + ')</button>').join(' ') + (CR.g ? ' <button class="s" data-a="carig" data-v="" style="width:auto;min-height:0;padding:5px 12px">Semua</button>' : '') + '</div>';
+  if (!G.length) return h + '<div class="card"><p class="mut" style="margin:0">Tidak ada yang cocok dengan "<b>' + esc(q) + '</b>". Coba kata yang lebih pendek, mis. sebagian No Lot.</p></div>';
+  return h + G.filter(g => !CR.g || CR.g === g[0]).map(g => '<div class="card"><h2>' + g[1] + ' <small class="mut">(' + g[2] + ')</small></h2><div class="tw">' + g[3] + '</div></div>').join('');
+}
 function tabOk(t) {
-  if (['itemP','itemM','mitra','pin'].includes(t)) return true;
+  if (['itemP','itemM','mitra','pin','cari'].includes(t)) return true;
   if (t === 'mitraH') return canLoc('PPIC') || canLoc('FG');   // riwayat transaksi per customer / supplier
   if (t === 'hist') return PROD_ROLE();   // riwayat tungku = data Produksi
   if (t === 'ppIn' || t === 'ppOut' || t === 'sortir') return canLoc('PPIC');
@@ -3260,7 +3319,7 @@ function navHtml() {
   /* laporan: satu menu induk, turunannya muncul saat dibuka */
   const grp = (T, k0, n0) => { const on = B.tab in T; return '<button data-a="tab" data-v="' + k0 + '"' + (on ? ' class="on"' : '') + '>' + navIc(k0) + '<span>' + n0 + '</span></button>' +
     (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
-  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : myDiv() === 'QC' ? 'QUALITY CONTROL' : 'PRODUKSI') + '</strong>' + b('lap', 'Dashboard') +
+  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : myDiv() === 'QC' ? 'QUALITY CONTROL' : 'PRODUKSI') + '</strong>' + b('cari', 'Pencarian') + b('lap', 'Dashboard') +
     divs +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
@@ -3282,7 +3341,21 @@ function bgRender() {
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { if (pos !== null) el.setSelectionRange(pos, pos); } catch (e) {} } }
   try { lnHints(); } catch (e) {}
 }
-function render() { renderCore(); try { formLayout(); lnHints(); fillTrukDl(); } catch (e) {} }
+function render() { renderCore(); try { formLayout(); lnHints(); fillTrukDl(); } catch (e) {} navSync(); }
+/* Tombol Back (browser / HP): tiap pindah menu atau buka detail dicatat ke riwayat browser; Back mengembalikan tampilan sebelumnya. */
+let navLast = '', navPop = false;
+const navSnap = () => ({tab:B.tab, sub:B.sub[B.tab] || '', live:B.liveId || null, mach:B.liveMachine || null, qc:QCF.sel || '', coa:B.coa ? JSON.parse(JSON.stringify(B.coa)) : null, mh:typeof MH !== 'undefined' ? MH.n || '' : '', cq:CR.q});
+function navSync() {
+  try { if (!role) return; const s2 = navSnap(), k = JSON.stringify([s2.tab, s2.sub, s2.live, s2.mach, s2.qc, s2.coa && s2.coa.key, s2.mh]);
+    if (k === navLast) { history.replaceState({swm:s2}, ''); return; }   // ganti kata kunci / isian: tidak menambah riwayat
+    const first = !navLast; navLast = k;
+    if (navPop || first) { navPop = false; history.replaceState({swm:s2}, ''); } else history.pushState({swm:s2}, ''); } catch (e) {}
+}
+window.addEventListener('popstate', e => {
+  const s2 = e.state && e.state.swm; if (!s2 || !role) return;
+  B.tab = s2.tab; if (s2.sub) B.sub[s2.tab] = s2.sub; B.liveId = s2.live; B.liveMachine = s2.mach; QCF.sel = s2.qc; QCF.res = ''; B.coa = s2.coa;
+  if (typeof MH !== 'undefined') MH.n = s2.mh; CR.q = s2.cq || ''; navPop = true; render(); window.scrollTo(0, 0);
+});
 /* Tata letak form gaya enterprise: field berurutan disusun dalam grid, tombol simpan di footer kanan */
 function formLayout() {
   const app = $('app'); if (!app) return;
@@ -3312,7 +3385,8 @@ function renderCore() {
     app.innerHTML = (dbOk === null ? '<div class="msg">Memuat…</div>' : '') + loginPanel() + msg;
   } else {
     let h;
-    if (B.tab === 'lap') h = pmAlert() + dashboard();
+    if (B.tab === 'cari') h = cariPanel();
+    else if (B.tab === 'lap') h = pmAlert() + dashboard();
     else if (PROD_TABS[B.tab]) h = prodPanel();
     else if (PERF_TABS[B.tab]) h = perfPanel();
     else if (B.tab === 'hist') h = histPanel();
@@ -3584,6 +3658,12 @@ async function act(a, v, k) {
       catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
     }
     case 'tab': B.tab = v; window.scrollTo(0, 0); return render();
+    case 'cari': CR.q = ($('cari-q') || {}).value || ''; CR.g = ''; CR.all = {}; return render();
+    case 'carix': CR.q = ''; CR.g = ''; CR.all = {}; render(); $('cari-q')?.focus(); return;
+    case 'carig': CR.g = v || ''; return render();
+    case 'carimore': CR.all[v] = 1; return render();
+    case 'carisj': { const o = sjList().find(x => x.key === v); if (!o) return; SJF.m = o.tgl.slice(0, 7); SJF.q = o.sj || o.pihak; B.tab = 'sj'; window.scrollTo(0, 0); return render(); }
+    case 'caripo': B.poF = 'ALL'; B.tab = 'po'; window.scrollTo(0, 0); return render();
     case 'navg': B.navOpen = B.navOpen || {}; B.navOpen[v] = !(window.__navNow || {})[v]; return render();
     case 'sub': B.tab = v; B.sub[v] = k; if (v.startsWith('inv')) ST.b = ''; window.scrollTo(0, 0); return render();
     case 'live': B.liveId = v; B.liveMachine = null; B.tab = 'lap'; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
@@ -4371,6 +4451,7 @@ $('app').addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target.dataset.keep === undefined) return;
   e.preventDefault();
   if (e.target.id === 'hq') { H.q = e.target.value; return render(); }
+  if (e.target.id === 'cari-q') return act('cari');
   act(e.target.id === 'lp' ? 'login' : 'cpin');
 });
 // Pencarian riwayat langsung saat mengetik

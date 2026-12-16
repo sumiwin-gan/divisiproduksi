@@ -745,7 +745,13 @@ const cardHead = (icon, title, sub, action) => '<div class="ch"><span class="ic"
 const initials = n => String(n).trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 const STEPS = ['CHARGING','MELTING','DROSSING','TEST SPEC','CASTING'];
 
-function render() {
+/* Tombol Back tablet: dari layar tungku kembali ke daftar tungku (bukan keluar aplikasi) */
+let navV = '';
+function navSync() { try { const v = O.view === 'grid' || !O.user ? 'grid' : 'tungku'; if (v === navV) return; const first = !navV; navV = v;
+  if (v === 'tungku' && !first) history.pushState({op:'tungku'}, ''); else history.replaceState({op:v}, ''); } catch (e) {} }
+window.addEventListener('popstate', () => { if (O.view !== 'grid' && O.user && !busy) { navV = 'grid'; O.view = 'grid'; render(); } });
+function render() { renderX(); navSync(); }
+function renderX() {
   if (!O.tungku || !cfg.tungku.includes(O.tungku)) { O.tungku = cfg.tungku[0] || ''; O.crew = null; }
   if (O.view === 'grid' || !O.user) return renderGrid();
   if (!O.crew) O.crew = getCrew(O.tungku);

@@ -459,7 +459,13 @@ function render() {
   if (!S) { $('app').innerHTML = vLogin(); return; }
   const V = {home:vHome, ppin:vRecv, fgtrf:vFgtrf, in:vTmbList, inq:vIn, tmbnew:vTmbNew, tmb:vTmb, out:vOut, sort:vSort, fgin:vRecv, prin:vRecv, fgout:vFgout, stok:vStok, hist:vHist}[G.v] || vHome;
   $('app').innerHTML = G.done ? vDone() : V();
+  navSync();
 }
+/* Tombol Back HP: kembali ke layar sebelumnya (bukan keluar aplikasi) */
+let navLast = '', navPop = false;
+function navSync() { try { const k = G.v + '|' + (G.tid || ''); if (k === navLast) return; const first = !navLast; navLast = k;
+  if (navPop || first) { navPop = false; history.replaceState({g:{v:G.v, tid:G.tid}}, ''); } else history.pushState({g:{v:G.v, tid:G.tid}}, ''); } catch (e) {} }
+window.addEventListener('popstate', e => { const s2 = e.state && e.state.g; if (!s2 || !S || G.busy) return; navPop = true; G.done = null; G.tid = s2.tid || ''; go(s2.v || 'home'); });
 
 /* ---------- tambah item (lembar bawah) ---------- */
 function itemSheet() {
