@@ -1102,11 +1102,25 @@ const ABU_ITEM = 'ABU';
 function lotsInFG(item) {
   const m = new Map();
   stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === 'FG' && stDr(d).st === 'TERIMA' && (!item || stDr(d).bahan === item)).forEach(d => {
-    const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d)), tgl:''}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; const t = stDr(d).tglT || d.tgl || ''; if (t && (!o.tgl || t < o.tgl)) o.tgl = t; m.set(k, o); });
+    const k = stDr(d).lot || '-'; const o = m.get(k) || {lot:k, item:stDr(d).bahan, kg:0, pcs:0, out:0, outp:0, kat:katOf(stDr(d)), tgl:'', ts:0}; o.kg += +stDr(d).kgT || 0; o.pcs += +stDr(d).pcsT || 0; const t = stDr(d).tglT || d.tgl || '', ts = +stDr(d).tsT || +d.ts || 0; if (t && (!o.tgl || t < o.tgl)) { o.tgl = t; o.ts = ts; } m.set(k, o); });
   const lotOut = d => stDr(d).from === 'FG' && stDr(d).to === 'FG' ? stDr(d).lotA : stDr(d).lot;   // pecah lot: keluar dari lot sumber
   stoks.filter(d => lotOut(d) && ((d.jenis === 'KELUAR' && locOf(d) === 'FG') || (d.jenis === 'TRF' && stDr(d).from === 'FG' && !['TOLAK','BATAL'].includes(stDr(d).st)))).forEach(d => { const o = m.get(lotOut(d)); if (o) { o.out += +d.kg || 0; o.outp += +d.pcs || 0; } });   // kirim customer + kirim ke PPIC/Produksi
   return [...m.values()].filter(o => o.kg - o.out > 0.0001);
 }
+/* ---------- FIFO lot Finish Good: lot yang paling lama diterima dikirim duluan ---------- */
+const fifoKey = o => String(o.tgl || '9999') + '|' + String(o.ts || 0).padStart(15, '0');
+const fifoSort = L => L.slice().sort((a, b) => fifoKey(a).localeCompare(fifoKey(b)) || String(a.lot).localeCompare(String(b.lot)));
+const lotAge = o => o && o.tgl ? Math.max(0, Math.round((Date.parse(wibDate()) - Date.parse(o.tgl)) / 864e5)) : null;
+/* Lot lebih lama (produk & jenis Tolling/Non Tolling sama) yang dilewati: masih ada sisa setelah dikurangi yang ikut dikirim di transaksi ini */
+function fifoSkip(picked) {
+  const lots = lotsInFG().filter(o => o.lot !== '-'), take = {}, out = [];
+  picked.forEach(x => { if (x.lot) take[x.lot] = (take[x.lot] || 0) + (+x.kg || 0); });
+  picked.filter(x => x.lot).forEach(x => { const me = lots.find(o => o.lot === x.lot); if (!me) return;
+    fifoSort(lots.filter(o => o.item === me.item && o.kat === me.kat && o.lot !== me.lot && !take[o.lot] && fifoKey(o) < fifoKey(me) && o.kg - o.out > 0.5))
+      .forEach(o => { if (!out.some(z => z.old === o.lot)) out.push({lot:x.lot, old:o.lot, item:o.item, oldTgl:o.tgl, sisa:o.kg - o.out}); }); });
+  return out;
+}
+const fifoTxt = sk => sk.map(z => 'Lot ' + z.old + ' (' + z.item + ', diterima ' + (z.oldTgl ? dmy(z.oldTgl) : '?') + ', sisa ' + fmt(z.sisa) + ' kg)').join('\n');
 /* Stok FG per jenis: Tolling = sisa lot bertanda Tolling; Non Tolling = stok item − Tolling (termasuk stok umum tanpa lot / opname) */
 function fgKatData() {
   const T = {}; lotsInFG().forEach(o => { if (o.kat === KAT_T) { const t = T[o.item] = T[o.item] || {kg:0, pcs:0}; t.kg += o.kg - o.out; t.pcs += o.pcs - o.outp; } });
@@ -1371,7 +1385,7 @@ function lines(p, list, o) {
   const n = LN[p] || 1, H = [['No'], ...(o.lot ? [['No. Lot']] : []), [o.lbl || 'Item'], ['Kg', 1], ...(o.sj ? [['Kg surat jalan', 1]] : []), ...(o.pcs ? [['Pcs', 1]] : []), ['Stok ' + LOCS[o.loc] + ' sekarang', 1], ['']];
   let body = '';
   for (let i = 0; i < n; i++) body += '<tr><td>' + (i + 1) + '</td>' +
-    (o.lot ? '<td><select id="' + p + 'lot' + i + '" class="lnlot" data-p="' + p + '" data-i="' + i + '"><option value="">— tanpa lot —</option>' + o.lot.map(x => '<option value="' + esc(x.lot) + '" data-b="' + esc(x.item) + '">' + esc('Lot ' + x.lot + ' · ' + x.item + ' · sisa ' + fmt(x.kg - x.out) + ' kg') + '</option>').join('') + '</select></td>' : '') +
+    (o.lot ? '<td><select id="' + p + 'lot' + i + '" class="lnlot" data-p="' + p + '" data-i="' + i + '"><option value="">— tanpa lot —</option>' + fifoSort(o.lot).map((x, j, A) => '<option value="' + esc(x.lot) + '" data-b="' + esc(x.item) + '">' + esc('Lot ' + x.lot + ' · ' + x.item + (x.kat === KAT_T ? ' · TOLLING' : '') + ' · sisa ' + fmt(x.kg - x.out) + ' kg' + (x.tgl ? ' · ' + lotAge(x) + ' hr' : '') + (A.findIndex(z => z.item === x.item && z.kat === x.kat && z.lot !== '-') === j && x.lot !== '-' ? ' · TERLAMA' : '')) + '</option>').join('') + '</select></td>' : '') +
     '<td><select id="' + p + 'b' + i + '" class="lnb" data-p="' + p + '" data-i="' + i + '"><option value="">— pilih —</option>' + list.map(x => '<option value="' + esc(x) + '">' + esc(itemLbl(x)) + '</option>').join('') + '</select></td>' +
     '<td class="n"><input id="' + p + 'kg' + i + '" type="number" step="any" inputmode="decimal" style="min-width:90px"></td>' +
     (o.sj ? '<td class="n"><input id="' + p + 'sj' + i + '" type="number" step="any" inputmode="decimal" style="min-width:90px" placeholder="opsional"></td>' : '') +
@@ -1404,12 +1418,55 @@ function overStock(L, loc) {   // total per item melebihi stok?
 const sayK = (t, k) => { note = [t, k]; bgRender(); };
 const SRC_BY_JENIS = {Supplier:'BELI', PT:'PT', Customer:'TOLLING'};
 function recentTbl(list, head, row) { return list.length ? '<div class="tw">' + tb([['No'], ...head], list.map(d => row(d)).map((h, i) => h.replace('<tr>', '<tr><td>' + (i + 1) + '</td>')).join('')) + '</div>' : '<p class="mut">Tidak ada transaksi pada tanggal ini.</p>'; }
+/* ---------- Umur stok (aging) FIFO ---------- */
+const AGE_B = [[0, 7, '0–7 hari', '#15803d'], [8, 30, '8–30 hari', '#2563eb'], [31, 60, '31–60 hari', '#d97706'], [61, 1e9, '> 60 hari', '#dc2626']];
+const ageB = a => a == null ? -1 : AGE_B.findIndex(([f, t]) => a >= f && a <= t);
+const ageTag = a => { const i = ageB(a); return i < 0 ? '<span class="mut">—</span>' : '<span class="badge" style="background:' + AGE_B[i][3] + '">' + a + ' hari</span>'; };
+const AG = {it:'', kat:''};
+const ageSum = (rows2, keyF) => { const by = {}; rows2.forEach(r => { const k = keyF(r), o = by[k] = by[k] || {k, tot:0, b:[0, 0, 0, 0], unk:0, old:null}; o.tot += r.kg; const i = ageB(r.age); if (i < 0) o.unk += r.kg; else o.b[i] += r.kg; if (r.age != null && (o.old == null || r.age > o.old)) o.old = r.age; }); return Object.values(by).sort((a, b) => (b.old || 0) - (a.old || 0)); };
+const ageSumTbl = (S, lbl) => '<div class="tw">' + tb([[lbl], ['Stok (kg)', 1], ...AGE_B.map(b => [b[2], 1]), ['Tanpa tanggal', 1], ['Umur tertua']], S.map(o => '<tr><td><b>' + esc(itemLbl(o.k.split('|')[0])) + '</b>' + (o.k.split('|')[1] === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td class="n"><b>' + fmt(o.tot) + '</b></td>' + o.b.map((v, i) => '<td class="n"' + (v && i >= 2 ? ' style="color:' + AGE_B[i][3] + ';font-weight:700"' : '') + '>' + (v ? fmt(v) : '') + '</td>').join('') + '<td class="n">' + (o.unk ? fmt(o.unk) : '') + '</td><td>' + (o.old != null ? ageTag(o.old) : '—') + '</td></tr>').join('') +
+  '<tr class="grp"><td>Total</td><td class="n">' + fmt(S.reduce((a, o) => a + o.tot, 0)) + '</td>' + AGE_B.map((b, i) => '<td class="n">' + fmt(S.reduce((a, o) => a + o.b[i], 0)) + '</td>').join('') + '<td class="n">' + fmt(S.reduce((a, o) => a + o.unk, 0)) + '</td><td></td></tr>') + '</div>';
+function ageFGRows() { return fifoSort(lotsInFG()).filter(o => o.kg - o.out > 0.0001).map(o => ({lot:o.lot, item:o.item, kat:o.kat, tgl:o.tgl, age:lotAge(o), kg:o.kg - o.out, pcs:o.pcs - o.outp})); }
+function ageFGPanel() {
+  const A = ageFGRows(), R = A.filter(r => (!AG.it || r.item === AG.it) && (!AG.kat || r.kat === AG.kat)), S = ageSum(R, r => r.item + '|' + r.kat), first = {};
+  R.forEach(r => { const k = r.item + '|' + r.kat; if (!first[k] && r.lot !== '-') first[k] = r.lot; });
+  return '<div class="hero"><h2>Umur Stok FG (FIFO)</h2><p>Sisa stok Finish Good per lot, diurutkan dari lot yang paling lama diterima. Kirim ke customer sebaiknya mulai dari lot terlama; kalau memilih lot lebih baru, sistem meminta alasan.</p></div>' +
+    '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end"><div><label>Produk</label><select id="ag-it"><option value="">Semua produk</option>' + [...new Set(A.map(r => r.item))].sort().map(n => '<option' + (AG.it === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
+      '<div><label>Jenis</label><select id="ag-kat"><option value="">Semua</option><option' + (AG.kat === KAT_T ? ' selected' : '') + '>' + KAT_T + '</option><option' + (AG.kat === KAT_N ? ' selected' : '') + '>' + KAT_N + '</option></select></div>' +
+      '<button class="s" data-a="agexl" data-v="FG" style="width:auto;border-color:#15803d;color:#15803d">⬇ Unduh Excel</button></div></div>' +
+    '<div class="sum">' + AGE_B.map((b, i) => '<div style="border-left-color:' + b[3] + '"><b>' + fmt(R.filter(r => ageB(r.age) === i).reduce((a, r) => a + r.kg, 0)) + ' kg</b><span>' + b[2] + ' · ' + R.filter(r => ageB(r.age) === i).length + ' lot</span></div>').join('') + '</div>' +
+    '<div class="card"><h2>Ringkasan per produk</h2>' + (S.length ? ageSumTbl(S, 'Produk') : '<p class="mut">Tidak ada stok.</p>') + '</div>' +
+    '<div class="card"><h2>Lot (urut FIFO: kirim dari atas)</h2>' + (R.length ? '<div class="tw">' + tb([['Urutan'], ['No. Lot'], ['Produk'], ['Jenis'], ['Tgl terima'], ['Umur'], ['Sisa (kg)', 1], ['Sisa (pcs)', 1]],
+      R.map((r, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(r.lot) + '</b>' + (first[r.item + '|' + r.kat] === r.lot ? ' <span class="badge" style="background:#15803d">kirim duluan</span>' : '') + '</td><td>' + esc(r.item) + '</td><td>' + katTag(r.kat) + '</td><td>' + (r.tgl ? dmy(r.tgl) : '—') + '</td><td>' + ageTag(r.age) + '</td><td class="n"><b>' + fmt(r.kg) + '</b></td><td class="n">' + fmt(r.pcs) + '</td></tr>').join('')) + '</div>' : '<p class="mut">Tidak ada lot.</p>') + '</div>';
+}
+/* PPIC: stok sekarang dianggap berasal dari kedatangan terbaru (FIFO: yang lama sudah terpakai duluan) */
+function agePPRows() {
+  const out = [];
+  itemsAt('PPIC').forEach(n => { const st = invOf(n, 'PPIC'); let rem = st.kg; if (!(rem > 0.0001)) return;
+    const ins = stoks.filter(d => !d.arc && stDr(d).bahan === n && ((d.jenis === 'MASUK' && locOf(d) === 'PPIC') || (d.jenis === 'TRF' && stDr(d).to === 'PPIC' && stDr(d).st === 'TERIMA')))
+      .map(d => ({tgl:stDr(d).tglT || d.tgl, ts:+d.ts || 0, kg:d.jenis === 'TRF' ? +stDr(d).kgT || +d.kg || 0 : +d.kg || 0, dari:d.jenis === 'TRF' ? 'Dari ' + LOCS[stDr(d).from] : (stDr(d).pihak || SRC_IN[srcOf(d)] || ''), sj:stDr(d).sj || ''}))
+      .sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)) || b.ts - a.ts);
+    for (const a of ins) { if (rem <= 0.0001) break; const k = Math.min(rem, a.kg); out.push({item:n, kat:'', tgl:a.tgl, age:lotAge(a), kg:k, dari:a.dari, sj:a.sj}); rem -= k; }
+    if (rem > 0.0001) { const op = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === n).sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)))[0];
+      out.push({item:n, kat:'', tgl:op ? op.tgl : '', age:op ? lotAge(op) : null, kg:rem, dari:op ? 'Saldo opname / stok awal' : 'Saldo awal (tanggal tidak diketahui)', sj:''}); } });
+  return out.sort((a, b) => (b.age ?? 1e9) - (a.age ?? 1e9));
+}
+function agePPPanel() {
+  const A = agePPRows(), R = A.filter(r => !AG.it || r.item === AG.it), S = ageSum(R, r => r.item + '|');
+  return '<div class="hero"><h2>Umur Stok PPIC (FIFO)</h2><p>Stok bahan PPIC sekarang dirinci per kedatangan dengan cara FIFO: bahan yang datang duluan dianggap sudah terpakai duluan, jadi sisa stok berasal dari kedatangan terbaru. Bahan dengan umur panjang sebaiknya didahulukan dikirim ke Produksi.</p></div>' +
+    '<div class="card noprint"><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end"><div><label>Bahan</label><select id="ag-it"><option value="">Semua bahan</option>' + [...new Set(A.map(r => r.item))].sort().map(n => '<option' + (AG.it === n ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
+      '<button class="s" data-a="agexl" data-v="PPIC" style="width:auto;border-color:#15803d;color:#15803d">⬇ Unduh Excel</button></div><p class="mut" style="margin:8px 0 0">Data kedatangan yang sudah diarsip tidak terlihat; sisanya ditampilkan sebagai saldo opname / stok awal.</p></div>' +
+    '<div class="sum">' + AGE_B.map((b, i) => '<div style="border-left-color:' + b[3] + '"><b>' + fmt(R.filter(r => ageB(r.age) === i).reduce((a, r) => a + r.kg, 0)) + ' kg</b><span>' + b[2] + '</span></div>').join('') + '</div>' +
+    '<div class="card"><h2>Ringkasan per bahan</h2>' + (S.length ? ageSumTbl(S, 'Bahan') : '<p class="mut">Tidak ada stok.</p>') + '</div>' +
+    '<div class="card"><h2>Rincian per kedatangan (tertua di atas)</h2>' + (R.length ? '<div class="tw">' + tb([['No'], ['Bahan'], ['Tgl datang'], ['Umur'], ['Dari'], ['No. SJ'], ['Sisa (kg)', 1]],
+      R.map((r, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(itemLbl(r.item)) + '</b></td><td>' + (r.tgl ? dmy(r.tgl) : '—') + '</td><td>' + ageTag(r.age) + '</td><td>' + esc(r.dari) + '</td><td>' + esc(r.sj || '') + '</td><td class="n"><b>' + fmt(r.kg) + '</b></td></tr>').join('')) + '</div>' : '<p class="mut">Tidak ada stok.</p>') + '</div>';
+}
 /* Riwayat kirim ke customer (Finish Good) dengan filter tanggal */
 function kirimRiwayat() {
   hrR('fgKirim', 30); const L = stoks.filter(d => d.jenis === 'KELUAR' && locOf(d) === 'FG' && hrIn('fgKirim', d.tgl)).sort((a, b) => b.ts - a.ts);
   return '<div class="card"><h2>Riwayat kirim ke customer · ' + hrLbl('fgKirim') + '</h2>' + hrBar('fgKirim') +
     recentTbl(L, [['Tanggal'], ['Customer'], ['Produk / lot'], ['Kg', 1], ['Pcs', 1], ['No. SJ'], ['Truk'], ['Petugas']], d => { const x = stDr(d);
-      return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(x.pihak || '') + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + esc(x.sj || '') + '</td><td>' + esc(x.truk || '') + '</td><td><small class="mut">' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small></td></tr>'; }) +
+      return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(x.pihak || '') + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.kat === KAT_T ? ' ' + katTag(KAT_T) : '') + (x.fifoWhy ? '<br><span class="badge" style="background:#d97706" title="' + esc(x.fifoWhy) + '">bukan lot terlama</span> <small class="mut">' + esc(x.fifoWhy) + '</small>' : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td class="n">' + fmt(d.pcs) + '</td><td>' + esc(x.sj || '') + '</td><td>' + esc(x.truk || '') + '</td><td><small class="mut">' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small></td></tr>'; }) +
     (L.length ? '<p class="mut" style="margin:8px 0 0">Total: <b>' + fmt(L.reduce((a, d) => a + (+d.kg || 0), 0)) + ' kg · ' + fmt(L.reduce((a, d) => a + (+d.pcs || 0), 0)) + ' pcs</b></p>' : '') + '</div>';
 }
 /* Baca Excel (.xlsx) / CSV jadi array baris (tanggal Excel → yyyy-mm-dd) */
@@ -2899,6 +2956,8 @@ function tabOk(t) {
   if (t === 'stokIO') return can('opname') && sioLocs().length > 0;
   if (t === 'po') return seeLoc('FG') || canLoc('PPIC');
   if (t === 'rplan') return canLoc('FG') || canLoc('PPIC');
+  if (t === 'ageFG') return canLoc('FG');
+  if (t === 'agePP') return canLoc('PPIC');
   if (t === 'rDel') return canLoc('FG');   // laporan Delivery FG: Finish Good + Manajemen
   if (t === 'rMgt') return PROD_ROLE() || canLoc('PPIC');
   if (t === 'rProd' || t === 'rLel') return PROD_ROLE();
@@ -2940,7 +2999,7 @@ function navHtml() {
     divs +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
-    (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
+    (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') || tabOk('ageFG') || tabOk('agePP') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('ageFG', 'Umur Stok FG (FIFO)') + b('agePP', 'Umur Stok PPIC (FIFO)') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') + b('mitraH', 'Riwayat Customer & Supplier') +
     (tabOk('hist') ? '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') : '') +
@@ -2999,6 +3058,8 @@ function renderCore() {
     else if (B.tab === 'itemP') h = itemPanel('produk');
     else if (B.tab === 'mitra') h = mitraPanel();
     else if (B.tab === 'mitraH') h = mitraHPanel();
+    else if (B.tab === 'ageFG') h = ageFGPanel();
+    else if (B.tab === 'agePP') h = agePPPanel();
     else if (B.tab === 'ppIn') h = ppInPanel();
     else if (B.tab === 'ppOut') h = ppOutPanel();
     else if (B.tab === 'fgTrf') h = fgTrfPanel();
@@ -3514,10 +3575,11 @@ async function act(a, v, k) {
       if (!canLoc(loc)) return sayK('Akses ' + roleName(role) + ' tidak bisa mengubah stok ' + LOCS[loc] + '.', 'er');
       let L; try { L = lnGet(p, a === 'invopn'); } catch (m) { return sayK(m, 'er'); }
       const h = id => ($(p + '-' + id) ? $(p + '-' + id).value.trim() : ''), tgl = h('tgl') || wibDate(), ket = h('ket');
-      const sjNo = a === 'invcust' ? (h('sj') || sjNext(tgl)) : '';
+      const sjNo = a === 'invcust' ? (h('sj') || sjNext(tgl)) : ''; let fw = '';
       if (a === 'invcust') {
         if (!h('pih')) return sayK('Pilih customer.', 'er');
         const ov = overStock(L, loc); if (ov.length && !confirm('Melebihi stok Finish Good:\n' + ov.join('\n') + '\n\nTetap simpan?')) return;
+        const sk = fifoSkip(L); if (sk.length) { fw = (prompt('TIDAK SESUAI FIFO — masih ada lot yang lebih lama:\n' + fifoTxt(sk) + '\n\nIsi alasan tidak mengirim lot terlama (wajib):') || '').trim(); if (!fw) return sayK('Pengiriman dibatalkan: alasan tidak FIFO wajib diisi.', 'er'); }
       } else {
         const dup = L.map(x => x.item).filter((n, i, A) => A.indexOf(n) !== i); if (dup.length) return sayK('Item dobel di opname: ' + [...new Set(dup)].join(', ') + '. Satu item cukup satu baris.', 'er');
         if (!confirm('Opname ' + LOCS[loc] + ' — stok sistem diganti angka fisik:\n' + L.map(x => x.item + ': ' + fmt(invOf(x.item, loc).kg) + ' → ' + fmt(x.kg) + ' kg').join('\n') + '\n\nLanjut?')) return;
@@ -3525,7 +3587,7 @@ async function act(a, v, k) {
       ST.tgl = tgl;
       try {
         for (const x of L) {
-          if (a === 'invcust') { const po = h('po') || autoPo(h('pih'), x.item); await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc, src:'CUST', pihak:h('pih'), sj:sjNo, lot:x.lot, truk:h('truk'), rit:h('rit'), sopir:h('sopir'), po, kat:katDeliv(x.lot, po)}, x.pcs); }
+          if (a === 'invcust') { const po = h('po') || autoPo(h('pih'), x.item); await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc, src:'CUST', pihak:h('pih'), sj:sjNo, lot:x.lot, truk:h('truk'), rit:h('rit'), sopir:h('sopir'), po, kat:katDeliv(x.lot, po), ...(fw ? {fifoWhy:fw} : {})}, x.pcs); }
           else await invSave('OPNAME', x.item, x.kg, ket, tgl, {loc}, x.pcs);
         }
         LN[p] = 1; ST.b = L.length === 1 ? L[0].item : ''; ST.loc = loc;
@@ -3715,6 +3777,14 @@ async function act(a, v, k) {
       return;
     }
     case 'hrclr': HR[v] = {f1:'', f2:''}; return render();
+    case 'agexl': {
+      const fg = v === 'FG', R = (fg ? ageFGRows() : agePPRows()).filter(r => (!AG.it || r.item === AG.it) && (!fg || !AG.kat || r.kat === AG.kat));
+      try { await xlDownload('Umur-stok-' + (fg ? 'FG' : 'PPIC') + '-' + wibDate() + '.xlsx', [[fg ? 'Lot FG' : 'Stok PPIC', fg ? [['Urutan FIFO', 10], ['No Lot', 16], ['Produk', 20], ['Jenis', 13], ['Tgl terima', 12], ['Umur (hari)', 11], ['Kelompok', 12], ['Sisa kg', 12], ['Sisa pcs', 10]] : [['No', 6], ['Bahan', 26], ['Tgl datang', 12], ['Umur (hari)', 11], ['Kelompok', 12], ['Dari', 28], ['No SJ', 16], ['Sisa kg', 12]],
+          R.map((r, i) => fg ? [i + 1, r.lot, r.item, r.kat, r.tgl ? dmy(r.tgl) : '', r.age ?? '', ageB(r.age) >= 0 ? AGE_B[ageB(r.age)][2] : '', +r.kg.toFixed(2), r.pcs || 0] : [i + 1, r.item, r.tgl ? dmy(r.tgl) : '', r.age ?? '', ageB(r.age) >= 0 ? AGE_B[ageB(r.age)][2] : '', r.dari, r.sj, +r.kg.toFixed(2)])]]);
+        say('Excel umur stok ' + (fg ? 'FG' : 'PPIC') + ' diunduh.', 'ok'); }
+      catch (e) { say('Gagal membuat Excel: ' + (e.message || e), 'er'); }
+      return;
+    }
     case 'mhopen': MH.n = v; B.tab = 'mitraH'; window.scrollTo(0, 0); return render();
     case 'mhxl': {
       const n = MH.n, T = mhTrips(mhDocs(n)), P = mhPO(n), per = hrLbl('mitraH');
@@ -3926,6 +3996,8 @@ $('app').addEventListener('change', e => {
   const d = e.target.dataset;
   if (e.target.id === 'ls-src') { B.ls = {src:e.target.value, n:2}; return render(); }
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
+  if (e.target.id === 'ag-it') { AG.it = e.target.value; return render(); }
+  if (e.target.id === 'ag-kat') { AG.kat = e.target.value; return render(); }
   if (e.target.id === 'mh-n') { MH.n = e.target.value; return render(); }
   if (e.target.id === 'mh-j') { MH.j = e.target.value; return render(); }
   if (e.target.id === 'sio-mode') { B.sio = {...B.sio, mode:e.target.value, rows:null, file:''}; return render(); }
