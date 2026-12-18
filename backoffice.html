@@ -1316,6 +1316,31 @@ function mutasiCard(loc) {
     (M.length ? '<div class="tw"><table><thead><tr><th>No</th><th>Item</th>' + cols.map(c => '<th class="n">' + esc(c) + '</th>').join('') + '<th class="n">Stok sekarang</th></tr></thead><tbody>' +
       M.map((x, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(itemLbl(x.n)) + '</b></td>' + cols.map(c => '<td class="n">' + (x.g[c] ? fmt(Math.abs(x.g[c])) : '') + '</td>').join('') + '<td class="n">' + fmt(invOf(x.n, loc).kg) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="mut">Tidak ada mutasi pada periode ini.</p>') + '</div>';
 }
+/* ---------- Grafik PPIC (di Gudang PPIC → Ringkasan): barang masuk vs kirim ke Produksi per hari, dan stok PPIC per hari ----------
+   Masuk = penerimaan supplier/PT/tolling + terima kiriman dari divisi lain (hasil sortir tidak dihitung, karena hanya pindah jenis barang).
+   Kirim ke Produksi = kiriman PPIC → Produksi (kecuali ditolak / batal). Keluar lain = ke customer / PT lain. */
+const PPC = {d:30};
+const saldoAt = (ev, D) => { let k = 0; ev.forEach(e => { if (e.tgl && e.tgl > D) return; if (e.j === 'OPNAME') k = e.set; else k += e.q; }); return k; };
+function ppicCharts() {
+  const n = PPC.d, days = []; for (let i = n - 1; i >= 0; i--) { const t = new Date(wibDate() + 'T00:00'); t.setDate(t.getDate() - i); days.push(ymd(t)); }
+  const d0 = days[0], M = new Map(days.map(d => [d, {in:0, prod:0, out:0}]));
+  stoks.forEach(d => { const x = stDr(d), add = (tg, k, v) => { const o = M.get(tg); if (o) o[k] += v; };
+    if (d.jenis === 'MASUK' && locOf(d) === 'PPIC' && x.src !== 'SORTIR') add(d.tgl, 'in', +d.kg || 0);
+    else if (d.jenis === 'TRF' && x.to === 'PPIC' && x.from !== 'PPIC' && x.st === 'TERIMA') add(x.tglT || d.tgl, 'in', +x.kgT || +d.kg || 0);
+    else if (d.jenis === 'TRF' && x.from === 'PPIC' && x.to === 'PROD' && !['TOLAK', 'BATAL'].includes(x.st)) add(d.tgl, 'prod', +d.kg || 0);
+    else if (d.jenis === 'KELUAR' && locOf(d) === 'PPIC' && x.src !== 'SORTIR') add(d.tgl, 'out', +d.kg || 0); });
+  const R2 = days.map(d => M.get(d)), cats = days.map(dLbl), tot = k => R2.reduce((a, o) => a + o[k], 0);
+  // stok PPIC akhir hari: urut waktu per item, OPNAME = setel ulang saldo
+  const EV = itemsAt('PPIC').map(it => invEvents(it, 'PPIC').slice().sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)) || (+a.ts - +b.ts)));
+  const stk = days.map(D => EV.reduce((a, ev) => a + Math.max(0, saldoAt(ev, D)), 0));
+  const opt = [7, 14, 30, 60, 90].map(v => '<option value="' + v + '"' + (v === n ? ' selected' : '') + '>' + v + ' hari terakhir</option>').join('');
+  return '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Grafik Gudang PPIC</h2><select id="ppc-d" style="width:auto">' + opt + '</select></div>' +
+    '<div class="sum" style="margin-top:12px">' + [['Barang masuk', fmt(tot('in')) + ' kg'], ['Kirim ke Produksi', fmt(tot('prod')) + ' kg'], ['Keluar lain (customer / PT)', fmt(tot('out')) + ' kg'], ['Stok sekarang', fmt(stk[stk.length - 1] || 0) + ' kg']].map(x => '<div><span>' + x[0] + '</span><b>' + x[1] + '</b></div>').join('') + '</div>' +
+    '<h3 class="t" style="margin-top:14px">Barang masuk vs dikirim ke Produksi per hari (kg)</h3><div style="overflow-x:auto">' +
+    lineChart(cats, [{n:'Barang masuk', c:'#15803d', v:R2.map(o => o.in)}, {n:'Kirim ke Produksi', c:'#c00000', v:R2.map(o => o.prod)}, ...(tot('out') ? [{n:'Keluar lain', c:'#64748b', dash:true, v:R2.map(o => o.out)}] : [])]) + '</div>' +
+    '<h3 class="t" style="margin-top:18px">Stok PPIC per hari (kg, akhir hari)</h3><div style="overflow-x:auto">' + lineChart(cats, [{n:'Stok PPIC', c:'#1d4ed8', v:stk}], {auto:true}) + '</div>' +
+    '<p class="mut" style="margin-bottom:0">Masuk = penerimaan supplier / PT / tolling + terima kiriman dari divisi lain. Hasil sortir tidak dihitung (hanya pindah jenis barang). Stok = saldo semua bahan di PPIC pada akhir hari.</p></div>';
+}
 function invPanel(loc) {
   if (!ST.tgl) ST.tgl = wibDate();
   const t = 'inv' + loc, S = subOf(t), ok = canLoc(loc), mats = itemsFor('PPIC'), prods = cfg.alloy.filter(isActive);
@@ -1334,7 +1359,7 @@ function invPanel(loc) {
   let h = '';
   if (S === 'sum') {
     h = sum + pendingCard(loc);
-    if (loc === 'PPIC') h += ppicKatCard();
+    if (loc === 'PPIC') h += ppicKatCard() + ppicCharts();
     if (loc === 'PPIC') h += '<div class="card"><h2>Transaksi PPIC</h2>' + (ok ? '<div class="acts">' + [['ppIn', 'Incoming', 'Bahan masuk dari supplier, PT lain, atau tolling', '#15803d'], ['ppOut', 'Kirim Barang', 'Ke Produksi, customer, atau PT lain (GAN)', '#2563eb'], ['sortir', 'Hasil Sortir', 'Catat hasil sortir per shift', '#0f7c8c']]
         .map(([k, n, d, c]) => '<button class="act" data-a="tab" data-v="' + k + '" style="--ac:' + c + '"><span class="ai"><svg viewBox="0 0 24 24">' + NAV_IC[k] + '</svg></span><span><b>' + n + '</b><small>' + d + '</small></span></button>').join('') + '</div>' : '') +
       '<div class="chips" style="margin-top:12px">' + go('item', 'Lihat stok per item') + go('mut', 'Mutasi per periode') + '</div></div>';
@@ -2517,6 +2542,9 @@ function rptTmb(P) {
   let h = rpHead('LAPORAN SELISIH TIMBANG KENDARAAN', esc(CO_NAME()).toUpperCase() + '<br><b>' + (P.one ? dHari(P.from).replace(/-/g, '/') : 'Periode ' + P.label) + ' &nbsp;|&nbsp; ' + (sp ? 'Supplier: ' + esc(sp) : 'Semua supplier') + '</b>', '#7c2d12', '#c2410c');
   h += '<div class="kpis">' + [['JUMLAH MOBIL', L.length + ''], ['NETTO MOBIL', fmt(tN) + ' kg'], ['DITERIMA (JUMBO BAG)', fmt(tB) + ' kg'], ['SELISIH', ket(tB, tN)]]
     .map((x, i) => { const neg = i === 3 && tSel < -0.0001; return '<div class="kpi"' + (neg ? ' style="border-top-color:#c00000"' : '') + '><span>' + x[0] + '</span><b' + (neg ? ' style="color:#c00000"' : '') + '>' + x[1] + '</b></div>'; }).join('') + '</div>';
+  { const dm = new Map(); L.forEach(o => { const k = o.d.tgl, z = dm.get(k) || {net:0, bag:0}; z.net += +o.net || 0; z.bag += +o.bag || 0; dm.set(k, z); });
+    const dd = [...dm.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    if (dd.length) h += rpSec('GRAFIK SELISIH TIMBANG PER HARI') + '<div style="overflow-x:auto">' + lineChart(dd.map(z => dLbl(z[0])), [{n:'Netto mobil (kg)', c:'#64748b', v:dd.map(z => z[1].net)}, {n:'Diterima jumbo bag (kg)', c:'#15803d', v:dd.map(z => z[1].bag)}], {auto:true}) + '<p class="mut" style="margin:4px 0 0">Jarak antara dua garis = selisih. Garis hijau di bawah garis abu-abu = barang diterima kurang dari timbangan mobil.</p></div>'; }
   const H = [['No', 0, '36px'], ['Tanggal'], ['Supplier'], ['No. SJ'], ['No. Polisi'], ['Barang'], ['Netto mobil (kg)', 1], ['Diterima (kg)', 1], ['Selisih (kg)', 1], ['Selisih %', 1], ['Keterangan'], ...(withSJ ? [['Berat SJ (kg)', 1], ['Diterima vs SJ']] : [])];
   h += rpT(H, L.map((o, i) => { const d = o.d, x = o.x, v = o.bag - o.net;
       return '<tr>' + tdR(i + 1, 'cc') + tdR(dmy(d.tgl)) + tdR('<b>' + esc(x.pihak || '-') + '</b>') + tdR(esc(x.sj || '(tidak diisi)'), 'tx') + tdR(esc(x.truk || '(tidak diisi)'), 'tx') + tdR(barang(o)) +
@@ -4702,6 +4730,7 @@ $('app').addEventListener('change', e => {
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
   if (e.target.dataset && ['kpi', 'sd'].includes(e.target.dataset.dm) && dmCur()) { return act('dmsave', '', ''); }
   if (e.target.id === 'coa-wt') return act('coawt');
+  if (e.target.id === 'ppc-d') { PPC.d = +e.target.value || 30; return render(); }
   if (e.target.id === 'ag-it') { AG.it = e.target.value; return render(); }
   if (e.target.id === 'ag-kat') { AG.kat = e.target.value; return render(); }
   if (e.target.id === 'mh-n') { MH.n = e.target.value; return render(); }
