@@ -1808,15 +1808,81 @@ async function itImpRead(file, kind) {
     newNames.push(n); return {...o, n, induk, act:'baru'};
   });
 }
+/* ---------- Incoming PPIC — SAMA dengan HP Gudang: 3 timbang (1. mobil isi + foto → 2. mobil kosong + foto → 3. jumbo bag per DPB → selesai, masuk stok per DPB).
+   Data tiket sama persis dengan HP (kind 'rpt' jenis 'TMB'): mobil yang mulai ditimbang di HP bisa dilanjutkan di Backoffice dan sebaliknya.
+   "Input tanpa timbang mobil" tetap ada (sama seperti di HP) untuk barang kecil / input susulan; tidak masuk Laporan Selisih Timbang. */
+const TB = {v:'list', id:'', foto:'', th:'', dpb:null};
+const TMB_ST2 = {ISI:['Belum timbang kosong', '#f59e0b'], KOSONG:['Timbang jumbo bag', '#2563eb'], SELESAI:['Selesai · masuk stok', '#15803d'], BATAL:['Batal', '#94a3b8']};
+const tmbAll = () => rptDocs.filter(d => d.jenis === 'TMB');
+const tmbGet = id => tmbAll().find(d => d.id === id);
+const tmbOpenQ = d => ['ISI', 'KOSONG'].includes(stDr(d).st);
+const dpbNm = no => /^dpb/i.test(String(no)) ? String(no) : 'DPB ' + no;
+function tmbC(x) { const dp = Array.isArray(x.dpb) ? x.dpb : [], bag = dp.reduce((a, p) => a + tmbBag(p), 0), nb = dp.reduce((a, p) => a + (Array.isArray(p.bags) ? p.bags.length : 0), 0);
+  const S2 = dp.filter(p => +p.sj > 0), sj = S2.reduce((a, p) => a + (+p.sj || 0), 0), bs = S2.reduce((a, p) => a + tmbBag(p), 0), net = +x.kosong > 0 ? (+x.isi || 0) - (+x.kosong || 0) : null;
+  return {dp, bag, nb, sj, bs, sjAll:dp.length > 0 && S2.length === dp.length, net}; }
+const selK = (a, b) => { const v = a - b; return Math.abs(v) < 0.0001 ? '<span style="color:var(--pri);font-weight:700">0 kg ✓</span>' : '<span style="color:#c00000;font-weight:700">' + (v > 0 ? '+' : '') + fmt(v) + ' kg' + (b ? ' (' + (v / b * 100).toFixed(2).replace('.', ',') + '%)' : '') + '</span>'; };
+async function tmbPut2(d, patch, top) { const cur = tmbGet(d.id) || d, doc = {dr:{...stDr(cur), ...patch}, ...(top || {})};
+  if (BQ) BQ.push({id:d.id, data:doc, upd:true}); else await col.doc(d.id).update(doc); rptDocs = rptDocs.map(r => r.id === d.id ? {...r, ...doc} : r); }
+const fotoIn = (id, lbl) => '<div><label>' + lbl + '</label><input type="file" id="' + id + '" accept="image/*" capture="environment">' + (TB.th ? '<div style="margin-top:6px"><img src="' + TB.th + '" style="max-height:110px;border-radius:8px;border:1px solid var(--bd)"> <button class="s" data-a="tbfx" style="width:auto">Hapus foto</button></div>' : '<p class="mut" style="margin:4px 0 0">Foto layar timbangan (opsional, sangat disarankan untuk audit).</p>') + '</div>';
+const fotoA = (f, th) => f || th ? ' · <a href="' + esc(f || th) + '" target="_blank" rel="noopener">📷 foto</a>' : '';
 function ppInPanel() {
   if (!ST.tgl) ST.tgl = wibDate();
-  hrR('ppIn', 30); const L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && hrIn('ppIn', d.tgl)).sort((a, b) => b.ts - a.ts);
-  return '<div class="hero"><h2>Incoming (PPIC)</h2><p>Bahan masuk ke gudang PPIC dari supplier (pembelian), PT lain, atau titipan customer (tolling). Stok PPIC bertambah.</p></div>' +
-    '<div class="card"><h2>Terima barang</h2>' + field('Tanggal', dateInp('pi-tgl')) + field('Dari', selMitra('pi-pih', ['Supplier','PT','Customer'])) +
+  const ok = canLoc('PPIC'), who = v => esc(String(v || '').replace(/^(Backoffice|Gudang) · /, ''));
+  const tabs = '<div class="chips noprint" style="margin-bottom:12px"><button class="c' + (TB.v !== 'manual' ? ' on' : '') + '" data-a="tbv" data-v="list">⚖ Timbang mobil (3 langkah)</button><button class="c' + (TB.v === 'manual' ? ' on' : '') + '" data-a="tbv" data-v="manual">Input tanpa timbang mobil</button></div>';
+  let h = '<div class="hero"><h2>Incoming (PPIC)</h2><p>Sama dengan HP Gudang: timbang mobil isi → mobil kosong → jumbo bag per DPB, lalu Selesai = stok PPIC bertambah per DPB. Mobil yang mulai ditimbang di HP bisa dilanjutkan di sini, dan sebaliknya.</p></div>' + tabs;
+  if (TB.v === 'new') {
+    if (!ok) { TB.v = 'list'; return ppInPanel(); }
+    return h + '<div class="card"><h2>Mobil datang · Langkah 1 dari 3: timbang mobil isi</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">' +
+      field('Tanggal', dateInp('tb-tgl')) + field('Dari (supplier / PT / customer tolling)', selMitra('tb-pih', ['Supplier', 'PT', 'Customer'])) + field('No. Surat Jalan supplier', inp('tb-sj')) +
+      field('No. polisi', '<input id="tb-truk" list="tb-trl" autocomplete="off" placeholder="mis. B 1234 XY"><datalist id="tb-trl">' + trukList().map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>') + field('Sopir', inp('tb-sopir')) +
+      field('Berat mobil isi (kg)', '<input id="tb-isi" type="number" step="any" placeholder="Timbang lalu isi" style="font-size:18px;font-weight:800">') + field('Keterangan', inp('tb-ket', '', 'opsional')) + '</div>' +
+      '<div style="margin-top:12px">' + fotoIn('tb-foto', 'Foto timbangan mobil isi') + '</div>' +
+      '<div class="row" style="gap:8px;margin-top:14px"><button class="s" data-a="tbv" data-v="list" style="width:auto">Batal</button><button class="p" data-a="tbisi" style="width:auto">Simpan timbang mobil isi</button></div></div>';
+  }
+  if (TB.v === 'open') {
+    const d = tmbGet(TB.id); if (!d) { TB.v = 'list'; return ppInPanel(); }
+    const x = stDr(d), c = tmbC(x), open = tmbOpenQ(d) && ok, [st, col2] = TMB_ST2[x.st] || [x.st, '#64748b'];
+    h += '<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center"><h2 style="margin:0">Mobil ' + esc(x.truk || '-') + ' · ' + esc(x.pihak || '-') + '</h2><button class="s" data-a="tbv" data-v="list" style="width:auto">← Daftar mobil</button></div>' +
+      '<p style="margin:8px 0 0"><span class="badge" style="background:' + col2 + ';color:#fff;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700">' + esc(st) + '</span> <span class="mut">' + dmy(d.tgl) + (x.sj ? ' · SJ ' + esc(x.sj) : '') + (x.sopir ? ' · Sopir ' + esc(x.sopir) : '') + '</span></p>' + (d.ket ? '<p class="mut">' + esc(d.ket) + '</p>' : '') + (x.why ? '<div class="msg er">Dibatalkan: ' + esc(x.why) + '</div>' : '') + '</div>';
+    h += '<div class="card"><h2>1. Mobil isi</h2><div class="row" style="justify-content:space-between"><span class="mut">' + wib(x.tsI || d.ts) + ' · ' + who(x.byI) + fotoA(d.foto, x.th) + '</span><b style="font-size:20px">' + fmt(x.isi) + ' kg</b></div></div>';
+    h += '<div class="card"><h2>2. Mobil kosong</h2>' + (+x.kosong > 0
+      ? '<div class="row" style="justify-content:space-between"><span class="mut">' + wib(x.tsK) + ' · ' + who(x.byK) + fotoA(x.fotoK, x.thK) + '</span><b style="font-size:20px">' + fmt(x.kosong) + ' kg</b></div><p style="margin:8px 0 0"><b>Netto mobil (isi − kosong): ' + fmt(c.net) + ' kg</b></p>'
+      : open ? '<p class="mut" style="margin-top:0">Timbang setelah barang selesai dibongkar.</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;align-items:end">' + field('Berat mobil kosong (kg)', '<input id="tb-kos" type="number" step="any" placeholder="Timbang lalu isi" style="font-size:18px;font-weight:800">') + fotoIn('tb-foto', 'Foto timbangan mobil kosong') + '</div><button class="p" data-a="tbkos" style="width:auto;margin-top:12px">Simpan timbang mobil kosong</button>' : '<p class="mut">—</p>') + '</div>';
+    const E = TB.dpb;
+    h += '<div class="card"><h2>3. Jumbo bag per DPB</h2><p class="mut" style="margin-top:0">1 DPB = 1 jenis bahan. Isi berat tiap jumbo bag.</p>' +
+      (c.dp.length ? '<div class="tw"><table><thead><tr><th>No. DPB</th><th>Bahan</th><th class="n">Jumbo bag</th><th class="n">Berat SJ (kg)</th><th class="n">Total (kg)</th><th>Status</th><th></th></tr></thead><tbody>' + c.dp.map((p, i) => '<tr><td><b>' + esc(dpbNm(p.no)) + '</b></td><td>' + esc(itemLbl(p.bahan)) + '</td><td class="n">' + (p.bags || []).length + ' <small class="mut">(' + (p.bags || []).map(fmt).join(' · ') + ')</small></td><td class="n">' + (+p.sj ? fmt(p.sj) : '—') + '</td><td class="n"><b>' + fmt(tmbBag(p)) + '</b></td><td>' + (p.sid ? 'masuk stok' : '') + '</td><td style="white-space:nowrap">' + (open && !p.sid ? '<button class="s" data-a="tbdpb" data-v="' + i + '" style="width:auto">Ubah</button> <button class="s d" data-a="tbdpbdel" data-v="' + i + '" style="width:auto">Hapus</button>' : '') + '</td></tr>').join('') +
+        '<tr class="tot"><td colspan="2">' + c.dp.length + ' DPB</td><td class="n">' + c.nb + ' bag</td><td class="n">' + (c.sj ? fmt(c.sj) : '') + '</td><td class="n">' + fmt(c.bag) + '</td><td colspan="2"></td></tr></tbody></table></div>' : '<p class="mut">Belum ada DPB.</p>') +
+      (open && !E ? '<button class="s" data-a="tbdpb" data-v="-1" style="width:auto;margin-top:10px">＋ Tambah DPB</button>' : '') +
+      (open && E ? '<div class="card" style="margin:12px 0 0;border:2px solid var(--pri)"><h3 class="t">' + (E.i >= 0 ? 'Ubah ' + esc(dpbNm(E.no)) : 'Tambah DPB') + '</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">' +
+        field('No. DPB', '<input id="tbd-no" value="' + esc(E.no) + '">') + field('Bahan', '<select id="tbd-bh"><option value="">— pilih bahan —</option>' + [...new Set([...itemsFor('PPIC'), ...(E.bahan ? [E.bahan] : [])])].map(n => '<option value="' + esc(n) + '"' + (E.bahan === n ? ' selected' : '') + '>' + esc(itemLbl(n)) + '</option>').join('') + '</select>') + field('Berat di SJ (kg, opsional)', '<input id="tbd-sj" type="number" step="any" value="' + esc(E.sj || '') + '">') + '</div>' +
+        '<label style="margin-top:10px;display:block">Berat jumbo bag (kg) — ketik lalu Enter / ＋ Bag</label><div class="row" style="gap:8px"><input id="tbd-kg" type="number" step="any" placeholder="Timbang lalu isi" style="max-width:220px;font-size:18px;font-weight:800"><button class="s" data-a="tbbag" style="width:auto">＋ Bag</button></div>' +
+        '<div style="margin-top:8px">' + (E.bags.length ? E.bags.map((v, k) => '<span class="chip" style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--bd);border-radius:10px;padding:4px 10px;margin:3px">Bag ' + (k + 1) + ': <b>' + fmt(v) + ' kg</b> <a href="#" data-a="tbbagdel" data-v="' + k + '" style="color:#c00000;text-decoration:none">✕</a></span>').join('') + '<p style="margin:6px 0 0"><b>' + E.bags.length + ' jumbo bag · ' + fmt(E.bags.reduce((a, v) => a + v, 0)) + ' kg</b></p>' : '<p class="mut">Belum ada jumbo bag.</p>') + '</div>' +
+        '<div class="row" style="gap:8px;margin-top:12px"><button class="s" data-a="tbdpbx" style="width:auto">Batal</button><button class="p" data-a="tbdpbsave" style="width:auto">Simpan DPB</button></div></div>' : '') + '</div>';
+    h += '<div class="card"><h2>Ringkasan selisih</h2><div class="sum"><div><span>Netto mobil</span><b>' + (c.net === null ? '—' : fmt(c.net) + ' kg') + '</b></div><div><span>Total jumbo bag</span><b>' + fmt(c.bag) + ' kg</b></div><div><span>Berat SJ supplier</span><b>' + (c.sj ? fmt(c.sj) + ' kg' : '—') + '</b></div><div><span>Masuk stok</span><b>' + fmt(c.bag) + ' kg</b></div></div>' +
+      '<table style="margin-top:10px"><tbody><tr><td>Jumbo bag − netto mobil</td><td class="n">' + (c.net === null || !c.dp.length ? '—' : selK(c.bag, c.net)) + '</td></tr><tr><td>Jumbo bag − SJ supplier' + (c.sj && !c.sjAll ? ' <small class="mut">(hanya DPB yang berat SJ-nya diisi)</small>' : '') + '</td><td class="n">' + (!c.sj ? '—' : selK(c.bs, c.sj)) + '</td></tr><tr><td>Netto mobil − SJ supplier</td><td class="n">' + (c.net === null || !c.sjAll ? '—' : selK(c.net, c.sj)) + '</td></tr></tbody></table>' +
+      (open ? '<div class="row" style="gap:8px;margin-top:14px;flex-wrap:wrap"><button class="s d" data-a="tbbatal" style="width:auto">Batalkan mobil</button><button class="p" data-a="tbdone" style="width:auto">✔ Selesai & masuk stok PPIC</button></div>' : '') + '</div>';
+    return h;
+  }
+  if (TB.v === 'manual') {
+    hrR('ppIn', 30); const L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && hrIn('ppIn', d.tgl)).sort((a, b) => b.ts - a.ts);
+    return h + '<div class="card"><h2>Input tanpa timbang mobil</h2><div class="msg" style="margin-top:0">Untuk barang kecil / input susulan yang tidak lewat timbangan mobil. <b>Tidak masuk Laporan Selisih Timbang Kendaraan</b> dan tercatat sebagai "Manual" di riwayat.</div>' + field('Tanggal', dateInp('pi-tgl')) + field('Dari', selMitra('pi-pih', ['Supplier','PT','Customer'])) +
       '<p class="mut" style="margin:4px 0 0">Supplier = pembelian · PT = dari PT lain · Customer = titipan tolling</p>' +
-      field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan', inp('pi-ket')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
-      '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' +
-    '<div class="card"><h2>Riwayat penerimaan · ' + hrLbl('ppIn') + '</h2>' + hrBar('ppIn') + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(stDr(d).pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+      field('No. Surat Jalan', inp('pi-sj')) + field('Keterangan / alasan tanpa timbang mobil', inp('pi-ket', '', 'wajib diisi, mis. barang kecil diantar kurir')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
+      '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' + ppInHist(L);
+  }
+  // daftar mobil
+  const O = tmbAll().filter(tmbOpenQ).sort((a, b) => a.ts - b.ts), today = wibDate(), D = tmbAll().filter(d => stDr(d).st === 'SELESAI' && String(stDr(d).tglS || d.tgl) === today).sort((a, b) => b.ts - a.ts);
+  const tRow = d => { const x = stDr(d), c = tmbC(x), [st, col2] = TMB_ST2[x.st] || [x.st, '#64748b'];
+    return '<tr><td><b>' + esc(x.truk || '—') + '</b></td><td>' + esc(x.pihak || '-') + '</td><td>' + esc(x.sj || '') + '</td><td>' + dmy(d.tgl) + ' <small class="mut">' + (wib(d.ts).split(' ')[1] || '') + '</small></td><td class="n">' + fmt(x.isi) + '</td><td class="n">' + (+x.kosong ? fmt(x.kosong) : '—') + '</td><td class="n">' + c.dp.length + ' DPB · ' + c.nb + ' bag</td><td class="n">' + fmt(c.bag) + '</td><td><span style="color:' + col2 + ';font-weight:700">' + esc(st) + '</span></td><td><button class="' + (tmbOpenQ(d) ? 'p' : 's') + '" data-a="tbopen" data-v="' + esc(d.id) + '" style="width:auto">' + (tmbOpenQ(d) && ok ? 'Lanjutkan' : 'Lihat') + '</button></td></tr>'; };
+  const TH = [['No. polisi'], ['Dari'], ['SJ'], ['Datang'], ['Mobil isi (kg)', 1], ['Mobil kosong (kg)', 1], ['DPB', 1], ['Jumbo bag (kg)', 1], ['Status'], ['']];
+  hrR('ppIn', 30); const L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && hrIn('ppIn', d.tgl)).sort((a, b) => b.ts - a.ts);
+  return h + (ok ? '<div class="card"><button class="p" data-a="tbv" data-v="new" style="width:auto;font-size:16px;padding:12px 22px">⚖ Mobil datang · timbang mobil isi</button></div>' : '') +
+    '<div class="card"><h2>Mobil belum selesai (' + O.length + ')</h2>' + (O.length ? '<div class="tw">' + tb(TH, O.map(tRow).join('')) + '</div>' : '<p class="mut">Tidak ada mobil yang menunggu.</p>') + '</div>' +
+    '<div class="card"><h2>Selesai hari ini (' + D.length + ')</h2>' + (D.length ? '<div class="tw">' + tb(TH, D.map(tRow).join('')) + '</div>' : '<p class="mut">Belum ada.</p>') + '</div>' + ppInHist(L);
+}
+function ppInHist(L) {
+  return '<div class="card"><h2>Riwayat penerimaan · ' + hrLbl('ppIn') + '</h2>' + hrBar('ppIn') + recentTbl(L, [['Tanggal'], ['Dari'], ['Jenis'], ['Bahan'], ['Kg', 1], ['SJ'], ['Sumber'], ['Petugas']], d => { const x = stDr(d);
+    return '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(x.pihak || '') + '</td><td>' + esc(jLabel(d)) + '</td><td>' + esc(itemLbl(x.bahan)) + (x.dpb ? ' <small class="mut">' + esc(dpbNm(x.dpb)) + '</small>' : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(x.sj || '') + '</td><td>' + (x.tmb ? '<span style="color:#15803d;font-weight:700">Timbang 3 langkah</span>' + (x.truk ? ' <small class="mut">' + esc(x.truk) + '</small>' : '') : x.src === 'IMP' || x.imp ? 'Impor Excel' : x.src === 'SORTIR' ? 'Hasil sortir' : '<span style="color:#b45309;font-weight:700">Manual</span>') + '</td><td><small>' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small></td></tr>'; }) + '</div>';
 }
 /* ---------- Kirim FG ke PPIC / Produksi (menu sendiri): produk jadi dikirim ke gudang PPIC atau langsung ke Produksi untuk dilebur ulang.
    TRF from FG → to PPIC/PROD, per lot. Stok FG (dan lot) berkurang saat dikirim; tujuan bertambah setelah tujuan klik Terima. Nama produk tetap. */
@@ -3646,9 +3712,9 @@ function mobileUI() {
 }
 /* Tombol Back (browser / HP): tiap pindah menu atau buka detail dicatat ke riwayat browser; Back mengembalikan tampilan sebelumnya. */
 let navLast = '', navPop = false;
-const navSnap = () => ({tab:B.tab, sub:B.sub[B.tab] || '', live:B.liveId || null, mach:B.liveMachine || null, qc:QCF.sel || '', coa:B.coa ? JSON.parse(JSON.stringify(B.coa)) : null, mh:typeof MH !== 'undefined' ? MH.n || '' : '', cq:CR.q});
+const navSnap = () => ({tab:B.tab, sub:B.sub[B.tab] || '', live:B.liveId || null, mach:B.liveMachine || null, qc:QCF.sel || '', coa:B.coa ? JSON.parse(JSON.stringify(B.coa)) : null, mh:typeof MH !== 'undefined' ? MH.n || '' : '', cq:CR.q, tb:(typeof TB !== 'undefined' ? TB.v + '|' + TB.id : '')});
 function navSync() {
-  try { if (!role) return; const s2 = navSnap(), k = JSON.stringify([s2.tab, s2.sub, s2.live, s2.mach, s2.qc, s2.coa && s2.coa.key, s2.mh]);
+  try { if (!role) return; const s2 = navSnap(), k = JSON.stringify([s2.tab, s2.sub, s2.live, s2.mach, s2.qc, s2.coa && s2.coa.key, s2.mh, s2.tb]);
     if (k === navLast) { history.replaceState({swm:s2}, ''); return; }   // ganti kata kunci / isian: tidak menambah riwayat
     const first = !navLast; navLast = k;
     if (navPop || first) { navPop = false; history.replaceState({swm:s2}, ''); } else history.pushState({swm:s2}, ''); } catch (e) {}
@@ -3656,7 +3722,7 @@ function navSync() {
 window.addEventListener('popstate', e => {
   const s2 = e.state && e.state.swm; if (!s2 || !role) return;
   B.tab = s2.tab; if (s2.sub) B.sub[s2.tab] = s2.sub; B.liveId = s2.live; B.liveMachine = s2.mach; QCF.sel = s2.qc; QCF.res = ''; B.coa = s2.coa;
-  if (typeof MH !== 'undefined') MH.n = s2.mh; CR.q = s2.cq || ''; navPop = true; render(); window.scrollTo(0, 0);
+  if (typeof MH !== 'undefined') MH.n = s2.mh; CR.q = s2.cq || ''; if (s2.tb && typeof TB !== 'undefined') { const [tv, ti] = s2.tb.split('|'); TB.v = tv || 'list'; TB.id = ti || ''; TB.dpb = null; } navPop = true; render(); window.scrollTo(0, 0);
 });
 /* Tata letak form gaya enterprise: field berurutan disusun dalam grid, tombol simpan di footer kanan */
 function formLayout() {
@@ -3969,6 +4035,53 @@ async function act(a, v, k) {
     case 'slgsave': { if (!allDiv()) return say('Hanya Factory Manager / Admin Sistem.', 'er'); slgRead(); const L = SLE.filter(x => (x.t || '').trim()).map(x => ({d:x.d || 'ALL', k:x.k || '', t:x.t, s:x.s || '', ...(x.off ? {off:1} : {})}));
       const k3 = ($('slg-k3') || {}).value || ''; cfg = {...cfg, slogan:L, k3Last:k3}; SLE = null; return saveCfg('Slogan login tersimpan (' + L.length + ').'); }
     case 'detTsave': { const lo = +($('det-lo') || {}).value, sus = +($('det-sus') || {}).value; if (!(lo > 0 && lo < 100 && sus > 0 && sus < 100)) return say('Isi batas antara 1–99%.', 'er'); cfg = {...cfg, detT:{lo, sus}}; return saveCfg('Batas tanda merah disimpan: rec bersih < ' + lo + '%, susut > ' + sus + '%.'); }
+    case 'tbv': TB.v = v; TB.id = v === 'open' ? TB.id : ''; TB.foto = TB.th = ''; TB.dpb = null; window.scrollTo(0, 0); return render();
+    case 'tbopen': TB.v = 'open'; TB.id = v; TB.foto = TB.th = ''; TB.dpb = null; window.scrollTo(0, 0); return render();
+    case 'tbfx': TB.foto = TB.th = ''; return bgRender();
+    case 'tbisi': { if (!canLoc('PPIC')) return;
+      const tgl = ($('tb-tgl') || {}).value || wibDate(), pih = ($('tb-pih') || {}).value || '', isi = +($('tb-isi') || {}).value, truk = (($('tb-truk') || {}).value || '').trim().toUpperCase(), sj = (($('tb-sj') || {}).value || '').trim(), sopir = (($('tb-sopir') || {}).value || '').trim(), ket = (($('tb-ket') || {}).value || '').trim();
+      if (!pih) return sayK('Pilih asal barang.', 'er'); if (!(isi > 0)) return sayK('Isi berat mobil isi.', 'er');
+      if (!confirm('Simpan timbang mobil isi?\n' + pih + ' · ' + (truk || 'tanpa no. polisi') + '\nMobil isi: ' + fmt(isi) + ' kg')) return;
+      const sh = shiftNow(), ts = Date.now(), id = 'tmb-' + ts + '-' + Math.random().toString(36).slice(2, 6), me = whoName();
+      const doc = {kind:'rpt', jenis:'TMB', kg:0, ket, ts, tgl, shift:sh.shift, crew:['Backoffice · ' + me], dr:{st:'ISI', pihak:pih, src:SRC_BY_JENIS[mitraJenis('tb-pih')] || 'BELI', sj, truk, sopir, isi, tsI:ts, byI:me, ...(TB.th ? {th:TB.th} : {}), dpb:[]}, ...(TB.foto ? {foto:TB.foto} : {})};
+      try { await qRun(async () => { BQ.push({id, data:doc}); await writeLog('TIMBANG MOBIL ISI · PPIC', (truk || '-') + ' · ' + pih + ' · ' + fmt(isi) + ' kg' + (sj ? ' · SJ ' + sj : '')); });
+        rptDocs = rptDocs.filter(r => r.id !== id).concat({id, ...doc}); TB.v = 'open'; TB.id = id; TB.foto = TB.th = ''; render(); return sayK('Mobil isi tersimpan (' + fmt(isi) + ' kg). Setelah dibongkar, timbang kosong di langkah 2.', 'ok'); }
+      catch (e) { return sayK('Gagal menyimpan: ' + (e.message || e), 'er'); } }
+    case 'tbkos': case 'tbdone': case 'tbbatal': case 'tbdpbdel': case 'tbdpb': case 'tbdpbx': case 'tbbag': case 'tbbagdel': case 'tbdpbsave': {
+      const d = tmbGet(TB.id); if (!d) return sayK('Data mobil tidak ditemukan.', 'er'); const x = stDr(d), c = tmbC(x), me = whoName();
+      if (!tmbOpenQ(d)) return sayK('Mobil ini sudah ' + (x.st === 'BATAL' ? 'dibatalkan.' : 'selesai.'), 'er'); if (!canLoc('PPIC')) return;
+      const keepE = () => { const E = TB.dpb; if (!E) return; E.no = ($('tbd-no') || {}).value ?? E.no; E.bahan = ($('tbd-bh') || {}).value ?? E.bahan; E.sj = ($('tbd-sj') || {}).value ?? E.sj; };
+      if (a === 'tbdpb') { const i = +v, p = c.dp[i]; TB.dpb = {i, no:p ? p.no : '', bahan:p ? p.bahan : '', sj:p && +p.sj ? String(p.sj) : '', bags:p ? [...(p.bags || [])] : []}; render(); setTimeout(() => $(p ? 'tbd-kg' : 'tbd-no')?.focus(), 30); return; }
+      if (a === 'tbdpbx') { TB.dpb = null; return render(); }
+      if (a === 'tbbag') { keepE(); const el = $('tbd-kg'), w = +(el || {}).value; if (!(w > 0)) return sayK('Isi berat jumbo bag lebih dari 0.', 'er'); TB.dpb.bags.push(w); bgRender(); if ($('tbd-kg')) { $('tbd-kg').value = ''; $('tbd-kg').focus(); } return; }
+      if (a === 'tbbagdel') { keepE(); TB.dpb.bags.splice(+v, 1); return bgRender(); }
+      if (a === 'tbdpbsave') { keepE(); const E = TB.dpb, pend = +(($('tbd-kg') || {}).value); if (pend > 0) E.bags.push(pend);
+        const no = String(E.no || '').trim(); if (!no) return sayK('Isi No. DPB.', 'er'); if (!E.bahan) return sayK('Pilih bahan.', 'er'); if (!E.bags.length) { render(); return sayK('Tambahkan minimal 1 jumbo bag.', 'er'); }
+        const L = [...c.dp]; if (L.some((p, k) => k !== E.i && String(p.no).toLowerCase() === no.toLowerCase())) return sayK('No. DPB ' + no + ' sudah ada di mobil ini.', 'er');
+        const ed = E.i >= 0 ? L[E.i] : null, rec = {no, bahan:E.bahan, sj:+E.sj || 0, bags:E.bags, ts:ed ? ed.ts : Date.now(), by:ed ? ed.by : me, ...(ed ? {tsU:Date.now(), byU:me} : {})};
+        if (E.i >= 0) L[E.i] = rec; else L.push(rec);
+        try { await tmbPut2(d, {dpb:L}); TB.dpb = null; render(); return sayK(dpbNm(no) + ' tersimpan: ' + rec.bags.length + ' bag · ' + fmt(tmbBag(rec)) + ' kg.', 'ok'); } catch (e) { return sayK('Gagal menyimpan: ' + (e.message || e), 'er'); } }
+      if (a === 'tbdpbdel') { const p = c.dp[+v]; if (!p || p.sid) return; if (!confirm('Hapus ' + dpbNm(p.no) + ' (' + itemLbl(p.bahan) + ', ' + fmt(tmbBag(p)) + ' kg)?')) return;
+        try { await tmbPut2(d, {dpb:c.dp.filter((q, k) => k !== +v)}); render(); return sayK(dpbNm(p.no) + ' dihapus.', 'ok'); } catch (e) { return sayK('Gagal: ' + (e.message || e), 'er'); } }
+      if (a === 'tbkos') { const kos = +(($('tb-kos') || {}).value); if (!(kos > 0)) return sayK('Isi berat mobil kosong.', 'er'); if (kos >= +x.isi) return sayK('Berat kosong harus lebih kecil dari mobil isi (' + fmt(x.isi) + ' kg).', 'er');
+        if (!confirm('Simpan timbang mobil kosong?\nMobil isi ' + fmt(x.isi) + ' kg · kosong ' + fmt(kos) + ' kg\nNetto mobil ' + fmt(x.isi - kos) + ' kg')) return;
+        try { await qRun(async () => { await tmbPut2(d, {st:'KOSONG', kosong:kos, tsK:Date.now(), byK:me, ...(TB.foto ? {fotoK:TB.foto, thK:TB.th} : {})}); await writeLog('TIMBANG MOBIL KOSONG · PPIC', (x.truk || '-') + ' · ' + x.pihak + ' · kosong ' + fmt(kos) + ' kg · netto ' + fmt(x.isi - kos) + ' kg'); });
+          TB.foto = TB.th = ''; render(); return sayK('Mobil kosong tersimpan. Netto ' + fmt(x.isi - kos) + ' kg.', 'ok'); } catch (e) { return sayK('Gagal menyimpan: ' + (e.message || e), 'er'); } }
+      if (a === 'tbbatal') { if (c.dp.some(p => p.sid)) return sayK('Sebagian DPB sudah masuk stok. Klik "Selesai & masuk stok" untuk melanjutkan.', 'er');
+        const why = (prompt('Alasan membatalkan mobil ' + (x.truk || '') + ':', '') || '').trim(); if (!why) return;
+        try { await qRun(async () => { await tmbPut2(d, {st:'BATAL', why, tsB:Date.now(), byB:me}); await writeLog('TIMBANG MOBIL BATAL · PPIC', (x.truk || '-') + ' · ' + x.pihak + ' · ' + why); }); TB.v = 'list'; render(); return sayK('Mobil dibatalkan, tidak masuk stok.', 'ok'); } catch (e) { return sayK('Gagal: ' + (e.message || e), 'er'); } }
+      if (a === 'tbdone') {
+        if (!(+x.kosong > 0)) return sayK('Timbang mobil kosong dulu (langkah 2).', 'er'); if (!c.dp.length) return sayK('Tambahkan minimal 1 DPB (langkah 3).', 'er');
+        if (!confirm('Selesai & masukkan ke stok PPIC?\n\n' + c.dp.map(p => dpbNm(p.no) + ' · ' + itemLbl(p.bahan) + ' · ' + (p.bags || []).length + ' bag · ' + fmt(tmbBag(p)) + ' kg').join('\n') + '\n\nNetto mobil ' + fmt(c.net) + ' kg · jumbo bag ' + fmt(c.bag) + ' kg · selisih ' + fmt(c.bag - c.net) + ' kg\nStok bertambah sesuai total jumbo bag.')) return;
+        try { const L = c.dp.map(p => ({...p}));
+          await qRun(async () => {   // semua DPB masuk stok + tiket selesai dalam SATU kiriman (tidak bisa setengah jadi)
+            for (const p of L) { if (p.sid) continue; p.sid = await invSave('MASUK', p.bahan, tmbBag(p), d.ket || '', d.tgl, {loc:'PPIC', src:x.src || 'BELI', pihak:x.pihak, sj:x.sj || '', truk:x.truk || '', sopir:x.sopir || '', dpb:p.no, bag:(p.bags || []).length, tmb:d.id, ...(+p.sj ? {kgSJ:+p.sj} : {})}); }
+            await tmbPut2(d, {st:'SELESAI', dpb:L, tsS:Date.now(), tglS:wibDate(), byS:me, netto:c.net, bagKg:c.bag, sjKg:c.sj}, {kg:c.bag});
+            await writeLog('INCOMING SELESAI · PPIC', (x.truk || '-') + ' · ' + x.pihak + ' · ' + L.map(p => dpbNm(p.no) + ' ' + p.bahan + ' ' + fmt(tmbBag(p)) + ' kg').join(', ') + ' · netto mobil ' + fmt(c.net) + ' kg · selisih ' + fmt(c.bag - c.net) + ' kg'); });
+          render(); return sayK('Incoming selesai: ' + c.dp.length + ' DPB · ' + fmt(c.bag) + ' kg masuk stok PPIC (selisih vs netto mobil ' + fmt(c.bag - c.net) + ' kg).', 'ok'); }
+        catch (e) { return sayK('Gagal menyimpan: ' + (e.message || e) + '. Coba klik Selesai lagi.', 'er'); }
+      }
+      return; }
     case 'carix': CR.q = ''; CR.g = ''; CR.all = {}; render(); $('cari-q')?.focus(); return;
     case 'carig': CR.g = v || ''; return render();
     case 'carimore': CR.all[v] = 1; return render();
@@ -4336,6 +4449,7 @@ async function act(a, v, k) {
       const P = a === 'ppin' ? 'pi-' : 'po-', p = a === 'ppin' ? 'pi' : 'po', g = id => ($(P + id) ? $(P + id).value.trim() : '');
       const pih = g('pih'), j = mitraJenis(P + 'pih'), tgl = g('tgl') || wibDate(), sj = g('sj'), ket = g('ket');
       if (!pih) return sayK(a === 'ppin' ? 'Pilih asal barang (supplier / PT / customer).' : 'Pilih tujuan pengiriman.', 'er');
+      if (a === 'ppin' && !ket) return sayK('Isi keterangan / alasan input tanpa timbang mobil.', 'er');
       let L; try { L = lnGet(p); } catch (m) { return sayK(m, 'er'); }
       const sjOut = a === 'ppout' && pih !== '__PROD' ? (sj || sjNext(tgl)) : sj;
       if (a === 'ppout') { const ov = overStock(L, 'PPIC'); if (ov.length && !confirm('Melebihi stok PPIC:\n' + ov.join('\n') + '\n\nTetap kirim?')) return; }
@@ -4724,13 +4838,16 @@ function printForm() {
 $('who').addEventListener('click', () => act('photo'));
 let lastBtn = null;
 $('app').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName === 'A') e.preventDefault(); if (b) { lastBtn = b; act(b.dataset.a, b.dataset.v, b.dataset.k); } });
-$('app').addEventListener('change', e => {
+$('app').addEventListener('change', async e => {
   const d = e.target.dataset;
   if (e.target.id === 'ls-src') { B.ls = {src:e.target.value, n:2}; return render(); }
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
   if (e.target.dataset && ['kpi', 'sd'].includes(e.target.dataset.dm) && dmCur()) { return act('dmsave', '', ''); }
   if (e.target.id === 'coa-wt') return act('coawt');
   if (e.target.id === 'ppc-d') { PPC.d = +e.target.value || 30; return render(); }
+  if (e.target.id === 'tb-foto' && e.target.files[0]) { const f = e.target.files[0]; sayK('Memproses foto…');
+    try { TB.foto = await compressImage(f, 1280, 45000); TB.th = await compressImage(f, 260, 14000); bgRender(); sayK('Foto siap.', 'ok'); }
+    catch (er) { sayK('Foto gagal diproses.', 'er'); } return; }
   if (e.target.id === 'ag-it') { AG.it = e.target.value; return render(); }
   if (e.target.id === 'ag-kat') { AG.kat = e.target.value; return render(); }
   if (e.target.id === 'mh-n') { MH.n = e.target.value; return render(); }
