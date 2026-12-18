@@ -1179,7 +1179,10 @@ const katLotFG = lot => { const d = stoks.filter(z => z.jenis === 'TRF' && stDr(
 const katDeliv = (lot, po) => lot && lot !== '-' ? katLotFG(lot) : katOf((cfg.po || []).find(p => p.nama === po));
 /* Material Tolling di PPIC: masuk dari Customer (src TOLLING) otomatis Tolling; keluar Tolling bila "Ambil dari stok: Tolling" (dr.kat).
    Tolling = masuk Tolling − keluar Tolling (dihitung ulang dari 0 setelah Reset stok). Non Tolling = stok PPIC − Tolling. */
+/* Material yang di data Material ditandai Jenis usaha TOLLING: seluruh stoknya di PPIC = Tolling. Material lain: Tolling = masuk dari Customer (titipan) − kirim "Ambil dari stok: Tolling". */
+const isTolMat = n => !!metaOf(n).tol;
 function ppicTol(item) {   // titik awal = Reset stok (0) atau saldo awal arsip (dr.tol), lalu kejadian sesudahnya
+  if (isTolMat(item)) return Math.max(0, invOf(item, 'PPIC').kg);
   const a0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && (/^RESET/.test(d.ket || '') || stDr(d).arsip)).sort((a, b) => b.ts - a.ts)[0], r0 = a0 ? +a0.ts || 0 : 0, v0 = a0 && !/^RESET/.test(a0.ket || '') ? +stDr(a0).tol || 0 : 0;
   return v0 + stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
     if (d.jenis === 'MASUK' && locOf(d) === 'PPIC' && (srcOf(d) === 'TOLLING' || x.kat === KAT_T)) return a + (+d.kg || 0);
@@ -1188,7 +1191,7 @@ function ppicTol(item) {   // titik awal = Reset stok (0) atau saldo awal arsip 
 }
 function ppicKatCard() {
   const L = itemsAt('PPIC').map(n => { const s2 = invOf(n, 'PPIC'), t = ppicTol(n); return {n, tot:s2.kg, t, nt:s2.kg - t, tracked:s2.tracked}; }).filter(x => x.tracked && (Math.abs(x.tot) > 0.0001 || Math.abs(x.t) > 0.0001)), S2 = k => L.reduce((a, x) => a + x[k], 0);
-  return '<div class="card"><h2>Stok PPIC per jenis</h2><p class="mut" style="margin-top:0">Tolling = material titipan customer (Incoming dari Customer) dikurangi yang dikirim dengan pilihan "Ambil dari stok: Tolling". Non Tolling = sisa stok lainnya.</p>' +
+  return '<div class="card"><h2>Stok PPIC per jenis</h2><p class="mut" style="margin-top:0">Tolling = material yang di menu <b>Material</b> ditandai Jenis usaha <b>TOLLING</b> (seluruh stoknya), ditambah titipan customer (Incoming dari Customer) dikurangi yang dikirim dengan pilihan "Ambil dari stok: Tolling". Non Tolling = sisa stok lainnya.</p>' +
     (L.length ? '<div class="tw">' + tb([['Material'], ['Non Tolling (kg)', 1], ['Tolling (kg)', 1], ['Total (kg)', 1]], L.map(x => '<tr><td><b>' + esc(itemLbl(x.n)) + '</b></td><td class="n">' + fmt(x.nt) + '</td><td class="n"' + (x.t > 0.0001 ? ' style="color:#7c3aed;font-weight:700"' : '') + '>' + fmt(x.t) + '</td><td class="n"><b>' + fmt(x.tot) + '</b></td></tr>').join('') +
       '<tr class="tot"><td>TOTAL</td><td class="n">' + fmt(S2('nt')) + '</td><td class="n">' + fmt(S2('t')) + '</td><td class="n">' + fmt(S2('tot')) + '</td></tr>') + '</div>' : '<p class="mut">Belum ada stok.</p>') + '</div>';
 }
@@ -3213,9 +3216,9 @@ function itemPanel(kind) {
     '<div class="card"><div class="itbar"><input id="itq" placeholder="Cari nama atau kode…" autocomplete="off">' +
       (P ? '' : '<select id="itc"><option value="">Semua jenis</option>' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (cat === c ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>') +
       '<button class="s" data-a="itcsv" data-v="' + kind + '">Unduh Excel</button>' + (canItem() ? '<button class="s" data-a="itimp" data-v="' + kind + '" style="width:auto;border-color:#15803d;color:#15803d">⬆ Impor Excel</button><button class="p" data-a="itnew" data-v="' + kind + '" style="width:auto">+ Tambah ' + (P ? 'Produk' : 'Material') + '</button>' : '') + '</div>' + asOfBar() +
-    '<div class="tw"><table class="items"><thead><tr><th>No</th><th>' + (P ? 'Produk' : 'Material') + '</th>' + (P ? '' : '<th>Kategori</th><th>Jenis</th>') + locs.map(l => '<th class="n">Stok ' + LOCS[l] + ' (kg)</th>').join('') + '<th class="n">Total (kg)</th><th class="n">Dalam kiriman (kg)</th><th>Status</th><th></th></tr></thead><tbody>' +
+    '<div class="tw"><table class="items"><thead><tr><th>No</th><th>' + (P ? 'Produk' : 'Material') + '</th>' + (P ? '' : '<th>Kategori</th><th>Jenis</th><th>Jenis usaha</th>') + locs.map(l => '<th class="n">Stok ' + LOCS[l] + ' (kg)</th>').join('') + '<th class="n">Total (kg)</th><th class="n">Dalam kiriman (kg)</th><th>Status</th><th></th></tr></thead><tbody>' +
       (R.map((x, i) => '<tr data-s="' + esc((itNama(x.n) + ' ' + itKat(x.n) + ' ' + (x.m.k || '')).toLowerCase()) + '"><td>' + (i + 1) + '</td><td><b>' + esc(itNama(x.n)) + '</b>' + (x.m.k ? '<br><small class="mut">' + esc(x.m.k) + '</small>' : '') + '</td>' +
-        (P ? '' : '<td>' + esc(itKat(x.n)) + '</td><td>' + esc(x.j) + '</td>') +
+        (P ? '' : '<td>' + esc(itKat(x.n)) + '</td><td>' + esc(x.j) + '</td><td>' + (x.m.tol ? '<span class="badge" style="background:#7c3aed">TOLLING</span>' : '<span class="mut">Non Tolling</span>') + '</td>') +
         x.st.map((s, i) => '<td class="n">' + (s.tracked ? '<button class="lnk" data-a="invgo" data-v="' + esc(x.n) + '" data-k="' + locs[i] + '">' + colorKg(s.kg) + '</button>' + (P && s.pcs ? '<br><small class="mut">' + fmt(s.pcs) + ' pcs</small>' : '') : '<span class="mut">—</span>') + '</td>').join('') +
         '<td class="n"><b>' + fmt(x.tot) + '</b>' + (P && x.tp ? '<br><small class="mut">' + fmt(x.tp) + ' pcs</small>' : '') + '</td><td class="n">' + (x.tr ? fmt(x.tr) : '') + '</td><td><span class="badge" style="background:' + (x.m.off ? '#94a3b8' : '#15803d') + '">' + (x.m.off ? 'Nonaktif' : 'Aktif') + '</span></td>' +
         '<td>' + (canItem() ? '<button class="s" data-a="itedit" data-v="' + esc(x.n) + '" data-k="' + kind + '">Ubah</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="10" class="mut">Belum ada data.</td></tr>') +
@@ -3231,7 +3234,8 @@ function itemModal(kind, name) {
   o.innerHTML = '<div class="modal" style="max-width:440px"><h3>' + (name ? 'Ubah ' : 'Tambah ') + (P ? 'produk' : 'material') + '</h3>' +
     '<label>Nama ' + (P ? 'produk' : 'material') + '</label><input id="it-n" value="' + esc(name ? itNama(name) : '') + '"' + dis + ' style="text-transform:uppercase" placeholder="mis. ' + (P ? 'ADC12' : 'VELG') + '">' +
     (P ? '' : '<label>Kategori</label><input id="it-kat" value="' + esc(m.kat || '') + '"' + dis + ' placeholder="boleh kosong · mis. Low Zinc">' +
-      '<label>Jenis</label><select id="it-j">' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (c === jenis ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>') +
+      '<label>Jenis</label><select id="it-j">' + ['Bahan baku','Bahan tambahan'].map(c => '<option' + (c === jenis ? ' selected' : '') + '>' + c + '</option>').join('') + '</select>' +
+      '<label>Jenis usaha</label><select id="it-tol"><option value="">NON TOLLING (milik sendiri / pembelian)</option><option value="1"' + (m.tol ? ' selected' : '') + '>TOLLING (titipan customer untuk dilebur)</option></select>') +
     '<label>Status</label><select id="it-s"><option value="1"' + (m.off ? '' : ' selected') + '>Aktif</option><option value="0"' + (m.off ? ' selected' : '') + '>Nonaktif</option></select>' +
     (lock ? '<p class="mut" style="margin:8px 0 0">Nama' + (P ? '' : ' dan kategori') + ' tidak bisa diubah karena sudah punya transaksi.</p>' : '') +
     '<details style="margin-top:12px"><summary class="mut" style="cursor:pointer">Lainnya (opsional)</summary>' +
@@ -3267,6 +3271,7 @@ function itemModal(kind, name) {
     const kd = o.querySelector('#it-k').value.trim(), off = o.querySelector('#it-s').value === '0';
     const ex = {}; ['cust','asal','lok','ket'].forEach(f => { const el = o.querySelector('#it-' + f); if (el && el.value.trim()) ex[f] = el.value.trim(); });
     if (!P && (lock ? m.kat : kt)) ex.kat = lock ? m.kat : kt; if (induk) ex.induk = induk;
+    if (!P && (o.querySelector('#it-tol') || {}).value === '1') ex.tol = 1;
     if (kd || off || Object.keys(ex).length) meta[n] = {...(kd ? {k:kd} : {}), ...(off ? {off:1} : {}), ...ex}; else delete meta[n];
     cfg = {...c, itemMeta:meta}; o.remove();
     return saveCfg(nm + (kt ? ' (' + kt + ')' : '') + (name ? ' diperbarui.' : ' ditambahkan.'));
@@ -4460,8 +4465,8 @@ async function act(a, v, k) {
       try {
         for (const x of L) {
           if (a === 'ppin') await invSave('MASUK', x.item, x.kg, ket, tgl, {loc:'PPIC', src:SRC_BY_JENIS[j] || 'BELI', pihak:pih, sj, ...(x.sj ? {kgSJ:x.sj} : {})});
-          else if (pih === '__PROD') await invSave('TRF', x.item, x.kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj, truk:g('truk'), rit:g('rit'), ...kOut});
-          else await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj:sjOut, truk:g('truk'), rit:g('rit'), po:g('po') || autoPo(pih, x.item), ...kOut});
+          else if (pih === '__PROD') await invSave('TRF', x.item, x.kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj, truk:g('truk'), rit:g('rit'), ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {})});
+          else await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj:sjOut, truk:g('truk'), rit:g('rit'), po:g('po') || autoPo(pih, x.item), ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {})});
         }
         LN[p] = 1;
         say(a === 'ppin' ? L.length + ' item (' + lnSum(L) + ') dari ' + pih + ' tersimpan. Stok PPIC bertambah.'

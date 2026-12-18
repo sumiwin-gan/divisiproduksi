@@ -158,7 +158,9 @@ const katTag = k => '<span class="badge" style="background:' + (k === KAT_T ? '#
 const katLotFG = lot => { const d = stoks.filter(z => z.jenis === 'TRF' && stDr(z).to === 'FG' && stDr(z).lot === lot && !['TOLAK','BATAL'].includes(stDr(z).st)).sort((a, b) => b.ts - a.ts)[0]; return d ? katOf(stDr(d)) : KAT_N; };
 const katDeliv = (lot, po) => lot && lot !== '-' ? katLotFG(lot) : katOf((cfg.po || []).find(p => p.nama === po));
 /* Material Tolling di PPIC (sama dengan Backoffice): masuk dari Customer = Tolling; keluar Tolling bila "Ambil dari stok: Tolling" */
+const isTolMat = n => !!metaOf(n).tol;   // material bertanda TOLLING di data Material (sama dengan Backoffice)
 function ppicTol(item) {   // titik awal = Reset stok (0) atau saldo awal arsip (dr.tol), lalu kejadian sesudahnya
+  if (isTolMat(item)) return Math.max(0, invOf(item, 'PPIC').kg);
   const a0 = stoks.filter(d => d.jenis === 'OPNAME' && locOf(d) === 'PPIC' && stDr(d).bahan === item && (/^RESET/.test(d.ket || '') || stDr(d).arsip)).sort((a, b) => b.ts - a.ts)[0], r0 = a0 ? +a0.ts || 0 : 0, v0 = a0 && !/^RESET/.test(a0.ket || '') ? +stDr(a0).tol || 0 : 0;
   return v0 + stoks.filter(d => stDr(d).bahan === item && +d.ts > r0).reduce((a, d) => { const x = stDr(d);
     if (d.jenis === 'MASUK' && locOf(d) === 'PPIC' && (srcOf(d) === 'TOLLING' || x.kat === KAT_T)) return a + (+d.kg || 0);
@@ -555,7 +557,7 @@ async function act(a, v, el) {
     const j = mitraJ(f.pih), sjNo = f.pih === '__PROD' ? (f.sj || '') : (f.sj || sjNext(tgl)), kOut = f.kat === KAT_T ? {kat:KAT_T} : {};
     if (kOut.kat) { const T2 = {}; G.items.forEach(x => T2[x.item] = (T2[x.item] || 0) + x.kg); const ovT = Object.entries(T2).filter(([n, kg]) => kg > ppicTol(n) + 0.0001);
       if (ovT.length && !await confirmSheet('Melebihi stok Tolling', ovT.map(([n, kg]) => '<div style="flex:1">' + esc(n) + '<br><small class="mut">stok Tolling ' + fmt(ppicTol(n)) + ' kg</small></div><b>' + fmt(kg) + ' kg</b>'))) return; }
-    return run(async () => { let first = ''; for (const x of G.items) { const base = {sj:sjNo, truk:f.truk || '', rit:f.rit || '', ...kOut, ...(first ? {fotoRef:first} : G.foto2 ? {fotoM:G.foto2, thM:G.th2} : {})};
+    return run(async () => { let first = ''; for (const x of G.items) { const base = {sj:sjNo, truk:f.truk || '', rit:f.rit || '', ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {}), ...(first ? {fotoRef:first} : G.foto2 ? {fotoM:G.foto2, thM:G.th2} : {})};
         const id = f.pih === '__PROD' ? await save('TRF', x.item, x.kg, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', ...base}, 0, first ? '' : G.foto)
           : await save('KELUAR', x.item, x.kg, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:f.pih, po:autoPo(f.pih, x.item), ...base}, 0, first ? '' : G.foto); if (!first) first = id; }
       await writeLog('STOK KIRIM · PPIC (HP)', G.items.map(x => x.item + ' ' + fmt(x.kg) + ' kg').join(', ') + ' → ' + (f.pih === '__PROD' ? 'Produksi' : f.pih)); },
