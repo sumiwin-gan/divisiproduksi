@@ -216,15 +216,20 @@ const setAc = () => document.documentElement.style.setProperty('--ac', S ? BAG[S
 const go = v => { G.v = v; G.items = []; G.f = {tgl:wibDate()}; G.foto = ''; G.th = ''; G.foto2 = ''; G.th2 = ''; G.rk = {}; G.rp = {}; G.rf = {}; G.done = null; window.scrollTo(0, 0); render(); };
 
 /* ---------- simpan ---------- */
+/* Simpan cepat: selama satu proses simpan (run), semua dokumen + catatan log dikumpulkan dulu (BQ)
+   lalu dikirim ke server dalam SATU panggilan (col.batch). Sebelumnya tiap item & log dikirim satu per satu → 10–15 detik. */
+let BQ = null;
 async function writeLog(jenis, ket) {
-  const sh = shiftNow(), ts = Date.now();
-  try { await col.doc('log-' + ts + '-' + Math.random().toString(36).slice(2)).set({kind:'log', jenis, ket, ts, tgl:sh.tgl, shift:sh.shift, crew:['Gudang · ' + S.nama], dr:{ref:''}}); } catch (e) {}
+  const sh = shiftNow(), ts = Date.now(), id = 'log-' + ts + '-' + Math.random().toString(36).slice(2), doc = {kind:'log', jenis, ket, ts, tgl:sh.tgl, shift:sh.shift, crew:['Gudang · ' + S.nama], dr:{ref:''}};
+  if (BQ) { BQ.push({id, data:doc}); return; }
+  col.doc(id).set(doc).catch(() => {});   // catatan log tidak perlu ditunggu
 }
 async function save(jenis, item, kg, tgl, x, pcs, foto) {
   const sh = shiftNow(), ts = Date.now(), id = 'stok-' + ts + '-' + Math.random().toString(36).slice(2, 6);
   const doc = {kind:'stok', jenis, kg, pcs:pcs || 0, ket:G.f.ket || '', ts, tgl:tgl || sh.tgl, shift:(x && x.shift) || sh.shift, crew:['Gudang · ' + S.nama], dr:{bahan:item, by:S.nama, app:'gudang', ...(x || {})}};
   if (foto) { doc.foto = foto; if (G.th) doc.dr.th = G.th; }
-  await col.doc(id).set(doc); stoks = stoks.concat({id, ...doc}); return id;
+  if (BQ) BQ.push({id, data:doc}); else await col.doc(id).set(doc);
+  stoks = stoks.concat({id, ...doc}); return id;
 }
 async function compressImage(file, maxDim, maxChars) {
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
@@ -531,7 +536,9 @@ async function act(a, v, el) {
   const f = G.f, tgl = f.tgl || wibDate(), loc = BAG[S.bag].loc;
   const lines = () => G.items.map((x, i) => '<div style="flex:1">' + (i + 1) + '. <b>' + esc(x.item) + '</b>' + (x.lot ? ' · Lot ' + esc(x.lot) : '') + '</div><b>' + fmt(x.kg) + ' kg</b>');
   const over = () => { const t = {}; G.items.forEach(x => t[x.item] = (t[x.item] || 0) + x.kg); return Object.entries(t).filter(([n, kg]) => { const s = invOf(n, loc); return s.tracked && kg > s.kg; }).map(([n, kg]) => n + ' ' + fmt(kg) + ' kg (stok ' + fmt(invOf(n, loc).kg) + ')'); };
-  const run = async (fn, title, sub, back) => { G.busy = true; render(); try { await fn(); G.done = {t:title, s:sub, v:back}; } catch (e) { toast('Gagal menyimpan: ' + (e.message || e.code || e)); } G.busy = false; render(); };
+  const run = async (fn, title, sub, back) => { G.busy = true; render(); const st0 = stoks;
+    try { BQ = []; await fn(); const q = BQ; BQ = null; if (q.length) await col.batch(q); G.done = {t:title, s:sub, v:back}; }
+    catch (e) { BQ = null; stoks = st0; toast('Gagal menyimpan: ' + (e.message || e.code || e)); } G.busy = false; render(); };
   if (a === 'savein') {
     if (!f.pih) return toast('Pilih asal barang.'); if (!G.items.length) return toast('Tambahkan minimal 1 bahan.');
     if (!await confirmSheet('Simpan penerimaan dari ' + f.pih + '?', lines())) return;
@@ -588,7 +595,7 @@ async function act(a, v, el) {
     const sh = shiftNow(), ts = Date.now(), id = 'tmb-' + ts + '-' + Math.random().toString(36).slice(2, 6);
     const doc = {kind:'rpt', jenis:'TMB', kg:0, ket:f.ket || '', ts, tgl:tgl, shift:sh.shift, crew:['Gudang · ' + S.nama],
       dr:{st:'ISI', pihak:f.pih, src:SRC_BY_JENIS[mitraJ(f.pih)] || 'BELI', sj:f.sj || '', truk:(f.truk || '').trim().toUpperCase(), sopir:f.sopir || '', isi, tsI:ts, byI:S.nama, ...(G.th ? {th:G.th} : {}), dpb:[]}, ...(G.foto ? {foto:G.foto} : {})};
-    return run(async () => { await col.doc(id).set(doc); rptDocs = rptDocs.filter(r => r.id !== id).concat({id, ...doc}); G.tid = id;
+    return run(async () => { if (BQ) BQ.push({id, data:doc}); else await col.doc(id).set(doc); rptDocs = rptDocs.filter(r => r.id !== id).concat({id, ...doc}); G.tid = id;
       await writeLog('TIMBANG MOBIL ISI · PPIC (HP)', (doc.dr.truk || '-') + ' · ' + f.pih + ' · ' + fmt(isi) + ' kg' + (f.sj ? ' · SJ ' + f.sj : '')); },
       'Mobil isi tersimpan', (doc.dr.truk || 'Mobil') + ' · ' + fmt(isi) + ' kg. Setelah dibongkar, buka mobil ini di Incoming untuk timbang kosong.', 'tmbnew');
   }
