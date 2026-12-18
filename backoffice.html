@@ -320,7 +320,53 @@ label{font-size:12px;font-weight:600;color:var(--mut)}
   .sum{grid-template-columns:1fr 1fr}
 }
 @media(max-width:600px){header{padding:0 10px;gap:8px}header .brand{height:28px}header h1{font-size:14px;white-space:nowrap}header small{display:none}.who{padding:3px}.who>span:last-child{display:none}header select{max-width:86px;padding:4px 6px;font-size:13px}}
-@media print{#app.withnav{margin-left:0;padding:0}.nav{display:none!important}header::after{display:none}}
+@media print{#app.withnav{margin-left:0;padding:0}.nav{display:none!important}header::after{display:none}#mbar,#mback{display:none!important}}
+/* ================= TAMPILAN HP (≤ 760px): bar bawah, laci menu, tabel jadi kartu ================= */
+.msrch,#mbar,#mback,.nav .gcl,.nav .gtag{display:none}
+@media(max-width:760px){
+  body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  header{position:sticky;top:0;z-index:40}
+  header small{display:none}header h1{font-size:15px!important}
+  #app.withnav{padding:12px 12px 20px!important;margin:0!important}
+  .nav{position:fixed!important;top:0!important;bottom:0!important;left:0!important;right:auto!important;width:min(86vw,340px)!important;max-width:none;margin:0!important;border-radius:0 18px 18px 0!important;
+    flex-direction:column!important;align-items:stretch!important;overflow-x:hidden!important;overflow-y:auto!important;padding:14px 10px 90px!important;z-index:70;transform:translateX(-105%);transition:transform .22s ease;box-shadow:8px 0 30px rgba(0,0,0,.25);display:flex!important;gap:2px!important}
+  body.mnav .nav{transform:none}
+  .nav strong,.nav small{display:block!important}.nav .sub{display:block!important}
+  .nav button{width:100%!important;flex:none;padding:11px 12px!important;font-size:14.5px!important;white-space:normal!important;justify-content:flex-start}
+  .nav button svg{display:inline-block!important}
+  .msrch{display:block;width:100%;margin:6px 0 10px;padding:10px 12px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:15px}
+  body[data-theme=light] .msrch{background:#1e293b}
+  .nav.q small,.nav.q .sub2,.nav.q button.ng{display:none!important}.nav.q .gcl{display:block!important}
+  .nav.q .gtag{display:inline-block;margin-left:auto;font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.03em;color:#94a3b8;background:#1e293b;border-radius:6px;padding:2px 7px}
+  #mback{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:65}
+  body.mnav #mback{display:block}
+  #mbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--card);border-top:1px solid var(--bd);padding:6px 6px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(15,23,42,.08)}
+  #mbar button{background:none;border:0;min-height:0;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11.5px;font-weight:700;color:var(--mut);border-radius:12px}
+  #mbar button svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #mbar button.on{color:var(--pri);background:var(--soft)}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom))!important}
+  footer{padding-bottom:12px}
+  .hero{margin-bottom:10px!important}.hero h2{font-size:21px!important;line-height:1.2}.hero p{font-size:13px!important}
+  .sum{grid-template-columns:1fr 1fr!important;gap:8px!important}
+  .sum div{padding:10px 12px!important;min-height:0!important;border-radius:12px!important}
+  .sum span{font-size:10.5px!important;letter-spacing:.02em}.sum b{font-size:18px!important}
+  .card{padding:14px 12px!important;border-radius:14px!important}
+  .row{flex-wrap:wrap}.fld,.fld input,.fld select,.card input:not([type=checkbox]):not([type=radio]),.card select,.card textarea{width:100%!important;max-width:none!important}
+  .card .p{width:100%}
+  /* tabel → kartu */
+  table.mcard,table.mcard tbody,table.mcard tr,table.mcard td{display:block;width:100%}
+  table.mcard thead,table.mcard tr:has(>th){display:none}
+  table.mcard tr{border:1px solid var(--bd);border-radius:12px;margin:0 0 10px;padding:6px 0;background:var(--card);box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  table.mcard tr.tot{background:var(--soft)}
+  table.mcard td{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border:0!important;padding:5px 14px!important;text-align:right!important;min-height:0;white-space:normal!important;background:none!important}
+  table.mcard td::before{content:attr(data-l);color:var(--mut);font-size:12px;font-weight:600;text-align:left;flex:0 0 42%}
+  table.mcard td.mt{font-size:15.5px;font-weight:800;text-align:left!important;padding-top:8px!important;justify-content:flex-start}
+  table.mcard td.mt::before{display:none}
+  table.mcard td:empty{display:none}
+  table.mcard td.mb{justify-content:flex-end}table.mcard td.mb::before{display:none}table.mcard td.mno{display:none}
+  .tw:has(table.mcard){border:0!important;overflow:visible!important;background:none!important;box-shadow:none!important}
+}
+
 
 .lnk{background:none;border:0;padding:0;color:var(--pri);cursor:pointer;font:inherit;text-align:left;width:auto;min-height:0}
 .itbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.itbar input{flex:1;min-width:200px}.itbar select{width:auto}.itbar .p,.itbar .s{width:auto}
@@ -3505,11 +3551,11 @@ function navHtml() {
   B.navOpen = B.navOpen || {};
   window.__navNow = {};
   const divs = G3.map(g => { const open = g.cur || (g.k in B.navOpen ? B.navOpen[g.k] : (G3.length === 1 || myDiv() === g.k)); window.__navNow[g.k] = open;
-    return '<button class="ng" data-a="navg" data-v="' + g.k + '"><span>' + g.n + '</span><b>' + (open ? '▾' : '▸') + '</b></button>' + (open ? g.h : ''); }).join('');
+    return '<button class="ng" data-a="navg" data-v="' + g.k + '"><span>' + g.n + '</span><b>' + (open ? '▾' : '▸') + '</b></button>' + '<div class="' + (open ? 'gop' : 'gcl') + '" data-g="' + esc(g.n) + '">' + g.h + '</div>'; }).join('');
   /* laporan: satu menu induk, turunannya muncul saat dibuka */
   const grp = (T, k0, n0) => { const on = B.tab in T; return '<button data-a="tab" data-v="' + k0 + '"' + (on ? ' class="on"' : '') + '>' + navIc(k0) + '<span>' + n0 + '</span></button>' +
     (on ? '<div class="sub2 rep">' + Object.entries(T).map(([k, n]) => '<button data-a="tab" data-v="' + k + '"' + (B.tab === k ? ' class="on"' : '') + '><span>' + n + '</span></button>').join('') + '</div>' : ''); };
-  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : myDiv() === 'QC' ? 'QUALITY CONTROL' : 'PRODUKSI') + '</strong>' + b('cari', 'Pencarian') + b('lap', 'Dashboard') +
+  return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : myDiv() === 'QC' ? 'QUALITY CONTROL' : 'PRODUKSI') + '</strong><input class="msrch" id="msrch" placeholder="🔍 Cari menu…" autocomplete="off">' + b('cari', 'Pencarian') + b('lap', 'Dashboard') +
     divs +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
     (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
@@ -3531,7 +3577,45 @@ function bgRender() {
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { if (pos !== null) el.setSelectionRange(pos, pos); } catch (e) {} } }
   try { lnHints(); } catch (e) {}
 }
-function render() { renderCore(); try { formLayout(); lnHints(); fillTrukDl(); } catch (e) {} navSync(); }
+function render() { renderCore(); try { formLayout(); lnHints(); fillTrukDl(); } catch (e) {} try { mobileUI(); } catch (e) {} navSync(); }
+/* ---------- Tampilan HP: bar bawah (Beranda · Cari · Laporan · Menu), laci menu yang bisa dicari, tabel jadi kartu ---------- */
+const MOB = matchMedia('(max-width:760px)');
+const MB_IC = {home:'<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>', cari:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', rep:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};
+const repTab = () => ['rProd', 'rDet', 'rLel', 'rQc', 'rSt', 'rDel', 'rTmb', 'rPlan', 'rMgt'].find(t => RPT_TABS[t] && tabOk(t)) || '';
+function mobileUI() {
+  let bar = $('mbar'), back = $('mback');
+  const on = loggedIn() && document.querySelector('#app.withnav');
+  if (!bar) { bar = document.createElement('nav'); bar.id = 'mbar'; document.body.appendChild(bar); back = document.createElement('div'); back.id = 'mback'; document.body.appendChild(back);
+    back.onclick = () => document.body.classList.remove('mnav');
+    bar.onclick = e => { const x = e.target.closest('button'); if (!x) return; const k = x.dataset.m;
+      if (k === 'menu') { document.body.classList.toggle('mnav'); const nv = document.querySelector('.nav'); if (nv && document.body.classList.contains('mnav')) { nv.scrollTop = 0; const ms = $('msrch'); if (ms && ms.value) { ms.value = ''; ms.oninput(); } } mobileUI(); return; }
+      document.body.classList.remove('mnav'); act('tab', k === 'home' ? homeTab() : k === 'cari' ? 'cari' : repTab()); }; }
+  bar.style.visibility = on ? '' : 'hidden';
+  if (!on) { document.body.classList.remove('mnav'); return; }
+  const rp = repTab(), isRep = !!RPT_TABS[B.tab], items = [['home', 'Beranda', B.tab === homeTab()], ['cari', 'Cari', B.tab === 'cari'], ...(rp ? [['rep', 'Laporan', isRep]] : []), ['menu', 'Menu', document.body.classList.contains('mnav')]];
+  bar.style.gridTemplateColumns = 'repeat(' + items.length + ',1fr)';
+  bar.innerHTML = items.map(([k, n, a]) => '<button data-m="' + k + '"' + (a ? ' class="on"' : '') + '><svg viewBox="0 0 24 24">' + MB_IC[k] + '</svg>' + n + '</button>').join('');
+  // laci menu: kotak cari menu
+  const ms = $('msrch'); if (ms && !ms.dataset.w) { ms.dataset.w = 1; ms.oninput = () => { const q = ms.value.trim().toLowerCase(), nav = ms.closest('.nav');
+    nav.querySelectorAll('[data-g] > button').forEach(b2 => { if (!b2.querySelector('.gtag')) b2.insertAdjacentHTML('beforeend', '<em class="gtag">' + esc(b2.parentNode.dataset.g) + '</em>'); });
+    nav.querySelectorAll('button').forEach(b2 => { b2.style.display = !q || b2.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+    nav.classList.toggle('q', !!q); }; }
+  if (!MOB.matches) return;
+  // tabel → kartu (laporan cetak & tabel lebar khusus tetap seperti aslinya)
+  document.querySelectorAll('#app table').forEach(t => {
+    if (t.closest('.rp,#rp-doc,.nocard,.ov') || t.classList.contains('dett') || t.classList.contains('mcard')) return;
+    const hr = t.querySelector('thead tr') || t.querySelector('tr'); if (!hr || !hr.querySelector('th')) return;
+    const H = [...hr.children].map(c => c.textContent.trim()); if (H.length < 2) return;
+    t.classList.add('mcard');
+    t.querySelectorAll('tr').forEach(tr => { if (tr === hr) return; let i = 0;
+      [...tr.children].forEach((td, j) => { if (td.tagName !== 'TD') return; const h = H[i] || ''; td.dataset.l = h;
+        if (j === 0 && (/^no\.?$/i.test(h) || h === '#')) td.classList.add('mno');
+        if (j === 0 && h === '✓') td.classList.add('mb');
+        if (!td.classList.contains('mt') && i === (/^no\.?$/i.test(H[0]) || H[0] === '✓' ? 1 : 0)) td.classList.add('mt');
+        if (!h && td.querySelector('button,a,input')) td.classList.add('mb');
+        i += +td.colSpan || 1; }); });
+  });
+}
 /* Tombol Back (browser / HP): tiap pindah menu atau buka detail dicatat ke riwayat browser; Back mengembalikan tampilan sebelumnya. */
 let navLast = '', navPop = false;
 const navSnap = () => ({tab:B.tab, sub:B.sub[B.tab] || '', live:B.liveId || null, mach:B.liveMachine || null, qc:QCF.sel || '', coa:B.coa ? JSON.parse(JSON.stringify(B.coa)) : null, mh:typeof MH !== 'undefined' ? MH.n || '' : '', cq:CR.q});
@@ -3849,7 +3933,7 @@ async function act(a, v, k) {
       try { const url = await compressImage(f, 160, 9000); cfg = {...cfg, rolePhotos:{...(cfg.rolePhotos || {}), [role]:url}}; return saveCfg('Foto profil ' + roleName(role) + ' tersimpan.'); }
       catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
     }
-    case 'tab': B.tab = v; window.scrollTo(0, 0); return render();
+    case 'tab': document.body.classList.remove('mnav'); B.tab = v; window.scrollTo(0, 0); return render();
     case 'cari': CR.q = ($('cari-q') || {}).value || ''; CR.g = ''; CR.all = {}; return render();
     case 'slgadd': slgRead(); SLE.push({d:'ALL', k:'', t:'', s:''}); return render();
     case 'slgdel': slgRead(); SLE.splice(+v, 1); return render();
@@ -3863,7 +3947,7 @@ async function act(a, v, k) {
     case 'carisj': { const o = sjList().find(x => x.key === v); if (!o) return; SJF.m = o.tgl.slice(0, 7); SJF.q = o.sj || o.pihak; B.tab = 'sj'; window.scrollTo(0, 0); return render(); }
     case 'caripo': B.poF = 'ALL'; B.tab = 'po'; window.scrollTo(0, 0); return render();
     case 'navg': B.navOpen = B.navOpen || {}; B.navOpen[v] = !(window.__navNow || {})[v]; return render();
-    case 'sub': B.tab = v; B.sub[v] = k; if (v.startsWith('inv')) ST.b = ''; window.scrollTo(0, 0); return render();
+    case 'sub': document.body.classList.remove('mnav'); B.tab = v; B.sub[v] = k; if (v.startsWith('inv')) ST.b = ''; window.scrollTo(0, 0); return render();
     case 'live': B.liveId = v; B.liveMachine = null; B.tab = 'lap'; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'livem': B.liveMachine = v; B.liveId = null; render(); $('live')?.scrollIntoView({block:'nearest'}); return;
     case 'liveclose': B.liveId = B.liveMachine = null; return render();
