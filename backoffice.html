@@ -1031,10 +1031,15 @@ function lotHistory(r) {
   return '<h3 class="t">Riwayat input lot ini</h3><div class="tw">' + tb([['Waktu WIB'], ['Aksi'], ['Detail'], ['Oleh'], ['Perangkat']],
     l.map(x => '<tr><td>' + wib(x.ts) + '</td><td><span class="badge" style="background:' + ACT_COLOR(x.act) + '">' + esc(x.act) + '</span></td><td style="white-space:normal">' + esc(x.det) + '</td><td>' + esc(x.by) + '</td><td>' + esc(x.dev) + '</td></tr>').join('')) + '</div>';
 }
+/* Simpan cepat: catatan log tidak ditunggu; banyak item sekaligus dikumpulkan (BQ) lalu dikirim dalam SATU panggilan lewat qRun(). */
+let BQ = null;
+async function qRun(fn) { BQ = []; try { await fn(); } catch (e) { BQ = null; throw e; } const q = BQ; BQ = null; if (q.length) await col.batch(q); }
 async function writeLog(jenis, ket, r) {
-  const sh = shiftNow(), ts = Date.now();
+  const sh = shiftNow(), ts = Date.now(), id = 'log-' + ts + '-' + Math.random().toString(36).slice(2);
   const doc = {kind:'log', jenis, ket, ts, tgl:sh.tgl, shift:sh.shift, tungku:r?.tungku || '', lot:r?.lot || '', alloy:r?.alloy || '', crew:['Backoffice · ' + whoName()], dr:{ref:r?.id || ''}};
-  try { await col.doc('log-' + ts + '-' + Math.random().toString(36).slice(2)).set(doc); logs = logs.concat(doc); } catch (e) {}
+  logs = logs.concat(doc);
+  if (BQ) { BQ.push({id, data:doc}); return; }
+  col.doc(id).set(doc).catch(() => {});   // catatan log tidak perlu ditunggu
 }
 
 
@@ -1180,7 +1185,7 @@ function fgKatCard() {
 async function invSave(jenis, item, kg, ket, tgl, x, pcs) {
   const sh = shiftNow(), ts = Date.now(), id = 'stok-' + ts + '-' + Math.random().toString(36).slice(2, 6);
   const doc = {kind:'stok', jenis, kg, pcs:pcs || 0, ket:ket || '', ts, tgl:tgl || sh.tgl, shift:(x && x.shift) || sh.shift, crew:['Backoffice · ' + whoName()], dr:{bahan:item, ...(x || {})}};
-  await col.doc(id).set(doc); stoks = stoks.concat({id, ...doc});
+  if (BQ) BQ.push({id, data:doc}); else await col.doc(id).set(doc); stoks = stoks.concat({id, ...doc});
   const where = jenis === 'TRF' ? LOCS[x.from] + ' → ' + LOCS[x.to] : LOCS[x.loc] || '';
   await writeLog('STOK ' + (jenis === 'OPNAME' ? 'OPNAME' : jenis === 'TRF' ? 'KIRIM' : jLabel(doc).toUpperCase()) + ' · ' + where,
     item + ' ' + (jenis === 'OPNAME' ? '= ' : jenis === 'MASUK' ? '+' : '−') + fmt(kg) + ' kg' + (pcs ? ' / ' + pcs + ' pcs' : '') + (x.lot ? ' · Lot ' + x.lot : '') + (x.pihak ? ' · ' + x.pihak : '') + (x.sj ? ' · SJ ' + x.sj : '') + (ket ? ' · ' + ket : ''), null);
@@ -1188,7 +1193,7 @@ async function invSave(jenis, item, kg, ket, tgl, x, pcs) {
 }
 async function invUpdate(d, patch, logJ, logK) {
   const {id, ...rest} = d, nd = {...rest, dr:{...stDr(d), ...patch}};
-  await col.doc(id).set(nd); stoks = stoks.map(s => s.id === id ? {id, ...nd} : s);
+  if (BQ) BQ.push({id, data:nd}); else await col.doc(id).set(nd); stoks = stoks.map(s => s.id === id ? {id, ...nd} : s);
   await writeLog(logJ, logK, null);
 }
 
@@ -3957,8 +3962,8 @@ async function act(a, v, k) {
       if (String(ans || '').trim().toUpperCase() !== 'RESET') return sayK('Reset dibatalkan.', 'er');
       const tgl = wibDate(), by = 'Backoffice · ' + whoName();
       try {
-        for (const d of P) await invUpdate(d, {st:'BATAL', tsT:Date.now(), byT:by}, 'STOK BATAL KIRIM (RESET SEMUA)', stDr(d).bahan + ' ' + fmt(d.kg) + ' kg');
-        for (const x of LL) await invSave('OPNAME', x.item, 0, 'RESET SEMUA', tgl, {loc:x.loc}, 0);
+        await qRun(async () => { for (const d of P) await invUpdate(d, {st:'BATAL', tsT:Date.now(), byT:by}, 'STOK BATAL KIRIM (RESET SEMUA)', stDr(d).bahan + ' ' + fmt(d.kg) + ' kg'); });
+        await qRun(async () => { for (const x of LL) await invSave('OPNAME', x.item, 0, 'RESET SEMUA', tgl, {loc:x.loc}, 0); });
         await invSave('OPNAME', LEL_ITEM, 0, 'RESET SEMUA · penanda', tgl, {loc:'PROD'}, 0);   // penanda waktu reset (lot lama tidak muncul di serah terima)
         ST.b = ''; say('Semua stok direset ke 0 (' + LL.length + ' item, ' + P.length + ' pengiriman dibatalkan). Silakan isi stok awal.', 'ok');
       } catch (e) { say('Gagal reset: ' + (e.message || e.code) + '. Klik reset lagi untuk menyelesaikan sisanya.', 'er'); }
@@ -4000,7 +4005,7 @@ async function act(a, v, k) {
       ST.tgl = tgl;
       try {
         if (asal) await invSave('KELUAR', asal, kgA, ket, tgl, base);
-        for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, base);
+        await qRun(async () => { for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, base); });
         LN.sx = 1; say('Hasil sortir shift ' + sh + ' tersimpan: ' + L.length + ' item, ' + fmt(tot) + ' kg.', 'ok');
       } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
@@ -4115,7 +4120,7 @@ async function act(a, v, k) {
       const ans = prompt('RESET stok ' + LOCS[loc] + ': ' + L.length + ' item akan dijadikan 0.\n\n' + L.slice(0, 15).map(x => x.item + ' — ' + fmt(x.kg) + ' kg').join('\n') + (L.length > 15 ? '\n… dan ' + (L.length - 15) + ' item lain' : '') + '\n\nKetik RESET untuk melanjutkan:');
       if (String(ans || '').trim().toUpperCase() !== 'RESET') return sayK('Reset dibatalkan.', 'er');
       const ket = 'RESET STOK' + ($('rs-ket') && $('rs-ket').value.trim() ? ' · ' + $('rs-ket').value.trim() : ''), tgl = wibDate();
-      try { for (const x of L) await invSave('OPNAME', x.item, 0, ket, tgl, {loc}, 0);
+      try { await qRun(async () => { for (const x of L) await invSave('OPNAME', x.item, 0, ket, tgl, {loc}, 0); });
         ST.b = ''; say('Stok ' + LOCS[loc] + ' direset: ' + L.length + ' item sekarang 0. Lanjutkan dengan opname angka fisik bila perlu.', 'ok');
       } catch (e) { say('Gagal reset: ' + (e.message || e.code) + '. Sebagian item mungkin sudah 0 — klik reset lagi untuk sisanya.', 'er'); }
       return;
@@ -4324,7 +4329,7 @@ async function act(a, v, k) {
       if (tp > sp) return say('Total ' + fmt(tp) + ' pcs melebihi sisa Lot ' + src.lot + ' (' + fmt(sp) + ' pcs).', 'er');
       if (!confirm('Pecah Lot ' + src.lot + ' (' + src.item + '):\n' + L.map(y => '→ Lot ' + y.lot + (y.ex ? ' (lot yang sudah ada)' : ' (lot baru)') + ': ' + fmt(y.kg) + ' kg / ' + fmt(y.pcs) + ' pcs').join('\n') + '\nSisa di Lot ' + src.lot + ': ' + fmt(sk - tk) + ' kg / ' + fmt(sp - tp) + ' pcs\n\nLanjut?')) return;
       const ket = ($('ls-ket') ? $('ls-ket').value.trim() : '') || 'Pecah lot ' + src.lot, tgl = wibDate();
-      try { for (const y of L) await invSave('TRF', src.item, y.kg, ket, tgl, {from:'FG', to:'FG', st:'TERIMA', lotA:src.lot, lot:y.lot, kgT:y.kg, pcsT:y.pcs, tsT:Date.now(), tglT:tgl, byT:'Backoffice · ' + whoName(), ...(src.kat === KAT_T ? {kat:KAT_T} : {})}, y.pcs);
+      try { await qRun(async () => { for (const y of L) await invSave('TRF', src.item, y.kg, ket, tgl, {from:'FG', to:'FG', st:'TERIMA', lotA:src.lot, lot:y.lot, kgT:y.kg, pcsT:y.pcs, tsT:Date.now(), tglT:tgl, byT:'Backoffice · ' + whoName(), ...(src.kat === KAT_T ? {kat:KAT_T} : {})}, y.pcs); });
         say('Lot ' + src.lot + ' dipecah ke ' + L.map(y => y.lot).join(', ') + '.', 'ok'); B.ls = {src:'', n:2}; render(); }
       catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
@@ -4452,14 +4457,14 @@ async function act(a, v, k) {
         if (!canLoc(loc)) return say('Hanya petugas ' + LOCS[loc] + ' yang bisa mengimpor barang masuk.', 'er');
         if (!confirm('Simpan ' + R.length + ' barang masuk ke stok ' + LOCS[loc] + ' (' + fmt(R.reduce((a, r) => a + r.kg, 0)) + ' kg)?\nStok ' + LOCS[loc] + ' bertambah.')) return;
         let n = 0;
-        try { for (const r of R) { await invSave('MASUK', r.item, r.kg, r.ket || 'Impor Excel (' + (B.sio.file || 'Excel') + ')', r.tgl, {loc, ...(loc === 'PPIC' ? {} : {src:'IMP'}), ...(r.dari ? {pihak:r.dari} : {}), ...(r.sj ? {sj:r.sj} : {}), imp:1}, loc === 'PPIC' ? 0 : r.pcs); n++; }
+        try { await qRun(async () => { for (const r of R) { await invSave('MASUK', r.item, r.kg, r.ket || 'Impor Excel (' + (B.sio.file || 'Excel') + ')', r.tgl, {loc, ...(loc === 'PPIC' ? {} : {src:'IMP'}), ...(r.dari ? {pihak:r.dari} : {}), ...(r.sj ? {sj:r.sj} : {}), imp:1}, loc === 'PPIC' ? 0 : r.pcs); n++; } });
           say(n + ' barang masuk tersimpan ke stok ' + LOCS[loc] + '.', 'ok'); B.sio.rows = null; B.sio.file = ''; render(); }
         catch (e) { say('Gagal setelah ' + n + ' baris: ' + (e.message || e.code) + '. Baris yang sudah tersimpan jangan diulang.', 'er'); }
         return; }
       if (!canLoc(loc) || !can('opname')) return say('Hanya Supervisor / Manager ' + LOCS[loc] + ' yang bisa mengimpor stok.', 'er');
       if (!confirm('Simpan ' + R.length + ' item sebagai stok ' + LOCS[loc] + '?\nStok sistem item-item ini diganti angka di file.')) return;
       const ket = ($('sio-ket') ? $('sio-ket').value.trim() : '') || 'Impor stok awal (' + (B.sio.file || 'Excel') + ')', tgl = wibDate(); let n = 0;
-      try { for (const r of R) { await invSave('OPNAME', r.item, r.kg, ket, tgl, {loc, imp:1}, loc === 'PPIC' ? 0 : r.pcs); n++; }
+      try { await qRun(async () => { for (const r of R) { await invSave('OPNAME', r.item, r.kg, ket, tgl, {loc, imp:1}, loc === 'PPIC' ? 0 : r.pcs); n++; } });
         say(n + ' item tersimpan sebagai stok ' + LOCS[loc] + '.', 'ok'); B.sio.rows = null; B.sio.file = ''; render(); }
       catch (e) { say('Gagal setelah ' + n + ' item: ' + (e.message || e.code) + '. Item yang sudah tersimpan tidak perlu diulang.', 'er'); }
       return;
@@ -4473,7 +4478,7 @@ async function act(a, v, k) {
       if (!confirm('Kirim ' + L.length + ' item (' + lnSum(L) + ') dari Finish Good ke ' + LOCS[to] + '?')) return;
       ST.tgl = tgl;
       try {
-        for (const x of L) await invSave('TRF', x.item, x.kg, ket, tgl, {from:'FG', to, st:'KIRIM', lot:x.lot || '', sj, ...(x.lot && katLotFG(x.lot) === KAT_T ? {kat:KAT_T} : {})}, x.pcs);
+        await qRun(async () => { for (const x of L) await invSave('TRF', x.item, x.kg, ket, tgl, {from:'FG', to, st:'KIRIM', lot:x.lot || '', sj, ...(x.lot && katLotFG(x.lot) === KAT_T ? {kat:KAT_T} : {})}, x.pcs); });
         LN.ft = 1; say(L.length + ' item (' + lnSum(L) + ') dikirim ke ' + LOCS[to] + ' — menunggu diterima ' + LOCS[to] + '.', 'ok');
       } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
       return;
