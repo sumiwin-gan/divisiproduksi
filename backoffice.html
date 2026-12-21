@@ -761,6 +761,99 @@ function planPanel() {
       '<p class="mut">Pencapaian = output aktual (lot selesai, produk & jenis sama) ÷ output plan. Rec aktual memakai input bersih (input + sisa awal − sisa akhir). Baris kosong diabaikan. Produk yang dibuat tapi tidak ada di rencana ditandai kuning.</p></div>';
 }
 
+/* ---------- Timbangan langsung (indikator RS232 → kabel USB, Web Serial: Chrome/Edge di laptop/PC) ----------
+   Membaca angka berat terus-menerus dari indikator (mis. Weightronx X110). "Ambil berat" mengisi kg dan menandai baris itu
+   sebagai berat dari timbangan (dr.scl = 1); angka yang diketik manual tidak bertanda. */
+const SCL = {port:null, reader:null, on:false, kg:null, st:false, raw:'', ts:0, hist:[], err:'', got:{}, set:false,
+  baud:+(lsGet('sclBaud') || 9600), rev:lsGet('sclRev') === '1'};
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+const sclOk = () => !!(navigator.serial && window.isSecureContext);
+const sclLive = () => SCL.on && SCL.kg != null && Date.now() - SCL.ts < 3000;
+function sclParse(line) {   // ST,GS,+00063.0kg · wn0063.0kg · =00.3600 (XK3190, angka terbalik) · "   63 kg"
+  const t = String(line).replace(/[\x00-\x1f\x7f]/g, ' ').trim(); if (!t) return null;
+  let s = t, rev = SCL.rev; if (/^=/.test(s)) { rev = true; s = s.slice(1); }
+  const m = s.match(/([-+])?\s*(\d+(?:[.,]\d+)?)/); if (!m) return null;
+  let num = m[2].replace(',', '.'); if (rev) num = num.split('').reverse().join('');
+  let v = parseFloat(num); if (isNaN(v)) return null; if (m[1] === '-' || (rev && /-\s*$/.test(s))) v = -v;
+  const st = /(^|[^A-Z])(US|UNST|MOTION)([^A-Z]|$)/i.test(t) ? false : /(^|[^A-Z])ST([^A-Z]|$)/i.test(t) ? true : null;
+  return {kg:Math.round(v * 1000) / 1000, st};
+}
+function sclLine(l) {
+  const t = String(l).trim(); if (!t) return; SCL.raw = t; const w = sclParse(t); if (!w) return sclPaint();
+  const now = Date.now(); SCL.hist = SCL.hist.filter(h => now - h.t < 1500).concat({t:now, kg:w.kg});
+  SCL.kg = w.kg; SCL.ts = now; SCL.st = w.st != null ? w.st && SCL.hist.every(h => h.kg === w.kg) : SCL.hist.length >= 3 && SCL.hist.every(h => h.kg === w.kg);
+  sclPaint();
+}
+async function sclLoop(p) {
+  const dec = new TextDecoder(); let buf = '';
+  while (SCL.on && p.readable) {
+    const r = p.readable.getReader(); SCL.reader = r;
+    try { for (;;) { const {value, done} = await r.read(); if (done) break; buf += dec.decode(value, {stream:true});
+        const parts = buf.split(/[\r\n\x02\x03]+|(?==)/); buf = parts.pop(); if (buf.length > 60) { parts.push(buf); buf = ''; } parts.forEach(sclLine); } }
+    catch (e) { if (SCL.on) SCL.err = 'Koneksi timbangan terputus (' + (e.message || e) + '). Klik Sambungkan lagi.'; }
+    finally { try { r.releaseLock(); } catch (e) {} }
+    if (!SCL.on) break;
+  }
+  SCL.on = false; sclPaint(1);
+}
+async function sclClose() { const p = SCL.port; SCL.on = false; try { SCL.reader && await SCL.reader.cancel(); } catch (e) {} try { p && await p.close(); } catch (e) {} }
+async function sclConnect(pick) {
+  if (!sclOk()) { SCL.err = 'Browser ini tidak bisa membaca timbangan. Pakai Chrome / Edge di laptop / PC.'; return sclPaint(1); }
+  try {
+    let p = pick ? null : (await navigator.serial.getPorts())[0];
+    if (!p) p = await navigator.serial.requestPort();
+    if (SCL.port) await sclClose();
+    await p.open({baudRate:SCL.baud, dataBits:8, stopBits:1, parity:'none'});
+    SCL.port = p; SCL.on = true; SCL.err = ''; SCL.kg = null; SCL.raw = ''; SCL.hist = []; sclPaint(1); sclLoop(p);
+    setTimeout(() => { if (SCL.on && !SCL.raw) { SCL.err = 'Tersambung, tapi belum ada data dari indikator. Cek baud rate (⚙) dan pastikan output RS232 indikator diset continuous.'; sclPaint(1); } }, 4000);
+  } catch (e) { SCL.on = false; SCL.err = e.name === 'NotFoundError' ? 'Belum ada port yang dipilih. Pastikan kabel USB timbangan tercolok, lalu pilih port-nya.' : e.name === 'InvalidStateError' ? 'Port sedang dipakai program lain (mis. aplikasi timbangan lain). Tutup program itu dulu.' : 'Gagal membuka timbangan: ' + (e.message || e); sclPaint(1); }
+}
+if (navigator.serial) navigator.serial.addEventListener('disconnect', e => { if (e.target === SCL.port || e.port === SCL.port) { SCL.on = false; SCL.err = 'Kabel timbangan dicabut.'; sclPaint(1); } });
+function sclView() {
+  const live = sclLive(), c = live ? (SCL.st ? '#16a34a' : '#f59e0b') : SCL.on ? '#94a3b8' : '#dc2626';
+  return '<div class="scl-top"><span class="scl-dot" style="background:' + c + '"></span><b>Timbangan</b><small>' + (live ? (SCL.st ? 'stabil' : 'belum stabil, tunggu…') : SCL.on ? 'tersambung · menunggu data' : 'belum tersambung') + '</small></div>' +
+    '<div class="scl-kg" style="color:' + (live ? (SCL.st ? 'inherit' : '#b45309') : '#94a3b8') + '">' + (live ? fmt(SCL.kg) : '—') + ' <small>kg</small></div>';
+}
+function sclInner() {
+  const live = sclLive();
+  return '<div class="scl-v">' + sclView() + '</div>' + (SCL.err ? '<div class="scl-er">' + esc(SCL.err) + '</div>' : '') +
+    '<div class="scl-bt">' + (SCL.on ? '<button type="button" data-scl="take" class="scl-take"' + (live && SCL.st && SCL.kg > 0 ? '' : ' disabled') + '>⚖ Ambil berat</button>' : '<button type="button" data-scl="con" class="scl-take">Sambungkan timbangan</button>') +
+    '<button type="button" data-scl="set" class="scl-g" title="Pengaturan timbangan">⚙</button></div>' +
+    (SCL.set ? '<div class="scl-set"><label>Baud rate <select data-scl="baud">' + [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map(b => '<option' + (b === SCL.baud ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label>' +
+      '<label><input type="checkbox" data-scl="rev"' + (SCL.rev ? ' checked' : '') + '> Angka terbalik</label><button type="button" data-scl="pick">Ganti port</button>' + (SCL.on ? '<button type="button" data-scl="off">Putuskan</button>' : '') +
+      '<div class="scl-raw">Data mentah terakhir: <code>' + esc(SCL.raw || '—') + '</code><br><small>Kalau angka di sini tidak sama dengan indikator, foto bagian ini dan kirim ke admin sistem.</small></div></div>' : '');
+}
+const sclBox = tg => sclOk() ? '<div class="sclb" data-tg="' + tg + '">' + sclInner() + '</div>' : '';
+function sclPaint(full) {
+  document.querySelectorAll('.sclb').forEach(el => { if (full) { el.innerHTML = sclInner(); return; }
+    const v = el.querySelector('.scl-v'); if (v) v.innerHTML = sclView(); const b = el.querySelector('[data-scl=take]'); if (b) b.disabled = !(sclLive() && SCL.st && SCL.kg > 0); });
+}
+setInterval(() => { if (SCL.on) sclPaint(); }, 1000);   // data berhenti mengalir → tampilan ikut kosong
+const sclFrom = id => { const el = document.getElementById(id); return !!(el && SCL.got[id] != null && +el.value === SCL.got[id]); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-scl]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return; e.preventDefault(); e.stopPropagation();
+  const k = b.dataset.scl, box = b.closest('.sclb');
+  if (k === 'con') return sclConnect(false); if (k === 'pick') return sclConnect(true);
+  if (k === 'off') { sclClose().then(() => sclPaint(1)); return; }
+  if (k === 'set') { SCL.set = !SCL.set; return sclPaint(1); }
+  if (k === 'take') { if (!(sclLive() && SCL.st && SCL.kg > 0)) return; sclTake(box ? box.dataset.tg : '', SCL.kg); }
+}, true);
+document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.scl; if (!k) return;
+  if (k === 'baud') { SCL.baud = +e.target.value || 9600; lsSet('sclBaud', SCL.baud); if (SCL.on) sclConnect(false); }
+  if (k === 'rev') { SCL.rev = e.target.checked; lsSet('sclRev', SCL.rev ? '1' : '0'); } }, true);
+const SCL_CSS = '.sclb{border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;margin:10px 0;background:#f8fafc}.scl-top{display:flex;align-items:center;gap:8px}.scl-top small{color:#64748b}.scl-dot{width:10px;height:10px;border-radius:50%;display:inline-block}' +
+  '.scl-kg{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0 6px}.scl-kg small{font-size:14px;font-weight:600}.scl-bt{display:flex;gap:8px}.scl-take{flex:1;background:#15803d;color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;font-size:15px}' +
+  '.scl-take:disabled{background:#94a3b8;cursor:not-allowed}.scl-g{width:auto;border:1px solid #cbd5e1;background:#fff;border-radius:10px;padding:8px 12px;cursor:pointer}.scl-er{color:#b91c1c;font-size:13px;margin:4px 0 8px}' +
+  '.scl-set{margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px}.scl-set label{display:flex;gap:6px;align-items:center;margin:0}.scl-set select{width:auto;padding:4px 8px}.scl-set button{width:auto;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 10px;cursor:pointer}' +
+  '.scl-raw{width:100%;color:#475569}.scl-raw code{background:#e2e8f0;padding:1px 6px;border-radius:4px;word-break:break-all}.scl-tag{color:#15803d;font-weight:700}' +
+  'body[data-theme=dark] .sclb{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.15)}';
+(() => { const s = document.createElement('style'); s.textContent = SCL_CSS; document.head.appendChild(s); })();
+function sclTake(tg, kg) {   // Backoffice Kirim Barang: isi kg ke baris pertama yang kg-nya masih kosong
+  if (tg !== 'po') return; const n = LN.po || 1; let i = 0; while (i < n && $('pokg' + i) && $('pokg' + i).value !== '') i++;
+  if (i >= n || !$('pokg' + i)) return sayK('Semua baris sudah terisi. Klik "+ Tambah baris" dulu, lalu Ambil berat lagi.', 'er');
+  const el = $('pokg' + i); el.value = kg; SCL.got['pokg' + i] = kg; el.style.background = '#dcfce7'; setTimeout(() => { el.style.background = ''; }, 1500);
+  sayK('Berat ' + fmt(kg) + ' kg dari timbangan masuk ke baris ' + (i + 1) + (($('pob' + i) || {}).value ? '' : ' — pilih materialnya'), 'ok');
+}
 /* ---------- Rencana Kirim ke Produksi (PPIC): material apa, berapa kg, untuk tungku mana, per tanggal & shift ----------
    Disimpan sebagai kind 'rpt' jenis 'KPLAN', satu dokumen per tanggal+shift (id kplan-TGL-SHIFT), dr.L = [{t:tungku, m:material, kg}].
    Realisasi = kiriman PPIC → Produksi (stok TRF from PPIC to PROD) di tanggal & shift yang sama, per material (kiriman tidak mencatat tungku). */
@@ -1992,9 +2085,9 @@ function ppOutPanel() {
       field('Truk', trukInp('po-truk')) + field('Rit', '<input id="po-rit" type="number" step="1" placeholder="1">') +
       field('PO customer (kalau dijual ke customer)', selPo('po-po')) +
       (itemsAt('PPIC').some(n => ppicTol(n) > 0.0001) ? field('Ambil dari stok', '<select id="po-kat"><option value="">NON TOLLING (stok sendiri)</option><option value="TOLLING">TOLLING (titipan customer)</option></select>') : '') +
-      field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
+      field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + sclBox('po') + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
-    '<div class="card"><h2>Riwayat pengiriman · ' + hrLbl('ppOut') + '</h2>' + hrBar('ppOut') + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '</div>';
+    '<div class="card"><h2>Riwayat pengiriman · ' + hrLbl('ppOut') + '</h2>' + hrBar('ppOut') + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + (stDr(d).scl ? ' <span class="scl-tag" title="Berat diambil langsung dari timbangan">⚖</span>' : '') + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '<p class="mut" style="margin-bottom:0"><span class="scl-tag">⚖</span> = berat diambil langsung dari timbangan (tanpa ketik manual).</p></div>';
 }
 
 /* =====================================================================
@@ -3535,7 +3628,7 @@ const loginPanel = () => { if (!usersLoaded) loadUsers();
   const lock = urlDiv(), dn = (DIVS.find(x => x[0] === B.loginDiv) || [])[1] || '', cc = SLG_COL[B.loginDiv] || SLG_COL.ALL;
   return '<section class="lgL"><div class="card">' + (lock ? '<div class="lgHd"><div class="ic" style="background:' + cc[1] + ';color:' + cc[3] + '">' + cc[4] + '</div><div><b>Login ' + esc(dn) + '</b><small>' + (lock === 'ALL' ? 'Factory Manager / Admin Sistem' : 'Hanya akun divisi ' + esc(dn)) + '</small></div></div>' :
     '<h2>Login Backoffice</h2><label>Divisi</label><div class="chips divpick">' + DIVS.map(([d, n]) => '<button class="c' + (B.loginDiv === d ? ' on' : '') + '" data-a="pickdiv" data-v="' + d + '">' + n + '</button>').join('') + '</div>') +
-  (UL.length ? '<label>Nama</label><div class="roles">' + UL.map(u => '<button class="role' + (B.loginUser === u.id ? ' on' : '') + '" data-a="pickuser" data-v="' + u.id + '">' + avatar(u.role, 46) + '<b>' + esc(u.nama) + '</b><small class="mut" style="display:block;font-size:11px">' + esc(roleName(u.role)) + '</small></button>').join('') + '</div>' : '') +
+  (UL.length ? '<label>Nama</label><div class="roles">' + UL.map(u => '<button class="role' + (B.loginUser === u.id ? ' on' : '') + '" data-a="pickuser" data-v="' + u.id + '">' + avatar(u.role, 46, u.id) + '<b>' + esc(u.nama) + '</b><small class="mut" style="display:block;font-size:11px">' + esc(roleName(u.role)) + '</small></button>').join('') + '</div>' : '') +
   (USERS_OFF ? (UL.length ? '' : '<p class="mut">Belum ada akun di divisi ini. Minta Admin Sistem membuatkan akun di menu Pengguna.</p>') + (B.loginDiv === 'ALL' ? '<p class="mut" style="margin:8px 0 0"><a href="#" data-a="pickrole" data-v="ADM">Masuk darurat sebagai Admin Sistem (PIN jabatan)</a></p>' : '') :
     '<label>' + (UL.length ? 'Atau pakai PIN jabatan (bersama)' : 'Jabatan') + '</label><div class="roles">' +
     ROLES.filter(r => r[2] === B.loginDiv).map(([id, n, d, j]) => '<button class="role' + (B.loginRole === id && !B.loginUser ? ' on' : '') + '" data-a="pickrole" data-v="' + id + '">' + avatar(id, 46) + '<b>' + esc(d === 'ALL' ? roleName(id) : (JAB[j] || n)) + '</b></button>').join('') + '</div>') +
@@ -3814,7 +3907,7 @@ function renderCore() {
   const tabPerm = {mst:'master', settings:'settings', pin:'pin'}[B.tab];
   if (tabPerm && !can(tabPerm)) B.tab = 'lap';
   if (loggedIn() && !tabOk(B.tab)) B.tab = homeTab();
-  $('who').innerHTML = loggedIn() ? avatar(role, 34) + '<span><b>' + esc(ME && ME.nama ? ME.nama : roleName(role)) + '</b><small>' + (ME && ME.nama ? esc(roleName(role)) : 'Klik untuk ganti foto') + '</small></span>' : '';
+  $('who').innerHTML = loggedIn() ? avatar(role, 34, ME && ME.id) + '<span><b>' + esc(ME && ME.nama ? ME.nama : roleName(role)) + '</b><small>' + esc(ME && ME.nama ? roleName(role) + ' · klik untuk ganti foto' : 'Klik untuk ganti foto') + '</small></span>' : '';
   if (!loggedIn()) {
     app.className = 'lgmode';
     app.innerHTML = loginPanel() + (dbOk === null ? '<div class="msg" style="position:fixed;left:16px;bottom:16px">Memuat…</div>' : '') + msg; sloganTick();
@@ -3926,7 +4019,8 @@ const whoName = () => ME && ME.nama ? ME.nama + ' (' + roleName(role) + ')' : ro
 async function loadUsers() { try { const r = await Auth.req({action:'users'}); if (r && r.ok) { USERS = r.users || []; USERS_OFF = !!r.sharedOff; usersLoaded = true; render(); } } catch (e) {} }
 const can = p => !!(role && PERMS[p] && PERMS[p]());
 const loggedIn = () => admin && !!role;
-const avatar = (id, size) => { const ph = (cfg.rolePhotos || {})[id]; return '<span class="av" style="width:' + size + 'px;height:' + size + 'px">' + (ph ? '<img src="' + esc(ph) + '" alt="">' : esc(roleName(id).split(' ').slice(0, 2).map(w => w[0]).join(''))) + '</span>'; };
+/* Foto profil: PIN jabatan bersama → rolePhotos[jabatan]; akun per orang → rolePhotos['U:'+id] (terpisah, tidak ikut mengganti foto jabatan) */
+const avatar = (id, size, uid) => { const ph = (cfg.rolePhotos || {})[uid ? 'U:' + uid : id]; return '<span class="av" style="width:' + size + 'px;height:' + size + 'px">' + (ph ? '<img src="' + esc(ph) + '" alt="">' : esc(roleName(id).split(' ').slice(0, 2).map(w => w[0]).join(''))) + '</span>'; };
 
 /* Kecilkan foto di HP/PC sebelum dikirim (supaya cepat & muat di Google Sheets) */
 async function compressImage(file, maxDim, maxChars) {
@@ -4092,7 +4186,7 @@ async function act(a, v, k) {
     case 'photo': {
       if (!loggedIn()) return;
       const f = await pickFile(); if (!f) return;
-      try { const url = await compressImage(f, 160, 9000); cfg = {...cfg, rolePhotos:{...(cfg.rolePhotos || {}), [role]:url}}; return saveCfg('Foto profil ' + roleName(role) + ' tersimpan.'); }
+      try { const url = await compressImage(f, 160, 9000); const key = ME && ME.id ? 'U:' + ME.id : role; cfg = {...cfg, rolePhotos:{...(cfg.rolePhotos || {}), [key]:url}}; return saveCfg('Foto profil ' + (ME && ME.id ? ME.nama : roleName(role)) + ' tersimpan.'); }
       catch (e) { return say('Foto tidak bisa dibaca.', 'er'); }
     }
     case 'tab': document.body.classList.remove('mnav'); B.tab = v; window.scrollTo(0, 0); return render();
@@ -4552,10 +4646,10 @@ async function act(a, v, k) {
       try {
         for (const x of L) {
           if (a === 'ppin') await invSave('MASUK', x.item, x.kg, ket, tgl, {loc:'PPIC', src:SRC_BY_JENIS[j] || 'BELI', pihak:pih, sj, ...(x.sj ? {kgSJ:x.sj} : {})});
-          else if (pih === '__PROD') await invSave('TRF', x.item, x.kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj, truk:g('truk'), rit:g('rit'), ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {})});
-          else await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj:sjOut, truk:g('truk'), rit:g('rit'), po:g('po') || autoPo(pih, x.item), ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {})});
+          else if (pih === '__PROD') await invSave('TRF', x.item, x.kg, ket, tgl, {from:'PPIC', to:'PROD', st:'KIRIM', sj, truk:g('truk'), rit:g('rit'), ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {}), ...(a === 'ppout' && sclFrom(p + 'kg' + x.i) ? {scl:1} : {})});
+          else await invSave('KELUAR', x.item, x.kg, ket, tgl, {loc:'PPIC', src:j === 'PT' ? 'PT' : 'JUAL', pihak:pih, sj:sjOut, truk:g('truk'), rit:g('rit'), po:g('po') || autoPo(pih, x.item), ...kOut, ...(isTolMat(x.item) ? {kat:KAT_T} : {}), ...(sclFrom(p + 'kg' + x.i) ? {scl:1} : {})});
         }
-        LN[p] = 1;
+        LN[p] = 1; if (a === 'ppout') SCL.got = {};
         say(a === 'ppin' ? L.length + ' item (' + lnSum(L) + ') dari ' + pih + ' tersimpan. Stok PPIC bertambah.'
           : L.length + ' item (' + lnSum(L) + ') dikirim ke ' + (pih === '__PROD' ? 'Produksi (menunggu diterima)' : pih) + '. Stok PPIC berkurang.', 'ok');
       } catch (er) { say('Gagal menyimpan: ' + (er.message || er.code), 'er'); }
