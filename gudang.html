@@ -383,8 +383,19 @@ function vIn() {
     fld('Dari (supplier / PT / customer tolling)', sel('pih', [...mitraOf(['Supplier']).map(n => [n, n + ' · Supplier']), ...mitraOf(['PT']).map(n => [n, n + ' · PT lain']), ...mitraOf(['Customer']).map(n => [n, n + ' · Tolling'])])) +
     fld('No. Surat Jalan', inp('sj')) + fld('Keterangan', inp('ket', ' placeholder="opsional"')) + '</div><div class="card">' + itemList({lbl:'Bahan yang diterima', unit:'bahan'}) + '</div><div class="card">' + fotoBox() + '</div>' + footBtn('Simpan Penerimaan', 'savein');
 }
+/* Rencana kirim PPIC → Produksi (diisi PPIC di Backoffice, menu Rencana Kirim ke Produksi). Panduan saat mengirim: rencana vs sudah terkirim shift ini. */
+function kplanCard() {
+  const tgl = wibDate(), sh = String(shiftNow().shift), d = rptDocs.filter(x => x.jenis === 'KPLAN' && x.tgl === tgl && String(x.shift) === sh).sort((a, b) => (+b.ts || 0) - (+a.ts || 0))[0];
+  const L = d ? ((d.dr && d.dr.L) || []).filter(x => x && x.m && +x.kg > 0) : []; if (!L.length) return '';
+  const S = {}; stoks.filter(x => x.jenis === 'TRF' && stDr(x).from === 'PPIC' && stDr(x).to === 'PROD' && !['BATAL','TOLAK'].includes(stDr(x).st) && x.tgl === tgl && String(x.shift) === sh).forEach(x => { const m = stDr(x).bahan; S[m] = (S[m] || 0) + (+x.kg || 0); });
+  const M = {}; L.forEach(x => { const o = M[x.m] = M[x.m] || {m:x.m, kg:0, t:[]}; o.kg += +x.kg; if (x.t && !o.t.includes(x.t)) o.t.push(x.t); });
+  const R = Object.values(M).sort((a, b) => b.kg - a.kg), tp = R.reduce((a, x) => a + x.kg, 0), ts = R.reduce((a, x) => a + Math.min(S[x.m] || 0, x.kg), 0);
+  return '<div class="card"><h3 style="margin:0 0 4px">Rencana kirim ke Produksi</h3><div class="mut sm">' + dmy(tgl) + ' · Shift ' + sh + ' · terkirim ' + fmt(ts) + ' / ' + fmt(tp) + ' kg (' + (tp ? Math.round(100 * ts / tp) : 0) + '%)</div>' +
+    R.map((x, i) => { const s2 = S[x.m] || 0, sisa = Math.max(0, x.kg - s2), stk = invOf(x.m, 'PPIC').kg, c = s2 >= x.kg - 0.0001 ? '#15803d' : s2 > 0 ? '#b45309' : '#dc2626';
+      return '<div class="it"><span class="no">' + (i + 1) + '</span><div class="nm"><b>' + esc(itemLbl(x.m)) + (isTolMat(x.m) ? ' · <span style="color:#7c3aed">TOLLING</span>' : '') + '</b><small>' + (x.t.length ? esc(x.t.join(', ')) + ' · ' : '') + 'terkirim ' + fmt(s2) + ' / ' + fmt(x.kg) + ' kg' + (sisa > stk + 0.0001 ? ' · <b style="color:#dc2626">stok kurang (' + fmt(stk) + ' kg)</b>' : '') + '</small></div><span class="kg" style="color:' + c + '">' + (sisa > 0 ? 'sisa ' + fmt(sisa) : '✓ selesai') + '</span></div>'; }).join('') + '</div>';
+}
 function vOut() {
-  return head('Kirim Barang', 'Dari gudang PPIC') + '<div class="card">' + fld('Tanggal', inp('tgl', ' type="date"')) +
+  return head('Kirim Barang', 'Dari gudang PPIC') + kplanCard() + '<div class="card">' + fld('Tanggal', inp('tgl', ' type="date"')) +
     fld('Tujuan', sel('pih', [['__PROD', 'PRODUKSI (internal)'], ...mitraOf(['PT']).map(n => [n, n + ' · PT lain']), ...mitraOf(['Customer']).map(n => [n, n + ' · Customer'])])) +
     '<div class="two"><div>' + fld('Truk', inp('truk', ' list="trl" autocomplete="off" placeholder="mis. Truk GAN"')) + '</div><div>' + fld('Rit', inp('rit', ' type="number" inputmode="numeric" placeholder="1"')) + '</div></div><datalist id="trl">' + trukList().map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>' +
     (ppicHasTol() ? fld('Ambil dari stok', sel('kat', [[KAT_T, 'TOLLING (titipan customer)']], 'NON TOLLING (stok sendiri)')) : '') +

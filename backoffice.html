@@ -760,6 +760,66 @@ function planPanel() {
       (ed ? '<div style="margin-top:14px;max-width:260px"><button class="p" data-a="plansave">Simpan rencana</button></div>' : '') +
       '<p class="mut">Pencapaian = output aktual (lot selesai, produk & jenis sama) ÷ output plan. Rec aktual memakai input bersih (input + sisa awal − sisa akhir). Baris kosong diabaikan. Produk yang dibuat tapi tidak ada di rencana ditandai kuning.</p></div>';
 }
+
+/* ---------- Rencana Kirim ke Produksi (PPIC): material apa, berapa kg, untuk tungku mana, per tanggal & shift ----------
+   Disimpan sebagai kind 'rpt' jenis 'KPLAN', satu dokumen per tanggal+shift (id kplan-TGL-SHIFT), dr.L = [{t:tungku, m:material, kg}].
+   Realisasi = kiriman PPIC → Produksi (stok TRF from PPIC to PROD) di tanggal & shift yang sama, per material (kiriman tidak mencatat tungku). */
+const KR = {tgl:'', shift:'', n:0, draft:null};
+const kplanId = (tgl, sh) => ('kplan-' + tgl + '-' + sh).replace(/[^A-Za-z0-9-]/g, '-');
+const kplanOf = (tgl, sh) => rptDocs.filter(d => d.jenis === 'KPLAN' && d.tgl === tgl && String(d.shift) === String(sh)).sort((a, b) => (+b.ts || 0) - (+a.ts || 0))[0];
+const kplanLines = d => d ? (pdr(d).L || []).filter(x => x && x.m && +x.kg > 0).map(x => ({t:x.t || '', m:x.m, kg:+x.kg})) : [];
+const kplanSent = (tgl, sh) => { const o = {}; stoks.filter(d => d.jenis === 'TRF' && stDr(d).from === 'PPIC' && stDr(d).to === 'PROD' && !['BATAL','TOLAK'].includes(stDr(d).st) && d.tgl === tgl && String(d.shift) === String(sh))
+  .forEach(d => { const m = stDr(d).bahan; if (m) o[m] = (o[m] || 0) + (+d.kg || 0); }); return o; };
+function kplanReal(tgl, sh) {   // per material: rencana, terkirim, stok PPIC sekarang
+  const L = kplanLines(kplanOf(tgl, sh)), S = kplanSent(tgl, sh), M = {};
+  L.forEach(x => { const o = M[x.m] = M[x.m] || {m:x.m, plan:0, t:[]}; o.plan += x.kg; if (x.t && !o.t.includes(x.t)) o.t.push(x.t); });
+  Object.keys(S).forEach(m => { M[m] = M[m] || {m, plan:0, t:[], extra:1}; });
+  return Object.values(M).map(o => { const sent = S[o.m] || 0, stok = Math.max(0, invOf(o.m, 'PPIC').kg), sisa = Math.max(0, o.plan - sent); return {...o, sent, stok, sisa, kurang:Math.max(0, sisa - stok)}; })
+    .sort((a, b) => b.plan - a.plan || a.m.localeCompare(b.m));
+}
+function kplanAuto(tgl, sh) {   // dari Rencana Produksi: input plan tiap tungku × resep material (menu MRP) + bahan tambahan
+  const out = [], miss = [];
+  cfg.tungku.forEach(t => { const acc = {};
+    planLines(planOf(tgl, sh, t)).forEach(y => { if (!(y.ip > 0) || !y.alloy) return; const pl = alloyPlan(y.alloy);
+      if (!pl.mix.length) { miss.push(t + ' · ' + y.alloy); return; }
+      pl.mix.forEach(([m, r]) => { acc[m] = (acc[m] || 0) + y.ip * r; }); pl.add.forEach(([m, r]) => { acc[m] = (acc[m] || 0) + y.ip * r; }); });
+    Object.entries(acc).map(([m, kg]) => ({t, m, kg:Math.round(kg)})).filter(x => x.kg >= 1).sort((a, b) => b.kg - a.kg).forEach(x => out.push(x)); });
+  return {L:out, miss};
+}
+const kplanRead = () => { const L = []; for (let i = 0; i < KR.n; i++) { const g = k => $('kp-' + k + i); if (!g('m')) continue; L.push({t:g('t').value, m:g('m').value, kg:g('kg').value}); } return L; };
+function kplanPanel() {
+  if (!KR.tgl) KR.tgl = wibDate(); if (!KR.shift) KR.shift = String(shiftNow().shift);
+  if (!SHIFTS.includes(KR.shift)) KR.shift = SHIFTS[0];
+  const tgl = KR.tgl, sh = KR.shift, ed = canLoc('PPIC'), doc = kplanOf(tgl, sh), saved = kplanLines(doc);
+  const L0 = KR.draft || saved.map(x => ({...x})), n = ed ? Math.max(L0.length + 3, 8) : L0.length; KR.n = n;
+  const Ls = [...L0, ...Array(Math.max(0, n - L0.length)).fill(null)].slice(0, n), R = kplanReal(tgl, sh);
+  const mats = [...new Set([...itemsFor('PPIC'), ...L0.filter(Boolean).map(x => x.m)])], tks = [...new Set([...cfg.tungku, ...L0.filter(Boolean).map(x => x.t).filter(Boolean)])];
+  const tPlan = R.reduce((a, x) => a + x.plan, 0), tSent = R.reduce((a, x) => a + (x.plan ? Math.min(x.sent, x.plan) : 0), 0), tAll = R.reduce((a, x) => a + x.sent, 0), kur = R.filter(x => x.kurang > 0);
+  const pc = (a, b) => b ? Math.round(100 * a / b) + '%' : '—', col2 = (a, b) => !b ? 'inherit' : a >= b - 0.0001 ? '#15803d' : a > 0 ? '#b45309' : '#dc2626';
+  const opt = (a, v, e0) => '<option value="">' + e0 + '</option>' + a.map(x => '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x === v || !cfg.material.includes(x) && !cfg.tambah.includes(x) ? x : itemLbl(x)) + '</option>').join('');
+  const stokTd = m => { if (!m) return '<td></td>'; const s = invOf(m, 'PPIC').kg, need = L0.filter(x => x && x.m === m).reduce((a, x) => a + (+x.kg || 0), 0), r = R.find(z => z.m === m), sisa = Math.max(0, need - (r ? r.sent : 0));
+    return '<td class="n"' + (sisa > s + 0.0001 ? ' style="color:#dc2626;font-weight:700" title="Sisa rencana ' + fmt(sisa) + ' kg melebihi stok"' : '') + '>' + fmt(s) + (sisa > s + 0.0001 ? ' ⚠' : '') + '</td>'; };
+  const rowsH = Ls.map((x, i) => { const z = x || {t:'', m:'', kg:''};
+    return '<tr><td class="n mut">' + (i + 1) + '</td>' + (ed ? '<td><select id="kp-t' + i + '" style="min-width:110px">' + opt(tks, z.t, '— semua / umum —') + '</select></td><td><select id="kp-m' + i + '" style="min-width:170px">' + opt(mats, z.m, '') + '</select></td><td class="n"><input id="kp-kg' + i + '" type="number" step="any" value="' + esc(z.kg === '' ? '' : z.kg) + '" style="width:100px;text-align:right"></td>'
+      : '<td>' + esc(z.t || '—') + '</td><td><b>' + esc(itemLbl(z.m)) + '</b>' + (isTolMat(z.m) ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(z.kg) + '</td>') + stokTd(z.m) +
+      (ed ? '<td><button class="s" data-a="kpdel" data-v="' + i + '" style="width:auto;padding:4px 10px" title="Hapus baris">×</button></td>' : '') + '</tr>'; }).join('');
+  const days = [], d0 = new Date(tgl + 'T00:00'); for (let k = 6; k >= 0; k--) { const d = new Date(d0); d.setDate(d.getDate() - k); days.push(ymd(d)); }
+  const hist = days.flatMap(dd => SHIFTS.map(s2 => { const r2 = kplanReal(dd, s2), p = r2.reduce((a, x) => a + x.plan, 0), sOk = r2.reduce((a, x) => a + (x.plan ? Math.min(x.sent, x.plan) : 0), 0), sAll = r2.reduce((a, x) => a + x.sent, 0); return {dd, s2, p, sOk, sAll}; })).filter(x => x.p || x.sAll).reverse();
+  return '<div class="hero"><h2>Rencana Kirim ke Produksi</h2><p>Rencana material yang dikirim PPIC ke Produksi per tanggal & shift (untuk tungku mana, berapa kg). Realisasi dihitung otomatis dari <b>Kirim Barang → Produksi</b> (Backoffice & HP) di tanggal & shift yang sama. Rencana ini juga tampil di HP gudang PPIC saat mengirim.</p></div>' +
+    '<div class="card noprint"><div class="row"><div><label>Tanggal</label><input type="date" id="kp-tgl" value="' + esc(tgl) + '"></div><div><label>Shift</label><select id="kp-sh">' + SHIFTS.map(x => '<option value="' + x + '"' + (x === sh ? ' selected' : '') + '>Shift ' + x + '</option>').join('') + '</select></div></div>' +
+      (ed ? '<div class="chips"><button class="s" data-a="kpauto">Isi otomatis dari Rencana Produksi</button><button class="s" data-a="tab" data-v="plan">Buka Rencana Produksi</button><button class="s" data-a="tab" data-v="mrp">Resep material (MRP)</button></div>' : '') + '</div>' +
+    '<div class="sum">' + [['Rencana kirim', fmt(tPlan) + ' kg'], ['Terkirim (sesuai rencana)', fmt(tSent) + ' kg'], ['Pencapaian', '<span style="color:' + col2(tSent, tPlan) + '">' + pc(tSent, tPlan) + '</span>'], ['Total terkirim shift ini', fmt(tAll) + ' kg'], ['Material stok kurang', '<span style="color:' + (kur.length ? '#dc2626' : 'inherit') + '">' + kur.length + '</span>']].map(z => '<div><b>' + z[1] + '</b><span>' + z[0] + '</span></div>').join('') + '</div>' +
+    (kur.length ? '<div class="msg er">Stok PPIC tidak cukup untuk sisa rencana: <b>' + kur.map(x => esc(itemLbl(x.m)) + ' kurang ' + fmt(x.kurang) + ' kg').join(', ') + '</b></div>' : '') +
+    '<div class="card"><h2>Rencana ' + dmy(tgl) + ' · Shift ' + sh + (doc ? ' <small class="mut" style="font-weight:400">· disimpan ' + esc((doc.crew || []).join(', ')) + '</small>' : '') + (KR.draft ? ' <span class="badge" style="background:#f59e0b">belum disimpan</span>' : '') + '</h2>' +
+      (n ? '<div class="tw">' + tb([['No', 1], ['Tungku tujuan'], ['Material'], ['Rencana (kg)', 1], ['Stok PPIC (kg)', 1], ...(ed ? [['']] : [])], rowsH) + '</div>' : '<p class="mut">Belum ada rencana kirim untuk tanggal & shift ini.</p>') +
+      (ed ? '<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="s" data-a="kpadd" style="width:auto">+ Tambah 5 baris</button>' + (KR.draft ? '<button class="s" data-a="kpreset" style="width:auto">Batalkan perubahan</button>' : '') + '<button class="p" data-a="kpsave" style="width:auto">Simpan rencana</button></div>' : '') +
+      '<p class="mut" style="margin-bottom:0">Baris tanpa material atau kg diabaikan. Stok PPIC berwarna merah ⚠ = sisa rencana material itu (setelah dikurangi yang sudah terkirim) melebihi stok sekarang. Isi otomatis memakai input plan tiap tungku di Rencana Produksi × resep material (setting resep di menu MRP, atau histori ' + HIST_DAYS + ' hari).</p></div>' +
+    '<div class="card"><h2>Realisasi per material · ' + dmy(tgl) + ' Shift ' + sh + '</h2>' + (R.length ? '<div class="tw">' + tb([['Material'], ['Tungku'], ['Rencana (kg)', 1], ['Terkirim (kg)', 1], ['Sisa (kg)', 1], ['Pencapaian', 1], ['Stok PPIC (kg)', 1]],
+      R.map(x => '<tr' + (x.extra ? ' style="background:#fffbeb"' : '') + '><td><b>' + esc(itemLbl(x.m)) + '</b>' + (isTolMat(x.m) ? ' ' + katTag(KAT_T) : '') + '</td><td>' + esc(x.extra ? 'tidak ada di rencana' : x.t.join(', ') || '—') + '</td><td class="n">' + fmt(x.plan) + '</td><td class="n"><b style="color:' + col2(x.sent, x.plan) + '">' + fmt(x.sent) + '</b></td><td class="n">' + (x.plan ? fmt(x.sisa) : '') + '</td><td class="n"><b style="color:' + col2(x.sent, x.plan) + '">' + pc(x.sent, x.plan) + '</b></td><td class="n"' + (x.kurang > 0 ? ' style="color:#dc2626;font-weight:700"' : '') + '>' + fmt(x.stok) + (x.kurang > 0 ? ' ⚠' : '') + '</td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada rencana maupun kiriman ke Produksi.</p>') +
+      '<p class="mut" style="margin-bottom:0"><b style="color:#15803d">Hijau</b> = terkirim sesuai / lewat rencana, <b style="color:#b45309">oranye</b> = baru sebagian, <b style="color:#dc2626">merah</b> = belum dikirim. Baris kuning = dikirim tapi tidak ada di rencana. Kiriman yang ditolak / dibatalkan tidak dihitung.</p></div>' +
+    '<div class="card"><h2>7 hari terakhir</h2>' + (hist.length ? '<div class="tw">' + tb([['Tanggal'], ['Shift', 1], ['Rencana (kg)', 1], ['Terkirim sesuai rencana (kg)', 1], ['Pencapaian', 1], ['Total terkirim (kg)', 1], ['']],
+      hist.map(x => '<tr><td>' + dmy(x.dd) + '</td><td class="n">' + x.s2 + '</td><td class="n">' + fmt(x.p) + '</td><td class="n">' + fmt(x.sOk) + '</td><td class="n"><b style="color:' + col2(x.sOk, x.p) + '">' + pc(x.sOk, x.p) + '</b></td><td class="n">' + fmt(x.sAll) + '</td><td><button class="s" data-a="kpgo" data-v="' + x.dd + '" data-k="' + x.s2 + '" style="width:auto;padding:4px 10px">Lihat</button></td></tr>').join('')) + '</div>' : '<p class="mut">Belum ada data.</p>') + '</div>';
+}
 /* ---------- Tahapan proses ---------- */
 const procLog = r => Array.isArray(r.dr?.process) ? r.dr.process : [];
 const liveStage = r => r.js ? 'SELESAI' : (procLog(r).slice(-1)[0]?.[0] || 'CHARGING');
@@ -3519,6 +3579,7 @@ const NAV_IC = {
   invPROD:'<path d="M3 21h18"/><path d="M5 21V10l5 3V10l5 3V6h4v15"/>',
   invFG:'<path d="M3 7h13v10H3z"/><path d="M16 10h4l1 3v4h-5"/><circle cx="7" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/>',
   stok:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  kplan:'<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/><path d="M6 3h6"/>',
   plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h3M8 17h6"/>',
   lap:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   prod:'<path d="M3 3v18h18"/><path d="M7 16v-5M12 16V7M17 16v-8"/>',
@@ -3631,6 +3692,7 @@ function tabOk(t) {
   if (t === 'rSort') return canLoc('PPIC');
   if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
   if (t === 'plan') return PROD_ROLE() || myDiv() === 'PPIC';
+  if (t === 'kplan') return PROD_ROLE() || canLoc('PPIC');   // rencana kirim PPIC → Produksi: diisi PPIC, dilihat Produksi
   if (t === 'settings') return can('settings'); if (t === 'mst') return can('master');
   return PROD_ROLE();
 }
@@ -3657,7 +3719,7 @@ function navHtml() {
   return '<aside class="nav"><strong><i></i>' + esc(document.title.includes('GAN') ? 'GAN' : 'SWM') + ' · ' + esc(allDiv() ? 'SEMUA DIVISI' : myDiv() === 'PPIC' ? 'PPIC' : myDiv() === 'FG' ? 'FINISH GOOD' : myDiv() === 'QC' ? 'QUALITY CONTROL' : 'PRODUKSI') + '</strong><input class="msrch" id="msrch" placeholder="🔍 Cari menu…" autocomplete="off">' + b('cari', 'Pencarian') + b('lap', 'Dashboard') +
     divs +
     (tabOk('po') || tabOk('rplan') ? '<small>DELIVERY</small>' + b('po', 'PO Customer') + b('rplan', 'Rencana Kirim & Datang') + b('sj', 'Surat Jalan') : '') +
-    (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
+    (P || myDiv() === 'PPIC' ? '<small>PERENCANAAN</small>' + b('plan', 'Rencana Produksi') + b('kplan', 'Rencana Kirim ke Produksi') + b('mrp', 'Kebutuhan Material (MRP)') + b('kap', 'Kapasitas vs Beban') : '') +
     (tabOk('dmaic') ? '<small>MANAJEMEN</small>' + b('dmaic', 'Analisa Bisnis') : '') +
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') || tabOk('ageFG') || tabOk('agePP') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rDet', 'Laporan Detail Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('ageFG', 'Umur Stok FG (FIFO)') + b('agePP', 'Umur Stok PPIC (FIFO)') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
@@ -3765,6 +3827,7 @@ function renderCore() {
     else if (PERF_TABS[B.tab]) h = perfPanel();
     else if (B.tab === 'hist') h = histPanel();
     else if (B.tab === 'plan') h = planPanel();
+    else if (B.tab === 'kplan') h = kplanPanel();
     else if (B.tab === 'invPPIC') h = invPanel('PPIC');
     else if (B.tab === 'invPROD') h = invPanel('PROD');
     else if (B.tab === 'invFG') h = invPanel('FG');
@@ -4131,6 +4194,30 @@ async function act(a, v, k) {
       cfg.tungku.forEach((t, i) => { const x = R[i]; if (!x.L.length) return; n++;
         for (let j = 0; j < PLAN_MAX; j++) { const y = x.L[j] || {alloy:'', kat:KAT_N, ip:'', op:'', rt:''}; if ($('pl-a' + i + '_' + j)) $('pl-a' + i + '_' + j).value = y.alloy; if ($('pl-k' + i + '_' + j)) $('pl-k' + i + '_' + j).value = y.kat; ['ip','op','rt'].forEach(k => { if ($('pl-' + k + i + '_' + j)) $('pl-' + k + i + '_' + j).value = y[k] || ''; }); } });
       return say(n ? n + ' rencana disalin dari ' + dmy(prev[0]) + ' shift ' + prev[1] + '. Tekan Simpan rencana.' : 'Shift sebelumnya belum punya rencana.', n ? 'ok' : 'er');
+    }
+    case 'kpgo': KR.tgl = v; KR.shift = String(k); KR.draft = null; window.scrollTo(0, 0); return render();
+    case 'kpadd': KR.draft = kplanRead().concat(Array(5).fill(0).map(() => ({t:'', m:'', kg:''}))); return render();
+    case 'kpdel': { const L = kplanRead(); L.splice(+v, 1); KR.draft = L; return render(); }
+    case 'kpreset': KR.draft = null; return render();
+    case 'kpauto': {
+      const A = kplanAuto(KR.tgl, KR.shift);
+      if (!A.L.length) return say(A.miss.length ? 'Produk di Rencana Produksi belum punya resep / histori material: ' + A.miss.join(', ') + '. Isi resep di menu MRP atau isi manual.' : 'Rencana Produksi ' + dmy(KR.tgl) + ' shift ' + KR.shift + ' belum ada (atau input plan masih 0).', 'er');
+      const cur = kplanRead().filter(x => x.m || +x.kg); if (cur.length && !confirm('Isi otomatis akan mengganti ' + cur.length + ' baris rencana yang ada di layar. Lanjut?')) return;
+      KR.draft = A.L; render();
+      return say(A.L.length + ' baris terisi dari Rencana Produksi' + (A.miss.length ? ' (belum ada resep: ' + A.miss.join(', ') + ')' : '') + '. Periksa angkanya lalu klik Simpan rencana.', 'ok');
+    }
+    case 'kpsave': {
+      if (!col) return say('Database belum tersambung.', 'er');
+      if (!canLoc('PPIC')) return sayK('Hanya PPIC yang bisa mengisi rencana kirim.', 'er');
+      const raw = kplanRead(), bad = raw.findIndex(x => (x.m && !(+x.kg > 0)) || (!x.m && +x.kg > 0));
+      if (bad >= 0) return sayK('Baris ' + (bad + 1) + ': isi material dan kg (lebih dari 0).', 'er');
+      const L = raw.filter(x => x.m && +x.kg > 0).map(x => ({t:x.t || '', m:x.m, kg:+x.kg})), old = kplanOf(KR.tgl, KR.shift);
+      if (!L.length && !old) return sayK('Belum ada baris rencana.', 'er');
+      const id = kplanId(KR.tgl, KR.shift), doc = {kind:'rpt', jenis:'KPLAN', tgl:KR.tgl, shift:KR.shift, kg:L.reduce((a, x) => a + x.kg, 0), ts:Date.now(), crew:['Backoffice · ' + whoName()], dr:{L}};
+      try { await col.doc(id).set(doc); rptDocs = rptDocs.filter(x => x.id !== id).concat({id, ...doc}); KR.draft = null;
+        await writeLog(old ? 'RENCANA KIRIM DIUBAH' : 'RENCANA KIRIM BARU', 'PPIC → Produksi · ' + dmy(KR.tgl) + ' shift ' + KR.shift + ' · ' + L.length + ' baris · ' + fmt(doc.kg) + ' kg', null);
+        say('Rencana kirim ' + dmy(KR.tgl) + ' shift ' + KR.shift + ' tersimpan (' + fmt(doc.kg) + ' kg).', 'ok'); } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
     }
     case 'plansave': {
       const sh = shiftNow(), ts = Date.now(); let n = 0;
@@ -4849,6 +4936,7 @@ $('app').addEventListener('change', async e => {
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
   if (e.target.dataset && ['kpi', 'sd'].includes(e.target.dataset.dm) && dmCur()) { return act('dmsave', '', ''); }
   if (e.target.id === 'coa-wt') return act('coawt');
+  if (e.target.id === 'kp-tgl' || e.target.id === 'kp-sh') { if (KR.draft && !confirm('Perubahan rencana yang belum disimpan akan hilang. Lanjut?')) { e.target.value = e.target.id === 'kp-tgl' ? KR.tgl : KR.shift; return; } KR[e.target.id === 'kp-tgl' ? 'tgl' : 'shift'] = e.target.value || wibDate(); KR.draft = null; return render(); }
   if (e.target.id === 'ppc-d') { PPC.d = +e.target.value || 30; return render(); }
   if (e.target.id === 'tb-foto' && e.target.files[0]) { const f = e.target.files[0]; sayK('Memproses foto…');
     try { TB.foto = await compressImage(f, 1280, 45000); TB.th = await compressImage(f, 260, 14000); bgRender(); sayK('Foto siap.', 'ok'); }
