@@ -704,7 +704,7 @@ function waRekap() {
   const l = filt().filter(r => r.js), g = {};
   l.forEach(r => { const x = g[r.tungku] = g[r.tungku] || {n:0, i:0, ni:0, o:0}; x.n++; x.i += inputOf(r); x.ni += recInOf(r); x.ro = (x.ro || 0) + recOutOf(r); x.o += +r.out || 0; });
   const ti = l.reduce((a, r) => a + inputOf(r), 0), tni = l.reduce((a, r) => a + recInOf(r), 0), tro = l.reduce((a, r) => a + recOutOf(r), 0), to = l.reduce((a, r) => a + (+r.out || 0), 0);
-  const tr = cfg.tungku.filter(t => ['TROUBLE','STOP'].includes(furnaceState(t).state) && furnaceState(t).ts).map(t => '• ' + t + ': ' + furnaceState(t).state + (furnaceState(t).reason ? ' (' + furnaceState(t).reason + ')' : ''));
+  const tr = cfg.tungku.filter(t => ['TROUBLE','STOP','TUNGGU BARANG'].includes(furnaceState(t).state) && furnaceState(t).ts).map(t => '• ' + t + ': ' + furnaceState(t).state + (furnaceState(t).reason ? ' (' + furnaceState(t).reason + ')' : ''));
   return '*[' + CO() + '] Ringkasan produksi ' + dmy(B.f1) + (B.f2 !== B.f1 ? ' s/d ' + dmy(B.f2) : '') + (B.f4 ? ' · shift ' + B.f4 : '') + '*\n' +
     'Lot selesai: ' + l.length + '\nMaterial: ' + fmt(ti) + ' kg · Output: ' + fmt(to) + ' kg\n*Recovery: ' + pct(tni ? tro / tni : 0) + '*\n\n' +
     Object.keys(g).sort().map(k => '• ' + k + ': ' + g[k].n + ' lot · out ' + fmt(g[k].o) + ' kg · rec ' + pct(g[k].ni ? g[k].ro / g[k].ni : 0)).join('\n') +
@@ -931,8 +931,8 @@ function procTable(r) {
 }
 
 /* ---------- Status tungku ---------- */
-const STATES = ['RUNNING','STOP','TROUBLE','PLANNED'];
-const STATE_COLOR = ['#16a34a','#dc2626','#d9a313','#2563eb'];
+const STATES = ['RUNNING','STOP','TROUBLE','TUNGGU BARANG','PLANNED'];   // TUNGGU BARANG = berhenti karena material belum datang / belum dikirim PPIC
+const STATE_COLOR = ['#16a34a','#dc2626','#d9a313','#ea580c','#2563eb'];
 /* Gambar mesin (warna ikut status, isi ikut tahap proses lot yang berjalan):
    TUNGKU      = dapur peleburan dengan cerobong
    REGENERATIF / RGF = tungku dengan 2 menara regenerator di kiri-kanan
@@ -2239,36 +2239,62 @@ const xlNum = t => { const v = String(t).replace(/\s|kg|%/gi, ''); return /^[-+]
 async function tblXls(id, name) {   // unduh tabel di layar apa adanya ke Excel
   const t = $(id); if (!t) return; await loadJs(LIB_XL);
   const wb = new ExcelJS.Workbook(); wb.creator = CO_NAME(); const ws = wb.addWorksheet(name.slice(0, 31), {views:[{state:'frozen', ySplit:1}]});
-  [...t.querySelectorAll('tr')].forEach((tr, i) => { const r = ws.addRow([...tr.children].map(c => i ? xlNum(c.innerText) : c.innerText.trim())); if (!i) r.eachCell(c => { c.font = {bold:true, color:{argb:'FFFFFFFF'}}; c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF15803D'}}; }); });
+  const hd = [...(t.querySelector('tr') || {children:[]}).children].map(c => c.innerText.trim() !== ''), keep = c => hd[[...c.parentNode.children].indexOf(c)] !== false;
+  [...t.querySelectorAll('tr')].forEach((tr, i) => { const r = ws.addRow([...tr.children].filter(keep).map(c => i ? xlNum(c.innerText) : c.innerText.trim())); if (!i) r.eachCell(c => { c.font = {bold:true, color:{argb:'FFFFFFFF'}}; c.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF15803D'}}; }); });
   ws.columns.forEach(c => { let w = 8; c.eachCell({includeEmpty:false}, x => { w = Math.max(w, Math.min(50, String(x.value ?? '').length + 2)); }); c.width = w; });
   dlBlob(new Blob([await wb.xlsx.writeBuffer()], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), name + ' ' + wibDate() + '.xlsx');
+}
+const PR = {edit:null}, CL = {edit:null};
+function preForm() {   // input / ubah pre proses dari Backoffice (field pr-*, baris output prx*)
+  const e = PR.edit;
+  return '<div class="card" id="pr-card"><h2>' + (e ? 'Ubah pre proses <small class="mut" style="font-weight:400">· ' + esc(e) + '</small>' : 'Input pre proses') + '</h2>' +
+    '<div class="row">' + field('Tanggal', dateInp('pr-tgl')) + field('Shift', '<select id="pr-sh">' + SHIFTS.map(x => '<option' + (String(shiftNow().shift) === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>') + field('Mesin', '<select id="pr-m"><option value="">— pilih —</option>' + PRE_MESIN.map(m => '<option>' + m + '</option>').join('') + '</select>') + '</div>' +
+    '<div class="row">' + field('Material input', '<select id="pr-b"><option value="">— pilih —</option>' + itemsFor('PPIC').map(n => '<option value="' + esc(n) + '">' + esc(itemLbl(n)) + '</option>').join('') + '</select>') + field('Berat input (kg)', inp('pr-kg', 'number')) + field('Keterangan', inp('pr-ket')) + '</div>' +
+    lines('prx', itemsFor('PPIC'), {loc:'PPIC', lbl:'Hasil / output'}) +
+    '<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="p" data-a="presave" style="width:auto">' + (e ? 'Simpan perubahan' : 'Simpan pre proses') + '</button>' + (e ? '<button class="s" data-a="precancel" style="width:auto">Batal ubah</button>' : '') + '</div></div>';
 }
 function preproPanel() {
   hrR('prepro', 30); const G = preGroups(HR.prepro.f1, HR.prepro.f2), tI = G.reduce((a, g) => a + g.kgIn, 0), tO = G.reduce((a, g) => a + g.kgOut, 0);
   const byM = PRE_MESIN.concat([...new Set(G.map(g => g.mesin).filter(m => m && !PRE_MESIN.includes(m)))]).map(m => { const L = G.filter(g => g.mesin === m), i = L.reduce((a, g) => a + g.kgIn, 0), o = L.reduce((a, g) => a + g.kgOut, 0); return {m, n:L.length, i, o}; });
   const pc = (a, b) => b ? (a / b * 100).toFixed(2).replace('.', ',') + '%' : '—';
-  return '<div class="hero"><h2>Pre Proses</h2><p>Proses awal material sebelum ke mesin decoating / produksi, mis. UBC press high / press sedang / belum dicacah masuk <b>Ball Mill</b> atau <b>Shredder</b>. Material input berkurang dari stok PPIC, hasilnya (output) masuk stok PPIC. Diisi petugas dari <b>HP gudang PPIC → Pre Proses</b>.</p></div>' +
+  return '<div class="hero"><h2>Pre Proses</h2><p>Proses awal material sebelum ke mesin decoating / produksi, mis. UBC press high / press sedang / belum dicacah masuk <b>Ball Mill</b> atau <b>Shredder</b>. Material input berkurang dari stok PPIC, hasilnya (output) masuk stok PPIC. Diisi dari <b>HP gudang PPIC → Pre Proses</b> atau form di bawah. Data yang salah bisa diubah / dihapus dari riwayat (stok ikut menyesuaikan).</p></div>' +
     '<div class="sum">' + [['Proses', G.length + 'x'], ['Input', fmt(tI) + ' kg'], ['Output', fmt(tO) + ' kg'], ['Loss', fmt(tI - tO) + ' kg'], ['Loss %', pc(tI - tO, tI)]].map(z => '<div><b>' + z[1] + '</b><span>' + z[0] + '</span></div>').join('') + '</div>' +
     '<div class="card"><h2>Per mesin · ' + hrLbl('prepro') + '</h2><div class="tw">' + tb([['Mesin'], ['Proses', 1], ['Input (kg)', 1], ['Output (kg)', 1], ['Loss (kg)', 1], ['Loss %', 1], ['Yield %', 1]],
       byM.map(r => '<tr><td><b>' + esc(r.m) + '</b></td><td class="n">' + r.n + '</td><td class="n">' + fmt(r.i) + '</td><td class="n">' + fmt(r.o) + '</td><td class="n">' + fmt(r.i - r.o) + '</td><td class="n">' + pc(r.i - r.o, r.i) + '</td><td class="n"><b>' + pc(r.o, r.i) + '</b></td></tr>').join('')) + '</div></div>' +
+    (canLoc('PPIC') ? preForm() : '') +
     '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Riwayat pre proses · ' + hrLbl('prepro') + '</h2>' + (G.length ? '<button class="s" data-a="tblxls" data-v="pre-t" data-k="Pre Proses" style="width:auto">Unduh Excel</button>' : '') + '</div>' + hrBar('prepro') +
-      (G.length ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['Shift', 1], ['Mesin'], ['Input'], ['Input (kg)', 1], ['Output'], ['Output (kg)', 1], ['Loss (kg)', 1], ['Loss %', 1], ['Petugas'], ['Ket.']],
-        G.map((g, i) => '<tr><td>' + (i + 1) + '</td><td>' + dmy(g.tgl) + '</td><td class="n">' + esc(g.shift || '') + '</td><td>' + esc(g.mesin || '—') + '</td><td>' + g.inp.map(d => esc(itemLbl(stDr(d).bahan))).join('<br>') + '</td><td class="n">' + fmt(g.kgIn) + '</td><td>' + g.out.map(d => esc(itemLbl(stDr(d).bahan)) + ' ' + fmt(d.kg)).join('<br>') + '</td><td class="n"><b>' + fmt(g.kgOut) + '</b></td><td class="n" style="color:' + (g.loss < 0 ? '#b45309' : 'inherit') + '">' + fmt(g.loss) + '</td><td class="n">' + pc(g.loss, g.kgIn) + '</td><td><small class="mut">' + esc(g.crew.replace(/^(Backoffice|Gudang) · /, '')) + '</small>' + (g.foto ? ' <a href="' + esc(g.foto) + '" target="_blank">📷</a>' : '') + '</td><td>' + esc(g.ket) + '</td></tr>').join('')).replace('<table', '<table id="pre-t"') + '</div>' : '<p class="mut">Belum ada pre proses pada periode ini.</p>') + '</div>';
+      (G.length ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['Shift', 1], ['Mesin'], ['Input'], ['Input (kg)', 1], ['Output'], ['Output (kg)', 1], ['Loss (kg)', 1], ['Loss %', 1], ['Petugas'], ['Ket.'], ...(canLoc('PPIC') ? [['']] : [])],
+        G.map((g, i) => '<tr><td>' + (i + 1) + '</td><td>' + dmy(g.tgl) + '</td><td class="n">' + esc(g.shift || '') + '</td><td>' + esc(g.mesin || '—') + '</td><td>' + g.inp.map(d => esc(itemLbl(stDr(d).bahan))).join('<br>') + '</td><td class="n">' + fmt(g.kgIn) + '</td><td>' + g.out.map(d => esc(itemLbl(stDr(d).bahan)) + ' ' + fmt(d.kg)).join('<br>') + '</td><td class="n"><b>' + fmt(g.kgOut) + '</b></td><td class="n" style="color:' + (g.loss < 0 ? '#b45309' : 'inherit') + '">' + fmt(g.loss) + '</td><td class="n">' + pc(g.loss, g.kgIn) + '</td><td><small class="mut">' + esc(g.crew.replace(/^(Backoffice|Gudang) · /, '')) + '</small>' + (g.foto ? ' <a href="' + esc(g.foto) + '" target="_blank">📷</a>' : '') + '</td><td>' + esc(g.ket) + '</td>' + (canLoc('PPIC') ? '<td style="white-space:nowrap"><button class="s" data-a="preedit" data-v="' + esc(g.id) + '" style="width:auto;padding:4px 10px">Ubah</button> <button class="s" data-a="predel" data-v="' + esc(g.id) + '" style="width:auto;padding:4px 10px' + (B.sure === 'pre:' + g.id ? ';background:#dc2626;color:#fff' : '') + '">' + (B.sure === 'pre:' + g.id ? 'Yakin hapus?' : 'Hapus') + '</button></td>' : '') + '</tr>').join('')).replace('<table', '<table id="pre-t"') + '</div>' : '<p class="mut">Belum ada pre proses pada periode ini.</p>') + '</div>';
 }
 /* ---------- Coolant Check: cek kandungan oli / coolant material datang (HP gudang PPIC). Catatan, stok tidak berubah ----------
    kind 'rpt' jenis 'COOL': tgl = tanggal cek, dr.tglD = tanggal kedatangan, dr.po, dr.bahan, dr.before, dr.after, dr.oil, dr.lost (= before − after − oil). */
 const coolDocs = () => rptDocs.filter(d => d.jenis === 'COOL');
+function coolForm() {
+  const e = CL.edit, d = e ? rptDocs.find(x => x.id === e) : null, r = d ? pdr(d) : {}, v = k => esc(r[k] ?? '');
+  const pos = [...new Set(stoks.filter(z => z.jenis === 'MASUK' && stDr(z).po).map(z => stDr(z).po).concat(rptDocs.filter(z => z.jenis === 'TMB').map(z => pdr(z).po)).filter(Boolean))].slice(-100);
+  const n = (id, k) => '<input id="' + id + '" type="number" step="any" value="' + v(k) + '">';
+  return '<div class="card" id="cl-card"><h2>' + (d ? 'Ubah coolant check <small class="mut" style="font-weight:400">· ' + dmy(d.tgl) + '</small>' : 'Input coolant check') + '</h2>' +
+    '<div class="row">' + field('Tanggal cek', '<input type="date" id="cl-tgl" value="' + esc(d ? d.tgl : wibDate()) + '">') + field('Tanggal kedatangan', '<input type="date" id="cl-tgld" value="' + v('tglD') + '">') +
+      field('No. PO', '<input id="cl-po" list="cl-pol" autocomplete="off" value="' + v('po') + '"><datalist id="cl-pol">' + pos.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>') + '</div>' +
+    '<div class="row">' + field('Nama material', '<select id="cl-b"><option value="">— pilih —</option>' + [...new Set([...itemsFor('PPIC'), ...(r.bahan ? [r.bahan] : [])])].map(x => '<option value="' + esc(x) + '"' + (x === r.bahan ? ' selected' : '') + '>' + esc(itemLbl(x)) + '</option>').join('') + '</select>') +
+      field('Before (kg)', n('cl-be', 'before')) + field('After (kg)', n('cl-af', 'after')) + field('Oil (kg)', n('cl-oil', 'oil')) + '</div>' +
+    field('Keterangan', '<input id="cl-ket" value="' + esc(d ? d.ket || '' : '') + '">') + '<div id="cl-calc" class="mut" style="margin-top:6px">' + clCalcTxt(+r.before || 0, +r.after || 0, +r.oil || 0) + '</div>' +
+    '<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="p" data-a="clsave" style="width:auto">' + (d ? 'Simpan perubahan' : 'Simpan coolant check') + '</button>' + (d ? '<button class="s" data-a="clcancel" style="width:auto">Batal ubah</button>' : '') + '</div></div>';
+}
+function clCalcTxt(b, a, o) { if (!(b > 0)) return 'Lost dihitung otomatis = before − after − oil.'; const l = b - a - o, pc = x => (x / b * 100).toFixed(2).replace('.', ',') + '%';
+  return 'Oil <b>' + fmt(o) + ' kg (' + pc(o) + ')</b> · Lost otomatis <b style="color:' + (l < 0 ? '#dc2626' : 'inherit') + '">' + fmt(l) + ' kg (' + pc(l) + ')</b>' + (l < 0 ? ' — after + oil lebih besar dari before' : ''); }
 function coolPanel() {
   hrR('cool', 30); const L = coolDocs().filter(d => hrIn('cool', d.tgl)).sort((a, b) => (+b.ts || 0) - (+a.ts || 0)), x = d => pdr(d);
   const sum = k => L.reduce((a, d) => a + (+x(d)[k] || 0), 0), tb0 = sum('before'), pc = (a, b) => b ? (a / b * 100).toFixed(2).replace('.', ',') + '%' : '—';
   const byB = {}; L.forEach(d => { const r = x(d), o = byB[r.bahan] = byB[r.bahan] || {b:r.bahan, n:0, be:0, af:0, oil:0, lost:0}; o.n++; o.be += +r.before || 0; o.af += +r.after || 0; o.oil += +r.oil || 0; o.lost += +r.lost || 0; });
-  return '<div class="hero"><h2>Coolant Check</h2><p>Pengecekan kandungan oli / coolant pada material yang datang: berat <b>before</b>, <b>after</b>, <b>oil</b>, dan <b>lost</b> (otomatis = before − after − oil). Diisi dari <b>HP gudang PPIC → Coolant Check</b>. Hanya catatan — stok tidak berubah.</p></div>' +
+  return '<div class="hero"><h2>Coolant Check</h2><p>Pengecekan kandungan oli / coolant pada material yang datang: berat <b>before</b>, <b>after</b>, <b>oil</b>, dan <b>lost</b> (otomatis = before − after − oil). Diisi dari <b>HP gudang PPIC → Coolant Check</b> atau form di bawah; data yang salah bisa diubah / dihapus dari riwayat. Hanya catatan — stok tidak berubah.</p></div>' +
     '<div class="sum">' + [['Pengecekan', L.length + 'x'], ['Before', fmt(tb0) + ' kg'], ['After', fmt(sum('after')) + ' kg'], ['Oil', fmt(sum('oil')) + ' kg (' + pc(sum('oil'), tb0) + ')'], ['Lost', fmt(sum('lost')) + ' kg (' + pc(sum('lost'), tb0) + ')']].map(z => '<div><b>' + z[1] + '</b><span>' + z[0] + '</span></div>').join('') + '</div>' +
     (L.length ? '<div class="card"><h2>Per material · ' + hrLbl('cool') + '</h2><div class="tw">' + tb([['Material'], ['Cek', 1], ['Before (kg)', 1], ['After (kg)', 1], ['Oil (kg)', 1], ['Oil %', 1], ['Lost (kg)', 1], ['Lost %', 1]],
       Object.values(byB).sort((a, b) => b.be - a.be).map(o => '<tr><td><b>' + esc(itemLbl(o.b)) + '</b></td><td class="n">' + o.n + '</td><td class="n">' + fmt(o.be) + '</td><td class="n">' + fmt(o.af) + '</td><td class="n">' + fmt(o.oil) + '</td><td class="n"><b>' + pc(o.oil, o.be) + '</b></td><td class="n">' + fmt(o.lost) + '</td><td class="n">' + pc(o.lost, o.be) + '</td></tr>').join('')) + '</div></div>' : '') +
+    (canLoc('PPIC') ? coolForm() : '') +
     '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Riwayat coolant check · ' + hrLbl('cool') + '</h2>' + (L.length ? '<button class="s" data-a="tblxls" data-v="cool-t" data-k="Coolant Check" style="width:auto">Unduh Excel</button>' : '') + '</div>' + hrBar('cool') +
-      (L.length ? '<div class="tw">' + tb([['No'], ['Tanggal cek'], ['Tanggal datang'], ['No. PO'], ['Material'], ['Before (kg)', 1], ['After (kg)', 1], ['Oil (kg)', 1], ['Oil %', 1], ['Lost (kg)', 1], ['Lost %', 1], ['Petugas'], ['Ket.']],
-        L.map((d, i) => { const r = x(d); return '<tr><td>' + (i + 1) + '</td><td>' + dmy(d.tgl) + '</td><td>' + (r.tglD ? dmy(r.tglD) : '—') + '</td><td>' + esc(r.po || '—') + '</td><td><b>' + esc(itemLbl(r.bahan)) + '</b></td><td class="n">' + fmt(r.before) + '</td><td class="n">' + fmt(r.after) + '</td><td class="n">' + fmt(r.oil) + '</td><td class="n"><b>' + pc(r.oil, r.before) + '</b></td><td class="n">' + fmt(r.lost) + '</td><td class="n">' + pc(r.lost, r.before) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small>' + (d.foto ? ' <a href="' + esc(d.foto) + '" target="_blank">📷</a>' : '') + '</td><td>' + esc(d.ket || '') + '</td></tr>'; }).join('')).replace('<table', '<table id="cool-t"') + '</div>' : '<p class="mut">Belum ada coolant check pada periode ini.</p>') + '</div>';
+      (L.length ? '<div class="tw">' + tb([['No'], ['Tanggal cek'], ['Tanggal datang'], ['No. PO'], ['Material'], ['Before (kg)', 1], ['After (kg)', 1], ['Oil (kg)', 1], ['Oil %', 1], ['Lost (kg)', 1], ['Lost %', 1], ['Petugas'], ['Ket.'], ...(canLoc('PPIC') ? [['']] : [])],
+        L.map((d, i) => { const r = x(d); return '<tr><td>' + (i + 1) + '</td><td>' + dmy(d.tgl) + '</td><td>' + (r.tglD ? dmy(r.tglD) : '—') + '</td><td>' + esc(r.po || '—') + '</td><td><b>' + esc(itemLbl(r.bahan)) + '</b></td><td class="n">' + fmt(r.before) + '</td><td class="n">' + fmt(r.after) + '</td><td class="n">' + fmt(r.oil) + '</td><td class="n"><b>' + pc(r.oil, r.before) + '</b></td><td class="n">' + fmt(r.lost) + '</td><td class="n">' + pc(r.lost, r.before) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small>' + (d.foto ? ' <a href="' + esc(d.foto) + '" target="_blank">📷</a>' : '') + '</td><td>' + esc(d.ket || '') + '</td>' + (canLoc('PPIC') ? '<td style="white-space:nowrap"><button class="s" data-a="cledit" data-v="' + esc(d.id) + '" style="width:auto;padding:4px 10px">Ubah</button> <button class="s" data-a="cldel" data-v="' + esc(d.id) + '" style="width:auto;padding:4px 10px' + (B.sure === 'cl:' + d.id ? ';background:#dc2626;color:#fff' : '') + '">' + (B.sure === 'cl:' + d.id ? 'Yakin hapus?' : 'Hapus') + '</button></td>' : '') + '</tr>'; }).join('')).replace('<table', '<table id="cool-t"') + '</div>' : '<p class="mut">Belum ada coolant check pada periode ini.</p>') + '</div>';
 }
 /* ---------- Catatan harian ---------- */
 /* ---------- Periode laporan: Harian / Mingguan (Senin–Minggu) / Bulanan / Custom ---------- */
@@ -3589,14 +3615,14 @@ function perfRows(now = Date.now()) {
   return out;
 }
 const perfFilter = a => a.filter(x => B.tab === 'mptrouble' ? x.state === 'TROUBLE' : B.tab === 'mpdown' ? x.state !== 'RUNNING' : true);
-function perfSum(a, key) { const m = new Map(); for (const x of a) { const k = key(x), v = m.get(k) || [0, 0, 0, 0]; v[STATES.indexOf(x.state)] += x.to - x.from; m.set(k, v); } return [...m]; }
+function perfSum(a, key) { const m = new Map(); for (const x of a) { const k = key(x), v = m.get(k) || STATES.map(() => 0); v[STATES.indexOf(x.state)] += x.to - x.from; m.set(k, v); } return [...m]; }
 const perfTable = (title, g) => '<h3 class="t">' + title + '</h3><div class="tw"><table><tr><th>Kelompok</th>' + STATES.map(x => '<th>' + x + '</th>').join('') + '<th>Availability</th></tr>' +
-  g.map(([k, v]) => '<tr><td>' + esc(k) + '</td>' + v.map(n => '<td>' + hms(n) + '</td>').join('') + '<td>' + ((v[0] + v[1] + v[2]) ? (100 * v[0] / (v[0] + v[1] + v[2])).toFixed(2) + '%' : '—') + '</td></tr>').join('') + '</table></div>';
+  g.map(([k, v]) => '<tr><td>' + esc(k) + '</td>' + v.map(n => '<td>' + hms(n) + '</td>').join('') + '<td>' + (() => { const tot = v.reduce((a2, n, i) => a2 + (STATES[i] === 'PLANNED' ? 0 : n), 0); return tot ? (100 * v[0] / tot).toFixed(2) + '%' : '—'; })() + '</td></tr>').join('') + '</table></div>';
 const perfChart = (title, a, key) => chart(title, perfSum(a, key).map(([k, v]) => [k, v.map(x => x / 3600000)]), STATES, STATE_COLOR, 'jam');
 
 function perfPanel() {
   const a = perfRows();
-  let h = '<div class="hero"><h2>' + PERF_TABS[B.tab] + '</h2><p>WIB · Shift 1 ' + shiftHours()[0] + ', Shift 2 ' + shiftHours()[1] + ' · availability = running ÷ (running + stop + trouble), planned tidak dihitung</p></div>' +
+  let h = '<div class="hero"><h2>' + PERF_TABS[B.tab] + '</h2><p>WIB · Shift 1 ' + shiftHours()[0] + ', Shift 2 ' + shiftHours()[1] + ' · availability = running ÷ (running + stop + trouble + tunggu barang), planned tidak dihitung</p></div>' +
     '<div class="card noprint">' + periodFilters(M, 'mp', false) + '<button class="s" data-a="mpcsv">Unduh Excel</button></div><div class="card">';
   if (B.tab === 'mp') h += perfChart('Durasi per mesin', a, x => x.t) + perfTable('Total semua mesin (jam mesin)', perfSum(a, () => 'TOTAL')) + perfTable('Per shift', perfSum(a, x => 'Shift ' + x.shift));
   else if (B.tab === 'mpmachine') h += perfChart('Durasi per mesin', a, x => x.t) + perfTable('Per mesin', perfSum(a, x => x.t));
@@ -4225,7 +4251,7 @@ async function saveCfg(okMsg) {
 }
 
 async function act(a, v, k) {
-  if (!['del','delbad','stokdel','trfcancel'].includes(a)) B.sure = null;   // aksi dengan konfirmasi 2x klik
+  if (!['del','delbad','stokdel','trfcancel','predel','cldel'].includes(a)) B.sure = null;   // aksi dengan konfirmasi 2x klik
   const need = {savefd:'master', initcfg:'master', plansave:'plan', stokdel:'delstok', invreset:'delstok', invresetall:'delstok', savewa:'master', qctoggle:'master', edit:'edit', del:'del', delbad:'del', setstatus:'status', allstop:'status', saveshift:'settings', cpin:'pin', nt:'master', ak:'master', dk:'master', tk:'master', al:'master', dl:'master'}[a]
             || (a === 'tab' ? {mst:'master', settings:'settings', pin:'pin'}[v] : null);
   if (need && !can(need)) return say('Akses ' + roleName(role) + ' tidak mencukupi untuk menu/aksi ini.', 'er');
@@ -4375,6 +4401,63 @@ async function act(a, v, k) {
       try { await col.doc(id).set(doc); rptDocs = rptDocs.filter(x => x.id !== id).concat({id, ...doc}); KR.draft = null;
         await writeLog(old ? 'RENCANA KIRIM DIUBAH' : 'RENCANA KIRIM BARU', 'PPIC → Produksi · ' + dmy(KR.tgl) + ' shift ' + KR.shift + ' · ' + L.length + ' baris · ' + fmt(doc.kg) + ' kg', null);
         say('Rencana kirim ' + dmy(KR.tgl) + ' shift ' + KR.shift + ' tersimpan (' + fmt(doc.kg) + ' kg).', 'ok'); } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
+    case 'precancel': PR.edit = null; LN.prx = 1; return render();
+    case 'preedit': {
+      const g = preGroups().find(x => x.id === v); if (!g) return sayK('Data tidak ditemukan.', 'er');
+      PR.edit = v; LN.prx = Math.max(1, g.out.length); render();
+      const set = (id, val) => { const el = $(id); if (el) el.value = val ?? ''; };
+      set('pr-tgl', g.tgl); set('pr-sh', String(g.shift || '1')); set('pr-m', g.mesin); set('pr-b', g.inp[0] ? stDr(g.inp[0]).bahan : ''); set('pr-kg', g.kgIn); set('pr-ket', g.ket);
+      g.out.forEach((d, i) => { set('prxb' + i, stDr(d).bahan); set('prxkg' + i, d.kg); });
+      const c = $('pr-card'); if (c) c.scrollIntoView({behavior:'smooth', block:'start'}); return sayK('Mode ubah: periksa data lalu klik Simpan perubahan.', 'ok');
+    }
+    case 'presave': {
+      if (!col) return say('Database belum tersambung.', 'er'); if (!canLoc('PPIC')) return sayK('Hanya PPIC.', 'er');
+      const g = i => ($('pr-' + i) ? $('pr-' + i).value.trim() : ''), tgl = g('tgl') || wibDate(), sh = g('sh') || '1', mesin = g('m'), b0 = g('b'), kgI = +g('kg'), ket = g('ket');
+      let L; try { L = lnGet('prx'); } catch (m) { return sayK(m, 'er'); }
+      if (!mesin) return sayK('Pilih mesin.', 'er'); if (!b0) return sayK('Pilih material input.', 'er'); if (!(kgI > 0)) return sayK('Isi berat input.', 'er'); if (!L.length) return sayK('Isi minimal 1 hasil / output.', 'er');
+      const tot = L.reduce((x, y) => x + y.kg, 0), loss = kgI - tot, old = PR.edit ? preGroups().find(x => x.id === PR.edit) : null;
+      if (loss < 0 && !confirm('Output (' + fmt(tot) + ' kg) lebih besar dari input (' + fmt(kgI) + ' kg). Tetap simpan?')) return;
+      const grp = old ? old.id : 'pre-' + Date.now().toString(36), base = {loc:'PPIC', src:'PREPROSES', grp, mesin, shift:sh};
+      try {
+        if (old) for (const d of [...old.inp, ...old.out]) { await col.doc(d.id).delete(); stoks = stoks.filter(x => x.id !== d.id); }
+        await qRun(async () => { await invSave('KELUAR', b0, kgI, ket, tgl, base); for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, base); });
+        await writeLog(old ? 'PRE PROSES DIUBAH' : 'PRE PROSES (BACKOFFICE)', mesin + ' · ' + b0 + ' ' + fmt(kgI) + ' kg → ' + L.map(x => x.item + ' ' + fmt(x.kg)).join(', ') + ' · loss ' + fmt(loss) + ' kg' + (old ? ' (sebelumnya ' + fmt(old.kgIn) + ' → ' + fmt(old.kgOut) + ' kg)' : ''), null);
+        PR.edit = null; LN.prx = 1; say('Pre proses ' + (old ? 'diubah' : 'tersimpan') + ': ' + fmt(kgI) + ' kg → ' + fmt(tot) + ' kg, loss ' + fmt(loss) + ' kg.', 'ok');
+      } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
+    case 'predel': {
+      if (!canLoc('PPIC')) return sayK('Hanya PPIC.', 'er');
+      if (B.sure !== 'pre:' + v) { B.sure = 'pre:' + v; render(); return say('Klik "Yakin hapus?" sekali lagi untuk menghapus pre proses ini (stok input & output ikut dibatalkan).', 'er'); }
+      B.sure = null; const g = preGroups().find(x => x.id === v); if (!g) return render();
+      try { for (const d of [...g.inp, ...g.out]) { await col.doc(d.id).delete(); stoks = stoks.filter(x => x.id !== d.id); }
+        await writeLog('HAPUS PRE PROSES', (g.mesin || '') + ' · ' + dmy(g.tgl) + ' · input ' + fmt(g.kgIn) + ' kg → output ' + fmt(g.kgOut) + ' kg', null); if (PR.edit === v) { PR.edit = null; LN.prx = 1; } say('Pre proses dihapus.', 'ok'); }
+      catch (e) { say('Gagal menghapus: ' + (e.message || e.code), 'er'); }
+      return;
+    }
+    case 'clcancel': CL.edit = null; return render();
+    case 'cledit': { CL.edit = v; render(); const c = $('cl-card'); if (c) c.scrollIntoView({behavior:'smooth', block:'start'}); return; }
+    case 'clsave': {
+      if (!col) return say('Database belum tersambung.', 'er'); if (!canLoc('PPIC')) return sayK('Hanya PPIC.', 'er');
+      const g = i => ($('cl-' + i) ? $('cl-' + i).value.trim() : ''), be = +g('be'), af = +g('af'), oilS = g('oil'), oil = +oilS, b0 = g('b');
+      if (!b0) return sayK('Pilih material.', 'er'); if (!(be > 0)) return sayK('Isi berat before.', 'er'); if (!(af > 0)) return sayK('Isi berat after.', 'er'); if (oilS === '') return sayK('Isi oil (kg), isi 0 kalau tidak ada.', 'er');
+      const lost = Math.round((be - af - oil) * 1000) / 1000; if (lost < -0.0001) return sayK('After + oil lebih besar dari before. Cek lagi.', 'er');
+      const old = CL.edit ? rptDocs.find(x => x.id === CL.edit) : null, id = old ? old.id : 'cool-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), od = old ? pdr(old) : {};
+      const doc = {...(old ? Object.fromEntries(Object.entries(old).filter(([k2]) => k2 !== 'id')) : {}), kind:'rpt', jenis:'COOL', kg:be, ket:g('ket'), tgl:g('tgl') || wibDate(), shift:old ? old.shift : shiftNow().shift, ts:old ? old.ts : Date.now(),
+        crew:old ? (old.crew || []) : ['Backoffice · ' + whoName()], dr:{...od, tglD:g('tgld'), po:g('po'), bahan:b0, before:be, after:af, oil, lost, ...(old ? {editBy:whoName(), editTs:Date.now()} : {})}};
+      try { await col.doc(id).set(doc); rptDocs = rptDocs.filter(x => x.id !== id).concat({id, ...doc});
+        await writeLog(old ? 'COOLANT CHECK DIUBAH' : 'COOLANT CHECK (BACKOFFICE)', b0 + (doc.dr.po ? ' · PO ' + doc.dr.po : '') + ' · before ' + fmt(be) + ' · after ' + fmt(af) + ' · oil ' + fmt(oil) + ' · lost ' + fmt(lost) + ' kg' + (old ? ' (sebelumnya before ' + fmt(od.before) + ' · after ' + fmt(od.after) + ' · oil ' + fmt(od.oil) + ')' : ''), null);
+        CL.edit = null; say('Coolant check ' + (old ? 'diubah' : 'tersimpan') + ': lost ' + fmt(lost) + ' kg.', 'ok'); } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
+    case 'cldel': {
+      if (!canLoc('PPIC')) return sayK('Hanya PPIC.', 'er');
+      if (B.sure !== 'cl:' + v) { B.sure = 'cl:' + v; render(); return say('Klik "Yakin hapus?" sekali lagi untuk menghapus coolant check ini.', 'er'); }
+      B.sure = null; const d = rptDocs.find(x => x.id === v), r = d ? pdr(d) : {};
+      try { await col.doc(v).delete(); rptDocs = rptDocs.filter(x => x.id !== v); await writeLog('HAPUS COOLANT CHECK', (r.bahan || '') + ' · ' + (d ? dmy(d.tgl) : '') + ' · before ' + fmt(r.before) + ' · oil ' + fmt(r.oil) + ' kg', null); if (CL.edit === v) CL.edit = null; say('Coolant check dihapus.', 'ok'); }
+      catch (e) { say('Gagal menghapus: ' + (e.message || e.code), 'er'); }
       return;
     }
     case 'tblxls': return tblXls(v, k || 'Data');
@@ -5095,6 +5178,7 @@ $('app').addEventListener('change', async e => {
   if (e.target.id === 'sio-loc') { B.sio = {loc:e.target.value, rows:null, file:'', mode:(B.sio || {}).mode || 'OPN'}; return render(); }
   if (e.target.dataset && ['kpi', 'sd'].includes(e.target.dataset.dm) && dmCur()) { return act('dmsave', '', ''); }
   if (e.target.id === 'coa-wt') return act('coawt');
+  if (['cl-be', 'cl-af', 'cl-oil'].includes(e.target.id) && $('cl-calc')) { $('cl-calc').innerHTML = clCalcTxt(+($('cl-be').value) || 0, +($('cl-af').value) || 0, +($('cl-oil').value) || 0); return; }
   if (e.target.id === 'kp-tgl' || e.target.id === 'kp-sh') { if (KR.draft && !confirm('Perubahan rencana yang belum disimpan akan hilang. Lanjut?')) { e.target.value = e.target.id === 'kp-tgl' ? KR.tgl : KR.shift; return; } KR[e.target.id === 'kp-tgl' ? 'tgl' : 'shift'] = e.target.value || wibDate(); KR.draft = null; return render(); }
   if (e.target.id === 'ppc-d') { PPC.d = +e.target.value || 30; return render(); }
   if (e.target.id === 'tb-foto' && e.target.files[0]) { const f = e.target.files[0]; sayK('Memproses foto…');
@@ -5137,6 +5221,7 @@ $('app').addEventListener('keydown', e => {
 });
 // Pencarian riwayat langsung saat mengetik
 $('app').addEventListener('input', e => {
+  if (['cl-be', 'cl-af', 'cl-oil'].includes(e.target.id) && $('cl-calc')) $('cl-calc').innerHTML = clCalcTxt(+($('cl-be').value) || 0, +($('cl-af').value) || 0, +($('cl-oil').value) || 0);
   if (e.target.id === 'mtq') { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('table.items tbody tr[data-s]').forEach(tr => { tr.style.display = !q || tr.dataset.s.includes(q) ? '' : 'none'; }); return; }
   if (e.target.id === 'itq') { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('table.items tbody tr[data-s]').forEach(tr => { tr.style.display = !q || tr.dataset.s.includes(q) ? '' : 'none'; }); return; } if (e.target.id === 'hq') { clearTimeout(H.tm); H.tm = setTimeout(() => { H.q = e.target.value; render(); }, 350); } });
 
