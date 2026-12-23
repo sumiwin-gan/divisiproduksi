@@ -323,7 +323,7 @@ label{font-size:12px;font-weight:600;color:var(--mut)}
 @media print{#app.withnav{margin-left:0;padding:0}.nav{display:none!important}header::after{display:none}#mbar,#mback{display:none!important}}
 /* ================= TAMPILAN HP (≤ 760px): bar bawah, laci menu, tabel jadi kartu ================= */
 .msrch,#mbar,#mback,.nav .gcl,.nav .gtag{display:none}
-@media(max-width:760px){
+@media(max-width:760px){table.mcard .badge{white-space:normal;max-width:100%;display:inline-block}
   body{padding-bottom:calc(66px + env(safe-area-inset-bottom))}
   header{position:sticky;top:0;z-index:40}
   header small{display:none}header h1{font-size:15px!important}
@@ -920,14 +920,32 @@ const STAGE_COLOR = {CHARGING:'#475569', MELTING:'#2563eb', DROSSING:'#a16207', 
 const stageBadge = r => { const s = liveStage(r); return '<span class="badge" style="background:' + (STAGE_COLOR[s] || '#475569') + '">' + esc(s) + '</span>'; };
 const stageTimer = r => { const p = procLog(r).slice(-1)[0]; return !r.js && (liveStage(r) !== 'CHARGING' || procLog(r).length > 1) && p && +p[1] > 0 ? '<span data-since="' + (+p[1]) + '">' + hms(Date.now() - p[1]) + '</span>' : '—'; };
 const activeOn = t => rows.filter(r => isN(r) && !r.js && r.tungku === t).sort((a, b) => b.ts - a.ts)[0];
+/* Waktu berhenti selama lot berjalan: status tungku STOP / TROUBLE / TUNGGU BARANG (dari event furnace_status) dipotong ke periode lot.
+   Cycle bersih = cycle (tanpa charging pertama) − waktu berhenti yang jatuh di tahap-tahap cycle. */
+const DOWN_ST = ['TUNGGU BARANG', 'TROUBLE', 'STOP'];
+function lotStops(r) {
+  const p = procLog(r), st = +(p[0] && p[0][1]) || +r.ts || 0, en = r.js ? Math.max(st, ...p.map(x => +x[2] || 0), 0) || Date.now() : Date.now();
+  if (!st || !r.tungku) return [];
+  const ev = events.filter(e => e.tungku === r.tungku && +e.ts > 0).sort((a, b) => a.ts - b.ts), out = [];
+  ev.forEach((e, i) => { if (!DOWN_ST.includes(e.jenis)) return; const f = Math.max(+e.ts, st), t = Math.min(i + 1 < ev.length ? +ev[i + 1].ts : Date.now(), en); if (t > f) out.push({st:e.jenis, f, t, ket:e.ket || ''}); });
+  return out;
+}
+const stopsIn = (iv, f, t) => { const o = {}; iv.forEach(x => { const d = Math.min(x.t, t) - Math.max(x.f, f); if (d > 0) o[x.st] = (o[x.st] || 0) + d; }); return o; };
+const stopTxt = o => DOWN_ST.filter(k => o[k] > 0).map(k => k + ' ' + hms(o[k])).join(', ');
+function cycNet(r) {   // {cyc, stop, net, by}
+  const p = procLog(r), iv = lotStops(r), by = {}; let cyc = 0, stop = 0;
+  p.forEach((x, i) => { if (i === 0 && x[0] === 'CHARGING') return; const t = +x[2] || Date.now(), d = Math.max(0, t - x[1]); cyc += d; const o = stopsIn(iv, +x[1], t); Object.entries(o).forEach(([k, v]) => { by[k] = (by[k] || 0) + v; stop += v; }); });
+  return {cyc, stop:Math.min(stop, cyc), net:Math.max(0, cyc - stop), by};
+}
 function procTable(r) {
   const p = procLog(r);
   if (!p.length) return '<p class="mut">Riwayat proses belum tercatat.</p>';
   const out1 = (x, i) => i === 0 && x[0] === 'CHARGING';   // hanya CHARGING pertama di luar cycle; charging ulang setelah melting ikut dihitung
-  const cycle = p.filter((x, i) => !out1(x, i)).reduce((s, x) => s + Math.max(0, (x[2] || Date.now()) - x[1]), 0);
+  const cycle = p.filter((x, i) => !out1(x, i)).reduce((s, x) => s + Math.max(0, (x[2] || Date.now()) - x[1]), 0), iv = lotStops(r), C = cycNet(r);
   return '<table><thead><tr><th>Proses</th><th>Mulai WIB</th><th>Selesai WIB</th><th>Durasi</th></tr></thead><tbody>' +
-    p.map((x, i) => '<tr><td>' + esc(x[0]) + '</td><td>' + wib(x[1]) + '</td><td>' + wib(x[2]) + '</td><td>' + hms((x[2] || Date.now()) - x[1]) + (out1(x, i) ? ' (di luar cycle)' : x[0] === 'CHARGING' ? ' (charging ulang, masuk cycle)' : '') + '</td></tr>').join('') +
-    '</tbody></table><p>Total cycle: ' + hms(cycle) + '</p>';
+    p.map((x, i) => { const sp = stopTxt(stopsIn(iv, +x[1], +x[2] || Date.now())); return '<tr><td>' + esc(x[0]) + '</td><td>' + wib(x[1]) + '</td><td>' + wib(x[2]) + '</td><td>' + hms((x[2] || Date.now()) - x[1]) + (out1(x, i) ? ' (di luar cycle)' : x[0] === 'CHARGING' ? ' (charging ulang, masuk cycle)' : '') + (sp ? '<br><small style="color:#c2410c">termasuk ' + esc(sp) + '</small>' : '') + '</td></tr>'; }).join('') +
+    '</tbody></table><p>Total cycle: ' + hms(cycle) + (C.stop > 0 ? ' · Berhenti selama cycle: <b style="color:#c2410c">' + esc(stopTxt(C.by)) + '</b> · <b>Cycle bersih: ' + hms(C.net) + '</b>' : '') + '</p>' +
+    (iv.length ? '<p class="mut" style="margin-top:-6px">Status selama lot: ' + iv.map(x => esc(x.st) + ' ' + wib(x.f) + '–' + wib(x.t) + (x.ket ? ' (' + esc(x.ket) + ')' : '')).join(' · ') + '</p>' : '');
 }
 
 /* ---------- Status tungku ---------- */
@@ -1271,7 +1289,7 @@ const metaOf = n => (cfg.itemMeta || {})[n] || {};
 const itemLbl = n => { const m = metaOf(n); return (m.induk || n) + (m.kat ? ' · ' + m.kat : ''); };   // nama + kategori untuk tampilan (nilai tetap nama asli)
 const isActive = n => !metaOf(n).off;
 const finTs = r => Math.max(+r.ts || 0, ...procLog(r).map(p => +p[2] || 0));
-const jLabel = d => d.jenis === 'MASUK' ? SRC_IN[srcOf(d)] || 'Masuk' : d.jenis === 'KELUAR' ? SRC_OUT[srcOf(d)] || 'Keluar' : d.jenis === 'TRF' ? 'Kirim ' + LOCS[stDr(d).from] + ' → ' + LOCS[stDr(d).to] : d.jenis;
+const jLabel = d => d.jenis === 'MUT' ? 'Mutasi gudang' : d.jenis === 'MASUK' ? SRC_IN[srcOf(d)] || 'Masuk' : d.jenis === 'KELUAR' ? SRC_OUT[srcOf(d)] || 'Keluar' : d.jenis === 'TRF' ? 'Kirim ' + LOCS[stDr(d).from] + ' → ' + LOCS[stDr(d).to] : d.jenis;
 const J_COLOR = {OPNAME:'#7c3aed', MASUK:'#15803d', KELUAR:'#c2410c', PAKAI:'#2563eb', HASIL:'#0e7490', TRFIN:'#15803d', TRFOUT:'#c2410c'};
 const itemsAt = loc => {
   const base = loc === 'PPIC' ? [...cfg.material, ...cfg.tambah] : loc === 'FG' ? [...cfg.alloy] : [...cfg.material, ...cfg.tambah, ...cfg.alloy];
@@ -1286,16 +1304,19 @@ function invEvents(item, loc) {
   stoks.forEach(d => {
     const x = stDr(d); if (x.bahan !== item) return;
     if (d.jenis === 'TRF') {
-      if (x.from === loc && x.st !== 'TOLAK' && x.st !== 'BATAL') ev.push({ts:+d.ts, tgl:d.tgl, j:'TRFOUT', lb:x.from === x.to ? 'Pecah lot (keluar dari Lot ' + (x.lotA || '-') + ')' : 'Kirim ke ' + LOCS[x.to], q:-(+d.kg || 0), p:-(+d.pcs || 0),
+      if (x.from === loc && x.st !== 'TOLAK' && x.st !== 'BATAL') ev.push({gd:x.gdF || loc, ts:+d.ts, tgl:d.tgl, j:'TRFOUT', lb:x.from === x.to ? 'Pecah lot (keluar dari Lot ' + (x.lotA || '-') + ')' : 'Kirim ke ' + LOCS[x.to], q:-(+d.kg || 0), p:-(+d.pcs || 0),
         ket:[x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', x.st === 'KIRIM' ? 'belum diterima' : (+x.kgT !== +d.kg ? 'diterima ' + fmt(x.kgT) + ' kg' : ''), d.ket].filter(Boolean).join(' · '), by:who(d), id:d.id});
-      if (x.to === loc && x.st === 'TERIMA') ev.push({id2:d.id, ts:+x.tsT || +d.ts, tgl:x.tglT || d.tgl, j:'TRFIN', lb:x.from === x.to ? 'Pecah lot (masuk ke Lot ' + (x.lot || '-') + ')' : 'Terima dari ' + LOCS[x.from], q:+x.kgT || 0, p:+x.pcsT || 0,
+      if (x.to === loc && x.st === 'TERIMA') ev.push({gd:x.gdT || loc, id2:d.id, ts:+x.tsT || +d.ts, tgl:x.tglT || d.tgl, j:'TRFIN', lb:x.from === x.to ? 'Pecah lot (masuk ke Lot ' + (x.lot || '-') + ')' : 'Terima dari ' + LOCS[x.from], q:+x.kgT || 0, p:+x.pcsT || 0,
         ket:[x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', +x.kgT !== +d.kg ? 'dikirim ' + fmt(d.kg) + ' kg (selisih ' + fmt(x.kgT - d.kg) + ')' : ''].filter(Boolean).join(' · '), by:x.byT || ''});
       return;
     }
     if (locOf(d) !== loc) return;
-    if (d.jenis === 'OPNAME') ev.push({ts:+d.ts, tgl:d.tgl, j:'OPNAME', lb:x.arsip ? 'Saldo awal (arsip)' : 'Opname', set:+d.kg || 0, setp:+d.pcs || 0, q:0, p:0, ket:d.ket || '', by:who(d), id:d.id});
+    if (d.jenis === 'MUT') { const f = x.gdF || loc, t2 = x.gdT || loc, kt = [d.ket].filter(Boolean).join(' · ');   // mutasi antar gudang: total divisi tetap
+      ev.push({gd:f, ts:+d.ts, tgl:d.tgl, j:'MUTOUT', lb:'Mutasi ke ' + gdNm(loc, t2), q:-(+d.kg || 0), p:-(+d.pcs || 0), ket:kt, by:who(d), id:d.id});
+      ev.push({gd:t2, ts:+d.ts, tgl:d.tgl, j:'MUTIN', lb:'Mutasi dari ' + gdNm(loc, f), q:+d.kg || 0, p:+d.pcs || 0, ket:kt, by:who(d), id2:d.id}); return; }
+    if (d.jenis === 'OPNAME') ev.push({gd:x.gd || loc, ts:+d.ts, tgl:d.tgl, j:'OPNAME', lb:x.arsip ? 'Saldo awal (arsip)' : 'Opname', set:+d.kg || 0, setp:+d.pcs || 0, q:0, p:0, ket:d.ket || '', by:who(d), id:d.id});
     else { const sg = d.jenis === 'KELUAR' ? -1 : 1;
-      ev.push({ts:+d.ts, tgl:d.tgl, j:d.jenis, lb:jLabel(d), q:sg * (+d.kg || 0), p:sg * (+d.pcs || 0), ket:[x.pihak, x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', d.ket].filter(Boolean).join(' · '), by:who(d), id:d.id}); }
+      ev.push({gd:x.gd || loc, ts:+d.ts, tgl:d.tgl, j:d.jenis, lb:jLabel(d), q:sg * (+d.kg || 0), p:sg * (+d.pcs || 0), ket:[x.pihak, x.lot ? 'Lot ' + x.lot : '', x.sj ? 'SJ ' + x.sj : '', d.ket].filter(Boolean).join(' · '), by:who(d), id:d.id}); }
   });
   if (loc === 'PROD') rows.filter(isN).forEach(r => {
     ['mat','add'].forEach(k => (r[k] || []).forEach(e => { if (e && e[0] === item) ev.push({ts:+e[2] || +r.ts || 0, tgl:r.tgl, j:'PAKAI', lb:'Produk terpakai', q:-(+e[1] || 0), p:0, ket:r.tungku + (r.lot ? ' · Lot ' + r.lot : '') + ' · Shift ' + r.shift, by:(r.crew || []).join(', ')}); }));
@@ -1303,15 +1324,41 @@ function invEvents(item, loc) {
     if (item === ABU_ITEM && abuOf(r) > 0) ev.push({ts:+r.ts || 0, tgl:r.tgl, j:'HASIL', lb:'Abu dari dross', q:abuOf(r), p:0, ket:r.tungku + ' · Lot ' + (r.lot || '-') + ' · dross ' + fmt(drOf(r)) + ' − lelehan ' + fmt(lelOf(r)), by:(r.crew || []).join(', ')});
     if (r.js && r.alloy === item && +r.out > 0) ev.push({ts:finTs(r), tgl:r.tgl, j:'HASIL', lb:'Hasil produksi', q:+r.out, p:+r.pcs || 0, ket:r.tungku + ' · Lot ' + (r.lot || '-'), by:(r.crew || []).join(', ')});
   });
+  if (gdMulti(loc, 1)) ev.forEach(e => { if (e.j !== 'MUTOUT' && e.j !== 'MUTIN') e.ket = [e.ket, gdNm(loc, e.gd || loc)].filter(Boolean).join(' · '); });
   return ev.sort((a, b) => a.ts - b.ts);
 }
-function invOf(item, loc, asOf) {
-  const ev = asOf ? invEvents(item, loc).filter(e => !e.tgl || e.tgl <= asOf) : invEvents(item, loc); let i0 = -1;
-  ev.forEach((e, i) => { if (e.j === 'OPNAME') i0 = i; });
+/* ---------- Multi gudang ----------
+   Tiap divisi (PPIC / PROD / FG) bisa punya beberapa gudang: cfg.gudang = {PPIC:[{id, nama, def, off}], ...}.
+   Gudang dengan id = kode divisi adalah gudang lama (semua transaksi tanpa gudang masuk ke sana). Stok dihitung per gudang:
+   opname berlaku untuk gudangnya saja; total divisi = jumlah semua gudang. dr.gd (masuk/keluar/opname), dr.gdF / dr.gdT (kirim / terima), jenis 'MUT' = mutasi antar gudang. */
+const GD_LOCS = ['PPIC', 'PROD', 'FG'], GD_NM0 = {PPIC:'Gudang PPIC', PROD:'Lantai Produksi', FG:'Gudang FG'};
+function gdList(loc, all) { const L = ((cfg.gudang || {})[loc] || []).filter(g => g && g.id), base = L.some(g => g.id === loc) ? L : [{id:loc, nama:GD_NM0[loc] || loc}].concat(L); return all ? base : base.filter(g => !g.off); }
+const gdDef = loc => { const L = gdList(loc); return (L.find(g => g.def) || L[0] || {id:loc}).id; };
+const gdNm = (loc, id) => { const g = gdList(loc, 1).find(z => z.id === (id || loc)); return g ? g.nama : (id || loc); };
+const gdMulti = (loc, all) => gdList(loc, all).length > 1;
+const gdPick = (loc, tujuan) => { const el = $((tujuan ? 'gdt-' : 'gd-') + loc) || (tujuan ? $('gd-' + loc) : null); return el && el.value ? el.value : gdDef(loc); };
+const gdSel = (loc, tujuan, lbl, v) => gdMulti(loc) ? field(lbl || 'Gudang', '<select id="' + (tujuan ? 'gdt-' : 'gd-') + loc + '">' + gdList(loc).map(g => '<option value="' + esc(g.id) + '"' + ((v || gdDef(loc)) === g.id ? ' selected' : '') + '>' + esc(g.nama) + '</option>').join('') + '</select>') : '';
+function gdFill(jenis, x) {   // isi gudang otomatis dari pilihan di form (atau gudang default divisi)
+  x = {...(x || {})};
+  if (jenis === 'TRF') { if (!x.gdF && x.from) { const v = gdPick(x.from); if (v !== x.from) x.gdF = v; } if (x.st === 'TERIMA' && !x.gdT && x.to) { const v = gdPick(x.to, 1); if (v !== x.to) x.gdT = v; } }
+  else if (jenis !== 'MUT' && x.loc && !x.gd) { const v = gdPick(x.loc); if (v !== x.loc) x.gd = v; }
+  if (x.gd === x.loc) delete x.gd; return x;
+}
+function invCalc(ev) {
+  let i0 = -1; ev.forEach((e, i) => { if (e.j === 'OPNAME') i0 = i; });
   const opn = i0 >= 0 ? ev[i0] : null, after = ev.slice(i0 + 1);
-  const kg = (opn ? opn.set : 0) + after.reduce((a, e) => a + e.q, 0), pcs = (opn ? opn.setp : 0) + after.reduce((a, e) => a + (e.p || 0), 0);
-  const inn = after.filter(e => e.q > 0).reduce((a, e) => a + e.q, 0), out = -after.filter(e => e.q < 0).reduce((a, e) => a + e.q, 0);
-  return {item, loc, tracked:ev.length > 0, opn, base:opn ? opn.set : 0, kg, pcs, inn, out, ev, after};
+  return {opn, after, base:opn ? opn.set : 0, kg:(opn ? opn.set : 0) + after.reduce((a, e) => a + e.q, 0), pcs:(opn ? opn.setp : 0) + after.reduce((a, e) => a + (e.p || 0), 0),
+    inn:after.filter(e => e.q > 0).reduce((a, e) => a + e.q, 0), out:-after.filter(e => e.q < 0).reduce((a, e) => a + e.q, 0)};
+}
+function invOf(item, loc, asOf, gd) {
+  let ev = asOf ? invEvents(item, loc).filter(e => !e.tgl || e.tgl <= asOf) : invEvents(item, loc);
+  if (gd) ev = ev.filter(e => (e.gd || loc) === gd);
+  const gs = [...new Set(ev.map(e => e.gd || loc))];
+  if (!gd && gs.length > 1) {   // beberapa gudang: hitung per gudang lalu dijumlah
+    const P = gs.map(g => [g, invCalc(ev.filter(e => (e.gd || loc) === g))]), sum = k => P.reduce((a, [, c]) => a + c[k], 0), op = P.map(([, c]) => c.opn).filter(Boolean).sort((a, b) => b.ts - a.ts)[0] || null;
+    return {item, loc, tracked:ev.length > 0, opn:op, base:sum('base'), kg:sum('kg'), pcs:sum('pcs'), inn:sum('inn'), out:sum('out'), ev, after:P.flatMap(([, c]) => c.after).sort((a, b) => a.ts - b.ts), byGd:Object.fromEntries(P.map(([g, c]) => [g, c.kg]))};
+  }
+  const c = invCalc(ev); return {item, loc, tracked:ev.length > 0, ...c, ev, byGd:{[gs[0] || gd || loc]:c.kg}};
 }
 const pendingTo = loc => stoks.filter(d => d.jenis === 'TRF' && stDr(d).to === loc && stDr(d).st === 'KIRIM').sort((a, b) => a.ts - b.ts);
 const pendingFrom = loc => stoks.filter(d => d.jenis === 'TRF' && stDr(d).from === loc && stDr(d).st === 'KIRIM').sort((a, b) => a.ts - b.ts);
@@ -1386,12 +1433,12 @@ function fgKatCard() {
       '<tr class="tot"><td>TOTAL</td><td class="n">' + fmt(S2('nt')) + '</td><td class="n">' + fmt(S2('t')) + '</td><td class="n">' + fmt(S2('tot')) + '</td><td class="n">' + fmt(S2('totp')) + '</td></tr>') + '</div>' : '<p class="mut">Belum ada stok.</p>') + '</div>';
 }
 async function invSave(jenis, item, kg, ket, tgl, x, pcs) {
-  const sh = shiftNow(), ts = Date.now(), id = 'stok-' + ts + '-' + Math.random().toString(36).slice(2, 6);
+  x = gdFill(jenis, x); const sh = shiftNow(), ts = Date.now(), id = 'stok-' + ts + '-' + Math.random().toString(36).slice(2, 6);
   const doc = {kind:'stok', jenis, kg, pcs:pcs || 0, ket:ket || '', ts, tgl:tgl || sh.tgl, shift:(x && x.shift) || sh.shift, crew:['Backoffice · ' + whoName()], dr:{bahan:item, ...(x || {})}};
   if (BQ) BQ.push({id, data:doc}); else await col.doc(id).set(doc); stoks = stoks.concat({id, ...doc});
-  const where = jenis === 'TRF' ? LOCS[x.from] + ' → ' + LOCS[x.to] : LOCS[x.loc] || '';
-  await writeLog('STOK ' + (jenis === 'OPNAME' ? 'OPNAME' : jenis === 'TRF' ? 'KIRIM' : jLabel(doc).toUpperCase()) + ' · ' + where,
-    item + ' ' + (jenis === 'OPNAME' ? '= ' : jenis === 'MASUK' ? '+' : '−') + fmt(kg) + ' kg' + (pcs ? ' / ' + pcs + ' pcs' : '') + (x.lot ? ' · Lot ' + x.lot : '') + (x.pihak ? ' · ' + x.pihak : '') + (x.sj ? ' · SJ ' + x.sj : '') + (ket ? ' · ' + ket : ''), null);
+  const where = (jenis === 'TRF' ? LOCS[x.from] + ' → ' + LOCS[x.to] : jenis === 'MUT' ? LOCS[x.loc] + ' · ' + gdNm(x.loc, x.gdF) + ' → ' + gdNm(x.loc, x.gdT) : LOCS[x.loc] || '') + (x.gd && gdMulti(x.loc, 1) ? ' · ' + gdNm(x.loc, x.gd) : '');
+  await writeLog('STOK ' + (jenis === 'OPNAME' ? 'OPNAME' : jenis === 'TRF' ? 'KIRIM' : jenis === 'MUT' ? 'MUTASI GUDANG' : jLabel(doc).toUpperCase()) + ' · ' + where,
+    item + ' ' + (jenis === 'OPNAME' ? '= ' : jenis === 'MASUK' ? '+' : jenis === 'MUT' ? '' : '−') + fmt(kg) + ' kg' + (pcs ? ' / ' + pcs + ' pcs' : '') + (x.lot ? ' · Lot ' + x.lot : '') + (x.pihak ? ' · ' + x.pihak : '') + (x.sj ? ' · SJ ' + x.sj : '') + (ket ? ' · ' + ket : ''), null);
   return id;
 }
 async function invUpdate(d, patch, logJ, logK) {
@@ -1414,7 +1461,7 @@ function pendingCard(loc) {
   const P = pendingTo(loc), F = pendingFrom(loc), ok = canLoc(loc);
   const rowIn = d => { const x = stDr(d), prod = cfg.alloy.includes(x.bahan);
     return '<tr><td>' + wib(d.ts) + '</td><td>' + esc(LOCS[x.from]) + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + fotoLink(d) + (x.lot ? '<br><small class="mut">Lot ' + esc(x.lot) + '</small>' : '') + (x.sj ? '<br><small class="mut">SJ ' + esc(x.sj) + '</small>' : '') + '</td><td class="n">' + kgTxt(d.kg, d.pcs, prod) + '</td>' +
-      (ok ? '<td class="noprint"><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="number" step="any" id="rk-' + esc(d.id) + '" value="' + esc(d.kg) + '" style="width:110px" title="Berat diterima (kg)">' + (prod ? '<input type="number" step="1" id="rp-' + esc(d.id) + '" value="' + esc(d.pcs || '') + '" style="width:80px" title="PCS diterima">' : '') +
+      (ok ? '<td class="noprint"><div class="row" style="gap:6px;flex-wrap:nowrap">' + (gdMulti(x.to) ? '<select id="rg-' + esc(d.id) + '" title="Masuk ke gudang" style="width:auto">' + gdList(x.to).map(g => '<option value="' + esc(g.id) + '"' + (g.id === gdDef(x.to) ? ' selected' : '') + '>' + esc(g.nama) + '</option>').join('') + '</select>' : '') + '<input type="number" step="any" id="rk-' + esc(d.id) + '" value="' + esc(d.kg) + '" style="width:110px" title="Berat diterima (kg)">' + (prod ? '<input type="number" step="1" id="rp-' + esc(d.id) + '" value="' + esc(d.pcs || '') + '" style="width:80px" title="PCS diterima">' : '') +
         '<button class="p" data-a="trfok" data-v="' + esc(d.id) + '" style="width:auto">Terima</button><button class="s" data-a="trfno" data-v="' + esc(d.id) + '">Tolak</button></div></td>' : '<td></td>') + '</tr>'; };
   const rowOut = d => { const x = stDr(d); return '<tr><td>' + wib(d.ts) + '</td><td>' + esc(LOCS[x.to]) + '</td><td><b>' + esc(itemLbl(x.bahan)) + '</b>' + fotoLink(d) + (x.lot ? ' · Lot ' + esc(x.lot) : '') + '</td><td class="n">' + kgTxt(d.kg, d.pcs, cfg.alloy.includes(x.bahan)) + '</td><td class="noprint">' + (ok ? '<button class="s" data-a="trfcancel" data-v="' + esc(d.id) + '">' + (B.sure === d.id ? 'Yakin batalkan?' : 'Batalkan') + '</button>' : '') + '</td></tr>'; };
   return (P.length ? '<div class="card" style="border-left:4px solid #f59e0b"><h2>Perlu diterima (' + P.length + ')</h2><p class="mut" style="margin-top:0">Periksa barang yang datang. Kalau berat sebenarnya berbeda, ubah angkanya dulu lalu klik Terima.</p><div class="tw">' +
@@ -1504,7 +1551,7 @@ function invPanel(loc) {
   const L = itemsAt(loc).map(n => invOf(n, loc)).filter(s => s.tracked), neg = L.filter(s => s.kg < 0);
   const dl = '<datalist id="inv-pl">' + pihakList().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>';
   const opn = (list, withP) => '<div class="card"><h2>Stok opname ' + LOCS[loc] + '</h2><p class="mut" style="margin-top:0">Isi hasil timbang / hitung fisik. Bisa banyak item sekaligus. Stok sistem diganti angka ini.</p>' +
-    field('Keterangan', inp('io-ket', '', 'mis. opname awal bulan')) + lines('io', list, {loc, lbl:'Item', pcs:withP}).replace('<th class="n">Kg</th>', '<th class="n">Stok fisik (kg)</th>') +
+    field('Keterangan', inp('io-ket', '', 'mis. opname awal bulan')) + gdSel(loc, 0, 'Gudang yang di-opname') + lines('io', list, {loc, lbl:'Item', pcs:withP}).replace('<th class="n">Kg</th>', '<th class="n">Stok fisik (kg)</th>') +
     '<div style="margin-top:12px"><button class="s" data-a="invopn" data-k="' + loc + '">Simpan opname</button></div></div>';
   const intro = {PPIC:'Gudang bahan. Barang masuk lewat menu Incoming, keluar lewat menu Kirim Barang (ke Produksi, customer, atau PT lain).',
     PROD:'Stok di area produksi. Bahan diterima dari PPIC dan berkurang otomatis saat operator input di tablet. Produk jadi bertambah otomatis dari lot yang FINISH, lalu diserahkan ke Finish Good per lot.',
@@ -1531,7 +1578,7 @@ function invPanel(loc) {
     const lots = lotsInFG();
     h = ok ? dl + '<div class="card"><h2>Kirim ke customer</h2>' + field('Tanggal', dateInp('ic-tgl')) + field('Customer', selMitra('ic-pih', ['Customer','PT'])) + trukDl +
         field('Truk', trukInp('ic-truk')) + field('Rit', '<input id="ic-rit" type="number" step="1" placeholder="1">') +
-        field('Sopir', inp('ic-sopir')) + field('PO customer', selPo('ic-po')) + field('No. Surat Jalan', inp('ic-sj', '', 'kosongkan = nomor otomatis')) + field('Keterangan', inp('ic-ket')) +
+        field('Sopir', inp('ic-sopir')) + field('PO customer', selPo('ic-po')) + field('No. Surat Jalan', inp('ic-sj', '', 'kosongkan = nomor otomatis')) + field('Keterangan', inp('ic-ket')) + gdSel('FG', 0, 'Gudang asal') +
         lines('ic', prods, {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
         '<div style="margin-top:12px"><button class="p" data-a="invcust" style="background:#c2410c">Simpan pengiriman</button></div></div>' +
         (B.lastSj ? '<div class="card" style="border-left:4px solid #c2410c"><h2>Surat jalan ' + esc(B.lastSj) + '</h2><div class="chips"><button class="p" data-a="sjprint" data-v="' + esc('S|' + B.lastSj) + '" style="width:auto">Cetak surat jalan</button><button class="s" data-a="tab" data-v="sj" style="width:auto">Semua surat jalan</button></div></div>' : '') : ro; h += kirimRiwayat();
@@ -1691,7 +1738,8 @@ function lnGet(p, zeroOk) {
 const lnSum = L => fmt(L.reduce((a, x) => a + x.kg, 0)) + ' kg';
 function overStock(L, loc) {   // total per item melebihi stok?
   const t = {}; L.forEach(x => { t[x.item] = (t[x.item] || 0) + x.kg; });
-  return Object.entries(t).filter(([n, kg]) => { const s = invOf(n, loc); return s.tracked && kg > s.kg; }).map(([n, kg]) => n + ' ' + fmt(kg) + ' kg (stok ' + fmt(invOf(n, loc).kg) + ' kg)');
+  const gd = gdMulti(loc) ? gdPick(loc) : undefined, nm = gd ? ' di ' + gdNm(loc, gd) : '';   // multi gudang: dibandingkan dengan stok gudang yang dipilih
+  return Object.entries(t).filter(([n, kg]) => { const s = invOf(n, loc, null, gd); return (s.tracked || gd) && kg > s.kg + 0.0001; }).map(([n, kg]) => n + ' ' + fmt(kg) + ' kg (stok' + nm + ' ' + fmt(invOf(n, loc, null, gd).kg) + ' kg)');
 }
 const sayK = (t, k) => { note = [t, k]; bgRender(); };
 const SRC_BY_JENIS = {Supplier:'BELI', PT:'PT', Customer:'TOLLING'};
@@ -1744,7 +1792,7 @@ const dmT = k => +((cfg.dmT || {})[k] ?? DM_KPI[k].t);
 const dmFv = k => v => v == null || isNaN(v) ? '—' : (+v).toFixed(DM_KPI[k].u === 'jam' ? 2 : DM_KPI[k].u === 'm³/ton' ? 1 : 2).replace('.', ',');
 const dmTxt = (k, v) => dmFv(k)(v) + (DM_KPI[k].u === '%' ? '%' : ' ' + DM_KPI[k].u);
 const dmOk = (k, v, t) => DM_KPI[k].hi ? v >= t : v <= t;
-const dmCyc = r => { const p = procLog(r); return p.filter((x, i) => !(i === 0 && x[0] === 'CHARGING')).reduce((a, x) => a + Math.max(0, (x[2] || 0) - x[1]), 0); };
+const dmCyc = r => r.js ? cycNet(r).net : 0;   // cycle bersih (tanpa waktu tunggu barang / trouble / stop)
 function dmPts(k, f1, f2, sd, sv) {
   let out = [];
   if (k === 'SEL') {
@@ -1990,7 +2038,7 @@ function ppInPanel() {
   if (TB.v === 'new') {
     if (!ok) { TB.v = 'list'; return ppInPanel(); }
     return h + '<div class="card"><h2>Mobil datang · Langkah 1 dari 3: timbang mobil isi</h2><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">' +
-      field('Tanggal', dateInp('tb-tgl')) + field('Dari (supplier / PT / customer tolling)', selMitra('tb-pih', ['Supplier', 'PT', 'Customer'])) + field('No. Surat Jalan supplier', inp('tb-sj')) + field('No. PO', inp('tb-po', '', 'PO pembelian / PO customer tolling')) +
+      field('Tanggal', dateInp('tb-tgl')) + field('Dari (supplier / PT / customer tolling)', selMitra('tb-pih', ['Supplier', 'PT', 'Customer'])) + field('No. Surat Jalan supplier', inp('tb-sj')) + field('No. PO', inp('tb-po', '', 'PO pembelian / PO customer tolling')) + gdSel('PPIC', 0, 'Gudang tujuan') +
       field('No. polisi', '<input id="tb-truk" list="tb-trl" autocomplete="off" placeholder="mis. B 1234 XY"><datalist id="tb-trl">' + trukList().map(t => '<option value="' + esc(t) + '">').join('') + '</datalist>') + field('Sopir', inp('tb-sopir')) +
       field('Berat mobil isi (kg)', '<input id="tb-isi" type="number" step="any" placeholder="Timbang lalu isi" style="font-size:18px;font-weight:800">') + field('Keterangan', inp('tb-ket', '', 'opsional')) + '</div>' +
       '<div style="margin-top:12px">' + fotoIn('tb-foto', 'Foto timbangan mobil isi') + '</div>' +
@@ -2024,7 +2072,7 @@ function ppInPanel() {
     hrR('ppIn', 30); const L = stoks.filter(d => d.jenis === 'MASUK' && locOf(d) === 'PPIC' && !SRC_INT.includes(stDr(d).src) && hrIn('ppIn', d.tgl)).sort((a, b) => b.ts - a.ts);   // hasil sortir tidak termasuk Incoming (ada di menu Hasil Sortir)
     return h + '<div class="card"><h2>Input tanpa timbang mobil</h2><div class="msg" style="margin-top:0">Untuk barang kecil / input susulan yang tidak lewat timbangan mobil. <b>Tidak masuk Laporan Selisih Timbang Kendaraan</b> dan tercatat sebagai "Manual" di riwayat.</div>' + field('Tanggal', dateInp('pi-tgl')) + field('Dari', selMitra('pi-pih', ['Supplier','PT','Customer'])) +
       '<p class="mut" style="margin:4px 0 0">Supplier = pembelian · PT = dari PT lain · Customer = titipan tolling</p>' +
-      field('No. Surat Jalan', inp('pi-sj')) + field('No. PO', inp('pi-po')) + field('Keterangan / alasan tanpa timbang mobil', inp('pi-ket', '', 'wajib diisi, mis. barang kecil diantar kurir')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
+      field('No. Surat Jalan', inp('pi-sj')) + field('No. PO', inp('pi-po')) + gdSel('PPIC', 0, 'Gudang tujuan') + field('Keterangan / alasan tanpa timbang mobil', inp('pi-ket', '', 'wajib diisi, mis. barang kecil diantar kurir')) + lines('pi', itemsFor('PPIC'), {loc:'PPIC', lbl:'Bahan', sj:1}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppin">Simpan penerimaan</button></div></div>' + ppInHist(L);
   }
   // daftar mobil
@@ -2070,7 +2118,7 @@ function fgTrfPanel() {
   const st = d => ({KIRIM:'<span class="badge" style="background:#f59e0b">menunggu diterima</span>', TERIMA:'<span class="badge" style="background:#15803d">diterima ' + fmt(stDr(d).kgT) + ' kg</span>', TOLAK:'<span class="badge" style="background:#dc2626">ditolak</span>', BATAL:'<span class="badge" style="background:#94a3b8">batal</span>'})[stDr(d).st] || '';
   return '<div class="hero"><h2>Kirim FG ke PPIC / Produksi</h2><p>Kirim produk dari Finish Good ke gudang PPIC atau langsung ke Produksi (mis. untuk dilebur ulang). Stok FG berkurang saat dikirim; stok tujuan bertambah setelah tujuan klik Terima. Nama produk tetap dan bisa dipakai operator sebagai material.</p></div>' +
     (ok ? '<div class="card"><h2>Kirim</h2>' + field('Tanggal', dateInp('ft-tgl')) + field('Tujuan', '<select id="ft-to"><option value="PPIC">Gudang PPIC</option><option value="PROD">Langsung ke Produksi</option></select>') +
-      field('No. bon / surat jalan (opsional)', inp('ft-sj')) + field('Keterangan', inp('ft-ket', '', 'mis. ingot NG untuk remelt')) +
+      field('No. bon / surat jalan (opsional)', inp('ft-sj')) + field('Keterangan', inp('ft-ket', '', 'mis. ingot NG untuk remelt')) + gdSel('FG', 0, 'Gudang asal') +
       lines('ft', cfg.alloy.filter(isActive), {loc:'FG', lbl:'Produk', pcs:1, lot:lots}) +
       '<div style="margin-top:12px"><button class="p" data-a="fgtrf" style="background:#0f766e">Kirim</button></div></div>' : '<div class="card"><p class="mut">' + roleName(role) + ' hanya bisa melihat. Pengiriman dicatat oleh Finish Good.</p></div>') +
     '<div class="card"><h2>Riwayat kiriman FG · ' + hrLbl('fgTrf') + '</h2>' + hrBar('fgTrf') + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Produk / lot'], ['Kg', 1], ['Pcs', 1], ['Status'], ['Petugas']], d => { const x = stDr(d);
@@ -2086,7 +2134,7 @@ function ppOutPanel() {
       field('Truk', trukInp('po-truk')) + field('Rit', '<input id="po-rit" type="number" step="1" placeholder="1">') +
       field('PO customer (kalau dijual ke customer)', selPo('po-po')) +
       (itemsAt('PPIC').some(n => ppicTol(n) > 0.0001) ? field('Ambil dari stok', '<select id="po-kat"><option value="">NON TOLLING (stok sendiri)</option><option value="TOLLING">TOLLING (titipan customer)</option></select>') : '') +
-      field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + sclBox('po') + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
+      field('No. Surat Jalan', inp('po-sj')) + field('Keterangan', inp('po-ket')) + gdSel('PPIC', 0, 'Gudang asal') + sclBox('po') + lines('po', itemsFor('PPIC'), {loc:'PPIC', lbl:'Material'}) +
       '<div style="margin-top:12px"><button class="p" data-a="ppout" style="background:#2563eb">Kirim</button></div></div>' +
     '<div class="card"><h2>Riwayat pengiriman · ' + hrLbl('ppOut') + '</h2>' + hrBar('ppOut') + recentTbl(L, [['Tanggal'], ['Tujuan'], ['Material'], ['Kg', 1], ['SJ'], ['Status'], ['Petugas']], d => '<tr><td>' + dmy(d.tgl) + '</td><td>' + esc(d.jenis === 'TRF' ? 'PRODUKSI' : (stDr(d).pihak || '')) + '</td><td>' + esc(itemLbl(stDr(d).bahan)) + (stDr(d).kat === KAT_T || (d.jenis === 'MASUK' && srcOf(d) === 'TOLLING') ? ' ' + katTag(KAT_T) : '') + '</td><td class="n">' + fmt(d.kg) + (stDr(d).scl ? ' <span class="scl-tag" title="Berat diambil langsung dari timbangan">⚖</span>' : '') + '</td><td>' + esc(stDr(d).sj || '') + fotoLink(d) + '</td><td>' + st(d) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td></tr>') + '<p class="mut" style="margin-bottom:0"><span class="scl-tag">⚖</span> = berat diambil langsung dari timbangan (tanpa ketik manual).</p></div>';
 }
@@ -2201,10 +2249,10 @@ function sortirPanel() {
   const src = [...new Set((cfg.mitra || []).filter(m => m.jenis === 'Supplier').map(m => m.nama).concat(sortDocs().map(d => stDr(d).sumber)).filter(Boolean))];
   return '<div class="hero"><h2>Hasil Sortir (Sorting Plant)</h2><p>Catat hasil sortir per shift. Bahan asal berkurang dari stok PPIC, hasil sortir bertambah ke stok PPIC sesuai material masing-masing (mis. Velg OEM, Velg Non-OEM OK, Plat Soft Press 6063).</p></div>' +
     (ok ? '<div class="card"><h2>Input hasil sortir</h2>' + field('Tanggal', dateInp('so-tgl')) +
-      field('Shift', '<select id="so-sh">' + ['1','2','3'].map(s => '<option' + (String(shiftNow().shift) === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select>') +
+      field('Shift', '<select id="so-sh">' + SHIFTS.map(s => '<option' + (String(shiftNow().shift) === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select>') +
       field('Supplier / sumber', '<input id="so-src" list="so-sl" autocomplete="off" placeholder="mis. Samuel Barus Velg"><datalist id="so-sl">' + src.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>') +
       field('Bahan asal yang disortir (opsional)', '<select id="so-b"><option value="">— tidak dicatat —</option>' + itemsFor('PPIC').map(n => '<option value="' + esc(n) + '">' + esc(itemLbl(n)) + '</option>').join('') + '</select>') +
-      field('Berat bahan asal (kg) — kosong = jumlah hasil', inp('so-kg', 'number')) + field('Keterangan', inp('so-ket', '', 'mis. Supply RGV / masih dalam tahap sortir')) +
+      field('Berat bahan asal (kg) — kosong = jumlah hasil', inp('so-kg', 'number')) + field('Keterangan', inp('so-ket', '', 'mis. Supply RGV / masih dalam tahap sortir')) + gdSel('PPIC', 0, 'Gudang bahan asal') + gdSel('PPIC', 1, 'Gudang hasil sortir') +
       lines('sx', itemsFor('PPIC'), {loc:'PPIC', lbl:'Hasil sortir'}) +
       '<div style="margin-top:12px"><button class="p" data-a="sosave">Simpan hasil sortir</button></div></div>' : '') +
     '<div class="card"><h2>Riwayat hasil sortir · ' + hrLbl('sortir') + '</h2>' + hrBar('sortir') + (G.length ? '<div class="tw">' + tb([['No'], ['Tanggal'], ['Shift', 1], ['Sumber'], ['Bahan asal'], ['Hasil'], ['Total hasil (kg)', 1], ['Ket.']],
@@ -2250,7 +2298,7 @@ function preForm() {   // input / ubah pre proses dari Backoffice (field pr-*, b
   return '<div class="card" id="pr-card"><h2>' + (e ? 'Ubah pre proses <small class="mut" style="font-weight:400">· ' + esc(e) + '</small>' : 'Input pre proses') + '</h2>' +
     '<div class="row">' + field('Tanggal', dateInp('pr-tgl')) + field('Shift', '<select id="pr-sh">' + SHIFTS.map(x => '<option' + (String(shiftNow().shift) === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>') + field('Mesin', '<select id="pr-m"><option value="">— pilih —</option>' + PRE_MESIN.map(m => '<option>' + m + '</option>').join('') + '</select>') + '</div>' +
     '<div class="row">' + field('Material input', '<select id="pr-b"><option value="">— pilih —</option>' + itemsFor('PPIC').map(n => '<option value="' + esc(n) + '">' + esc(itemLbl(n)) + '</option>').join('') + '</select>') + field('Berat input (kg)', inp('pr-kg', 'number')) + field('Keterangan', inp('pr-ket')) + '</div>' +
-    lines('prx', itemsFor('PPIC'), {loc:'PPIC', lbl:'Hasil / output'}) +
+    gdSel('PPIC', 0, 'Gudang material input') + gdSel('PPIC', 1, 'Gudang hasil') + lines('prx', itemsFor('PPIC'), {loc:'PPIC', lbl:'Hasil / output'}) +
     '<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap"><button class="p" data-a="presave" style="width:auto">' + (e ? 'Simpan perubahan' : 'Simpan pre proses') + '</button>' + (e ? '<button class="s" data-a="precancel" style="width:auto">Batal ubah</button>' : '') + '</div></div>';
 }
 function preproPanel() {
@@ -2295,6 +2343,52 @@ function coolPanel() {
     '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Riwayat coolant check · ' + hrLbl('cool') + '</h2>' + (L.length ? '<button class="s" data-a="tblxls" data-v="cool-t" data-k="Coolant Check" style="width:auto">Unduh Excel</button>' : '') + '</div>' + hrBar('cool') +
       (L.length ? '<div class="tw">' + tb([['No'], ['Tanggal cek'], ['Tanggal datang'], ['No. PO'], ['Material'], ['Before (kg)', 1], ['After (kg)', 1], ['Oil (kg)', 1], ['Oil %', 1], ['Lost (kg)', 1], ['Lost %', 1], ['Petugas'], ['Ket.'], ...(canLoc('PPIC') ? [['']] : [])],
         L.map((d, i) => { const r = x(d); return '<tr><td>' + (i + 1) + '</td><td>' + dmy(d.tgl) + '</td><td>' + (r.tglD ? dmy(r.tglD) : '—') + '</td><td>' + esc(r.po || '—') + '</td><td><b>' + esc(itemLbl(r.bahan)) + '</b></td><td class="n">' + fmt(r.before) + '</td><td class="n">' + fmt(r.after) + '</td><td class="n">' + fmt(r.oil) + '</td><td class="n"><b>' + pc(r.oil, r.before) + '</b></td><td class="n">' + fmt(r.lost) + '</td><td class="n">' + pc(r.lost, r.before) + '</td><td><small class="mut">' + esc((d.crew || []).join(', ').replace(/^(Backoffice|Gudang) · /, '')) + '</small>' + (d.foto ? ' <a href="' + esc(d.foto) + '" target="_blank">📷</a>' : '') + '</td><td>' + esc(d.ket || '') + '</td>' + (canLoc('PPIC') ? '<td style="white-space:nowrap"><button class="s" data-a="cledit" data-v="' + esc(d.id) + '" style="width:auto;padding:4px 10px">Ubah</button> <button class="s" data-a="cldel" data-v="' + esc(d.id) + '" style="width:auto;padding:4px 10px' + (B.sure === 'cl:' + d.id ? ';background:#dc2626;color:#fff' : '') + '">' + (B.sure === 'cl:' + d.id ? 'Yakin hapus?' : 'Hapus') + '</button></td>' : '') + '</tr>'; }).join('')).replace('<table', '<table id="cool-t"') + '</div>' : '<p class="mut">Belum ada coolant check pada periode ini.</p>') + '</div>';
+}
+
+/* ---------- Menu Multi Gudang: Stok per Gudang · Mutasi Gudang · Master Gudang ---------- */
+const MG = {loc:''};
+const mgLocs = edit => GD_LOCS.filter(l => edit ? canLoc(l) : seeLoc(l));
+const mgLocSel = (id, locs, v) => '<select id="' + id + '">' + locs.map(l => '<option value="' + l + '"' + (l === v ? ' selected' : '') + '>' + esc(LOCS[l]) + '</option>').join('') + '</select>';
+function invGdPanel() {
+  const locs = mgLocs(); if (!locs.includes(MG.loc)) MG.loc = locs[0] || 'PPIC';
+  const loc = MG.loc, G = gdList(loc, 1).filter(g => !g.off || itemsAt(loc).some(n => Math.abs((invOf(n, loc).byGd || {})[g.id] || 0) > 0.0001));
+  const R = itemsAt(loc).map(n => invOf(n, loc)).filter(x => x.tracked && (Math.abs(x.kg) > 0.0001 || Object.values(x.byGd || {}).some(v => Math.abs(v) > 0.0001)));
+  const tot = g => R.reduce((a, x) => a + ((x.byGd || {})[g] || 0), 0);
+  return '<div class="hero"><h2>Stok per Gudang</h2><p>Stok tiap item di setiap gudang. Total = jumlah semua gudang (sama dengan stok divisi). Atur daftar gudang di <b>Master Gudang</b>, pindahkan barang antar gudang lewat <b>Mutasi Gudang</b>.</p></div>' +
+    '<div class="card noprint"><div class="row">' + field('Divisi', mgLocSel('mg-loc', locs, loc)) + '</div></div>' +
+    '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">' + esc(LOCS[loc]) + ' · ' + G.length + ' gudang</h2>' + (R.length ? '<button class="s" data-a="tblxls" data-v="gd-t" data-k="Stok per Gudang ' + esc(LOCS[loc]) + '" style="width:auto">Unduh Excel</button>' : '') + '</div>' +
+      (R.length ? '<div class="tw">' + tb([['Item'], ...G.map(g => [esc(g.nama) + (g.off ? ' (nonaktif)' : ''), 1]), ['Total (kg)', 1]],
+        R.map(x => '<tr><td><b>' + esc(itemLbl(x.item)) + '</b></td>' + G.map(g => { const v = (x.byGd || {})[g.id] || 0; return '<td class="n"' + (v < -0.0001 ? ' style="color:#dc2626;font-weight:700"' : '') + '>' + (Math.abs(v) > 0.0001 ? fmt(v) : '<span class="mut">—</span>') + '</td>'; }).join('') + '<td class="n"><b' + (x.kg < -0.0001 ? ' style="color:#dc2626"' : '') + '>' + fmt(x.kg) + '</b></td></tr>').join('') +
+        '<tr style="font-weight:800;background:#f1f5f9"><td>TOTAL</td>' + G.map(g => '<td class="n">' + fmt(tot(g.id)) + '</td>').join('') + '<td class="n">' + fmt(R.reduce((a, x) => a + x.kg, 0)) + '</td></tr>').replace('<table', '<table id="gd-t"') + '</div>' : '<p class="mut">Belum ada stok di divisi ini.</p>') +
+      '<p class="mut" style="margin-bottom:0">Angka merah = stok gudang itu minus (barang dicatat keluar dari gudang yang salah, atau belum di-opname). Perbaiki lewat Mutasi Gudang atau Stock Opname per gudang.</p></div>';
+}
+function mutGdPanel() {
+  const locs = mgLocs(1).filter(l => gdMulti(l)), see = mgLocs(); if (!see.includes(MG.loc)) MG.loc = locs[0] || see[0] || 'PPIC';
+  const loc = MG.loc, G = gdList(loc), ok = canLoc(loc) && G.length > 1; hrR('mutgd', 30);
+  const L = stoks.filter(d => d.jenis === 'MUT' && locOf(d) === loc && hrIn('mutgd', d.tgl)).sort((a, b) => b.ts - a.ts);
+  const opt = (id, v) => '<select id="' + id + '">' + G.map(g => '<option value="' + esc(g.id) + '"' + (g.id === v ? ' selected' : '') + '>' + esc(g.nama) + '</option>').join('') + '</select>';
+  return '<div class="hero"><h2>Mutasi Gudang</h2><p>Pindahkan barang antar gudang dalam satu divisi (mis. Area Jumbo Bag → Gudang Utama). Stok gudang asal berkurang, gudang tujuan bertambah; <b>total stok divisi tidak berubah</b>.</p></div>' +
+    '<div class="card noprint"><div class="row">' + field('Divisi', mgLocSel('mg-loc', see, loc)) + '</div></div>' +
+    (ok ? '<div class="card"><h2>Input mutasi · ' + esc(LOCS[loc]) + '</h2><div class="row">' + field('Tanggal', dateInp('mg-tgl')) + field('Dari gudang', opt('mg-f', G[0].id)) + field('Ke gudang', opt('mg-t', (G[1] || G[0]).id)) + '</div>' +
+      field('Keterangan', inp('mg-ket', '', 'mis. pindah jumbo bag ke gudang utama')) + lines('mg', itemsAt(loc).filter(n => cfg.material.includes(n) || cfg.tambah.includes(n) || cfg.alloy.includes(n) || invOf(n, loc).tracked), {loc, lbl:'Item', pcs:loc !== 'PPIC'}) +
+      '<div style="margin-top:12px"><button class="p" data-a="mgsave">Simpan mutasi</button></div></div>'
+      : '<div class="card"><p class="mut" style="margin:0">' + (G.length < 2 ? 'Divisi ' + esc(LOCS[loc]) + ' baru punya 1 gudang. Tambahkan gudang di menu <b>Master Gudang</b> dulu.' : roleName(role) + ' hanya bisa melihat mutasi divisi ini.') + '</p></div>') +
+    '<div class="card"><h2>Riwayat mutasi · ' + hrLbl('mutgd') + '</h2>' + hrBar('mutgd') + (L.length ? '<div class="tw">' + tb([['Tanggal'], ['Item'], ['Dari'], ['Ke'], ['Kg', 1], ['Petugas'], ['Ket.'], ...(canLoc(loc) ? [['']] : [])],
+      L.map(d => { const x = stDr(d); return '<tr><td>' + dmy(d.tgl) + '<br><small class="mut">' + wib(d.ts) + '</small></td><td><b>' + esc(itemLbl(x.bahan)) + '</b></td><td>' + esc(gdNm(loc, x.gdF)) + '</td><td>' + esc(gdNm(loc, x.gdT)) + '</td><td class="n">' + fmt(d.kg) + (+d.pcs ? ' / ' + d.pcs + ' pcs' : '') + '</td><td><small class="mut">' + esc((d.crew || []).join(', ')) + '</small></td><td>' + esc(d.ket || '') + '</td>' +
+        (canLoc(loc) ? '<td><button class="s" data-a="stokdel" data-v="' + esc(d.id) + '" style="width:auto;padding:4px 10px' + (B.sure === d.id ? ';background:#dc2626;color:#fff' : '') + '">' + (B.sure === d.id ? 'Yakin hapus?' : 'Hapus') + '</button></td>' : '') + '</tr>'; }).join('')) + '</div>' : '<p class="mut">Belum ada mutasi pada periode ini.</p>') + '</div>';
+}
+function gudangPanel() {
+  const locs = mgLocs(); if (!locs.includes(MG.loc)) MG.loc = locs[0] || 'PPIC';
+  const loc = MG.loc, ok = canLoc(loc), G = gdList(loc, 1), def = gdDef(loc);
+  const used = id => stoks.some(d => { const x = stDr(d); return (x.gd === id && locOf(d) === loc) || x.gdF === id || x.gdT === id; });
+  return '<div class="hero"><h2>Master Gudang</h2><p>Daftar gudang per divisi. Kalau divisi punya lebih dari satu gudang, petugas memilih gudang saat terima, kirim, sortir, pre proses, opname, dan mutasi (di HP & Backoffice). Gudang yang sudah punya transaksi tidak bisa dihapus — nonaktifkan saja.</p></div>' +
+    '<div class="card noprint"><div class="row">' + field('Divisi', mgLocSel('mg-loc', locs, loc)) + '</div></div>' +
+    '<div class="card"><h2>' + esc(LOCS[loc]) + '</h2><div class="tw">' + tb([['Nama gudang'], ['Status'], ['Default'], ['Stok (kg)', 1], ...(ok ? [['']] : [])],
+      G.map(g => { const kg = itemsAt(loc).reduce((a, n) => a + ((invOf(n, loc).byGd || {})[g.id] || 0), 0);
+        return '<tr><td>' + (ok ? '<input id="gn-' + esc(g.id) + '" value="' + esc(g.nama) + '" style="min-width:200px">' : '<b>' + esc(g.nama) + '</b>') + (g.id === loc ? ' <small class="mut">(gudang lama)</small>' : '') + '</td><td>' + (g.off ? '<span class="badge" style="background:#94a3b8">nonaktif</span>' : '<span class="badge" style="background:#15803d">aktif</span>') + '</td><td>' + (g.id === def ? '<b>✓ default</b>' : '') + '</td><td class="n">' + fmt(kg) + '</td>' +
+          (ok ? '<td style="white-space:nowrap">' + (g.id !== def && !g.off ? '<button class="s" data-a="gddef" data-v="' + esc(g.id) + '" style="width:auto;padding:4px 10px">Jadikan default</button> ' : '') + (g.id !== def ? '<button class="s" data-a="gdoff" data-v="' + esc(g.id) + '" style="width:auto;padding:4px 10px">' + (g.off ? 'Aktifkan' : 'Nonaktifkan') + '</button> ' : '') + (g.id !== loc && !used(g.id) && Math.abs(kg) < 0.0001 ? '<button class="s" data-a="gddel" data-v="' + esc(g.id) + '" style="width:auto;padding:4px 10px">Hapus</button>' : '') + '</td>' : '') + '</tr>'; }).join('')) + '</div>' +
+      (ok ? '<div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap;align-items:flex-end">' + field('Tambah gudang baru', inp('gd-new', '', 'mis. Area Jumbo Bag')) + '<button class="s" data-a="gdadd" style="width:auto">+ Tambah</button><button class="p" data-a="gdsave" style="width:auto">Simpan nama</button></div>' : '') +
+      '<p class="mut" style="margin-bottom:0">Default = gudang yang otomatis terpilih. Transaksi lama (sebelum multi gudang) tercatat di gudang lama. Stok gudang nonaktif yang masih ada tetap terhitung — pindahkan dulu lewat Mutasi Gudang.</p></div>';
 }
 /* ---------- Catatan harian ---------- */
 /* ---------- Periode laporan: Harian / Mingguan (Senin–Minggu) / Bulanan / Custom ---------- */
@@ -2690,7 +2784,7 @@ function detData(P, SH) {
     const mk = (r, k, n) => (r[k] || []).filter(e => e && e[0] === n).reduce((a, e) => a + (+e[1] || 0), 0), d = r => r.dr || {};
     const q = r => qcOkOf(r) || (r.dr || {}).qc || null;
     // [label, fungsi, jenis]  jenis: t = teks, n = angka (dijumlah), b = angka tebal (dijumlah), p = persen (total dihitung ulang), f = tanda
-    const R = [['Tanggal', r => dmy(r.tgl), 't'], ['Shift', r => r.shift || '', 't'], ['No Lot', r => r.lot || '—', 'tb'], ['Produk', r => r.alloy || '', 't'], ['Jenis', r => katOf(d(r)), 't'], ['Operator', r => (r.crew || []).join(', '), 't'], ['Jam mulai', r => r.jm || '', 't'], ['Jam selesai', r => r.js || '', 't'], ['Durasi', r => durOf(r), 't'],
+    const R = [['Tanggal', r => dmy(r.tgl), 't'], ['Shift', r => r.shift || '', 't'], ['No Lot', r => r.lot || '—', 'tb'], ['Produk', r => r.alloy || '', 't'], ['Jenis', r => katOf(d(r)), 't'], ['Operator', r => (r.crew || []).join(', '), 't'], ['Jam mulai', r => r.jm || '', 't'], ['Jam selesai', r => r.js || '', 't'], ['Durasi', r => durOf(r), 't'], ['Berhenti saat cycle', r => { const c = cycNet(r); return c.stop > 0 ? stopTxt(c.by) : ''; }, 't'], ['Cycle bersih', r => { const c = cycNet(r); return c.cyc > 0 ? hms(c.net) : ''; }, 't'],
       ['MATERIAL (kg)', null, 'h'], ...mats.map(n => [itemLbl(n), r => mk(r, 'mat', n), 'n']), ['TOTAL INPUT', inputOf, 'b'],
       ...(adds.length ? [['BAHAN TAMBAHAN (tidak dihitung)', null, 'h'], ...adds.map(n => [itemLbl(n), r => mk(r, 'add', n), 'n'])] : []),
       ['SISA CAIRAN', null, 'h'], ['Sisa awal', swOf, 'n'], ['Sisa akhir', saOf, 'n'],
@@ -3760,6 +3854,9 @@ const NAV_IC = {
   invPROD:'<path d="M3 21h18"/><path d="M5 21V10l5 3V10l5 3V6h4v15"/>',
   invFG:'<path d="M3 7h13v10H3z"/><path d="M16 10h4l1 3v4h-5"/><circle cx="7" cy="18" r="1.6"/><circle cx="18" cy="18" r="1.6"/>',
   stok:'<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  invgd:'<path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-6h10v6"/><path d="M7 12h10"/>',
+  mutgd:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+  gudang:'<path d="M3 21V9l9-6 9 6v12"/><path d="M9 21v-5h6v5"/>',
   kplan:'<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/><path d="M6 3h6"/>',
   plan:'<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4M16 2v4M3 10h18M8 14h3M8 17h6"/>',
   lap:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
@@ -3873,7 +3970,8 @@ function tabOk(t) {
   if (t === 'rSort') return canLoc('PPIC');
   if (t === 'invPPIC') return seeLoc('PPIC'); if (t === 'invPROD') return seeLoc('PROD'); if (t === 'invFG') return seeLoc('FG');
   if (t === 'plan') return PROD_ROLE() || myDiv() === 'PPIC';
-  if (t === 'kplan') return PROD_ROLE() || canLoc('PPIC');   // rencana kirim PPIC → Produksi: diisi PPIC, dilihat Produksi
+  if (t === 'kplan') return PROD_ROLE() || canLoc('PPIC');
+  if (t === 'invgd' || t === 'mutgd' || t === 'gudang') return GD_LOCS.some(seeLoc);   // multi gudang: per divisi yang bisa dilihat   // rencana kirim PPIC → Produksi: diisi PPIC, dilihat Produksi
   if (t === 'settings') return can('settings'); if (t === 'mst') return can('master');
   return PROD_ROLE();
 }
@@ -3904,6 +4002,7 @@ function navHtml() {
     (tabOk('dmaic') ? '<small>MANAJEMEN</small>' + b('dmaic', 'Analisa Bisnis') : '') +
     (tabOk('rPlan') || tabOk('rTmb') || tabOk('rSt') || tabOk('rProd') || tabOk('rDel') || tabOk('rMgt') || tabOk('rSort') || tabOk('ageFG') || tabOk('agePP') ? '<small>LAPORAN</small>' + b('rPlan', 'Rencana vs Realisasi') + b('rProd', 'Report Produksi') + b('rDet', 'Laporan Detail Produksi') + b('rLel', 'Dross & Lelehan') + b('rSt', 'Serah Terima Barang') + b('rTmb', 'Selisih Timbang') + b('tmbTl', 'Tracking Selisih') + b('rDel', 'Delivery Finish Good') + b('ageFG', 'Umur Stok FG (FIFO)') + b('agePP', 'Umur Stok PPIC (FIFO)') + b('rMgt', 'Management Report') + b('rSort', 'Sorting Plant') : '') +
     (P ? '<small>ANALISA PRODUKSI</small>' + grp(PROD_TABS, 'prod', 'Laporan Produksi') + grp(PERF_TABS, 'mp', 'Performa Mesin') + b('maint', 'Maintenance Tungku') : '') +
+    (tabOk('invgd') ? '<small>MULTI GUDANG</small>' + b('invgd', 'Stok per Gudang') + b('mutgd', 'Mutasi Gudang') + b('gudang', 'Master Gudang') : '') +
     '<small>DATA PRODUK & MITRA</small>' + b('itemP', 'Produk') + b('itemM', 'Material') + b('mitra', 'Customer & Supplier') + b('mitraH', 'Riwayat Customer & Supplier') +
     (tabOk('hist') ? '<small>AUDIT</small>' + b('hist', 'Riwayat Transaksi') : '') +
     '<small>ADMINISTRASI</small>' + b('stokIO', 'Impor / Ekspor Stok') + b('slogan', 'Slogan Login') + b('sehat', 'Kesehatan Sistem') + b('staff', 'Petugas Gudang (HP)') + (can('settings') ? b('settings', 'Jam Shift') : '') + (can('master') ? b('mst', 'Data Master') : '') + (can('pin') ? b('users', 'Pengguna') + b('pin', 'Ganti PIN') : '') +
@@ -4009,6 +4108,9 @@ function renderCore() {
     else if (B.tab === 'hist') h = histPanel();
     else if (B.tab === 'plan') h = planPanel();
     else if (B.tab === 'kplan') h = kplanPanel();
+    else if (B.tab === 'invgd') h = invGdPanel();
+    else if (B.tab === 'mutgd') h = mutGdPanel();
+    else if (B.tab === 'gudang') h = gudangPanel();
     else if (B.tab === 'invPPIC') h = invPanel('PPIC');
     else if (B.tab === 'invPROD') h = invPanel('PROD');
     else if (B.tab === 'invFG') h = invPanel('FG');
@@ -4295,7 +4397,7 @@ async function act(a, v, k) {
       if (!pih) return sayK('Pilih asal barang.', 'er'); if (!(isi > 0)) return sayK('Isi berat mobil isi.', 'er');
       if (!confirm('Simpan timbang mobil isi?\n' + pih + ' · ' + (truk || 'tanpa no. polisi') + '\nMobil isi: ' + fmt(isi) + ' kg')) return;
       const sh = shiftNow(), ts = Date.now(), id = 'tmb-' + ts + '-' + Math.random().toString(36).slice(2, 6), me = whoName();
-      const doc = {kind:'rpt', jenis:'TMB', kg:0, ket, ts, tgl, shift:sh.shift, crew:['Backoffice · ' + me], dr:{st:'ISI', pihak:pih, src:SRC_BY_JENIS[mitraJenis('tb-pih')] || 'BELI', sj, ...(po ? {po} : {}), truk, sopir, isi, tsI:ts, byI:me, ...(TB.th ? {th:TB.th} : {}), dpb:[]}, ...(TB.foto ? {foto:TB.foto} : {})};
+      const doc = {kind:'rpt', jenis:'TMB', kg:0, ket, ts, tgl, shift:sh.shift, crew:['Backoffice · ' + me], dr:{st:'ISI', pihak:pih, src:SRC_BY_JENIS[mitraJenis('tb-pih')] || 'BELI', sj, ...(po ? {po} : {}), ...(gdMulti('PPIC') && gdPick('PPIC') !== 'PPIC' ? {gd:gdPick('PPIC')} : {}), truk, sopir, isi, tsI:ts, byI:me, ...(TB.th ? {th:TB.th} : {}), dpb:[]}, ...(TB.foto ? {foto:TB.foto} : {})};
       try { await qRun(async () => { BQ.push({id, data:doc}); await writeLog('TIMBANG MOBIL ISI · PPIC', (truk || '-') + ' · ' + pih + ' · ' + fmt(isi) + ' kg' + (sj ? ' · SJ ' + sj : '')); });
         rptDocs = rptDocs.filter(r => r.id !== id).concat({id, ...doc}); TB.v = 'open'; TB.id = id; TB.foto = TB.th = ''; render(); return sayK('Mobil isi tersimpan (' + fmt(isi) + ' kg). Setelah dibongkar, timbang kosong di langkah 2.', 'ok'); }
       catch (e) { return sayK('Gagal menyimpan: ' + (e.message || e), 'er'); } }
@@ -4327,7 +4429,7 @@ async function act(a, v, k) {
         if (!confirm('Selesai & masukkan ke stok PPIC?\n\n' + c.dp.map(p => dpbNm(p.no) + ' · ' + itemLbl(p.bahan) + ' · ' + (p.bags || []).length + ' bag · ' + fmt(tmbBag(p)) + ' kg').join('\n') + '\n\nNetto mobil ' + fmt(c.net) + ' kg · jumbo bag ' + fmt(c.bag) + ' kg · selisih ' + fmt(c.bag - c.net) + ' kg\nStok bertambah sesuai total jumbo bag.')) return;
         try { const L = c.dp.map(p => ({...p}));
           await qRun(async () => {   // semua DPB masuk stok + tiket selesai dalam SATU kiriman (tidak bisa setengah jadi)
-            for (const p of L) { if (p.sid) continue; p.sid = await invSave('MASUK', p.bahan, tmbBag(p), d.ket || '', d.tgl, {loc:'PPIC', src:x.src || 'BELI', pihak:x.pihak, sj:x.sj || '', ...(x.po ? {po:x.po} : {}), truk:x.truk || '', sopir:x.sopir || '', dpb:p.no, bag:(p.bags || []).length, tmb:d.id, ...(+p.sj ? {kgSJ:+p.sj} : {})}); }
+            for (const p of L) { if (p.sid) continue; p.sid = await invSave('MASUK', p.bahan, tmbBag(p), d.ket || '', d.tgl, {loc:'PPIC', src:x.src || 'BELI', pihak:x.pihak, sj:x.sj || '', ...(x.po ? {po:x.po} : {}), gd:x.gd || gdDef('PPIC'), truk:x.truk || '', sopir:x.sopir || '', dpb:p.no, bag:(p.bags || []).length, tmb:d.id, ...(+p.sj ? {kgSJ:+p.sj} : {})}); }
             await tmbPut2(d, {st:'SELESAI', dpb:L, tsS:Date.now(), tglS:wibDate(), byS:me, netto:c.net, bagKg:c.bag, sjKg:c.sj}, {kg:c.bag});
             await writeLog('INCOMING SELESAI · PPIC', (x.truk || '-') + ' · ' + x.pihak + ' · ' + L.map(p => dpbNm(p.no) + ' ' + p.bahan + ' ' + fmt(tmbBag(p)) + ' kg').join(', ') + ' · netto mobil ' + fmt(c.net) + ' kg · selisih ' + fmt(c.bag - c.net) + ' kg'); });
           render(); return sayK('Incoming selesai: ' + c.dp.length + ' DPB · ' + fmt(c.bag) + ' kg masuk stok PPIC (selisih vs netto mobil ' + fmt(c.bag - c.net) + ' kg).', 'ok'); }
@@ -4409,7 +4511,7 @@ async function act(a, v, k) {
       PR.edit = v; LN.prx = Math.max(1, g.out.length); render();
       const set = (id, val) => { const el = $(id); if (el) el.value = val ?? ''; };
       set('pr-tgl', g.tgl); set('pr-sh', String(g.shift || '1')); set('pr-m', g.mesin); set('pr-b', g.inp[0] ? stDr(g.inp[0]).bahan : ''); set('pr-kg', g.kgIn); set('pr-ket', g.ket);
-      g.out.forEach((d, i) => { set('prxb' + i, stDr(d).bahan); set('prxkg' + i, d.kg); });
+      g.out.forEach((d, i) => { set('prxb' + i, stDr(d).bahan); set('prxkg' + i, d.kg); }); if (g.inp[0]) set('gd-PPIC', stDr(g.inp[0]).gd || 'PPIC'); if (g.out[0]) set('gdt-PPIC', stDr(g.out[0]).gd || 'PPIC');
       const c = $('pr-card'); if (c) c.scrollIntoView({behavior:'smooth', block:'start'}); return sayK('Mode ubah: periksa data lalu klik Simpan perubahan.', 'ok');
     }
     case 'presave': {
@@ -4422,7 +4524,7 @@ async function act(a, v, k) {
       const grp = old ? old.id : 'pre-' + Date.now().toString(36), base = {loc:'PPIC', src:'PREPROSES', grp, mesin, shift:sh};
       try {
         if (old) for (const d of [...old.inp, ...old.out]) { await col.doc(d.id).delete(); stoks = stoks.filter(x => x.id !== d.id); }
-        await qRun(async () => { await invSave('KELUAR', b0, kgI, ket, tgl, base); for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, base); });
+        await qRun(async () => { await invSave('KELUAR', b0, kgI, ket, tgl, {...base, gd:gdPick('PPIC')}); for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, {...base, gd:gdPick('PPIC', 1)}); });
         await writeLog(old ? 'PRE PROSES DIUBAH' : 'PRE PROSES (BACKOFFICE)', mesin + ' · ' + b0 + ' ' + fmt(kgI) + ' kg → ' + L.map(x => x.item + ' ' + fmt(x.kg)).join(', ') + ' · loss ' + fmt(loss) + ' kg' + (old ? ' (sebelumnya ' + fmt(old.kgIn) + ' → ' + fmt(old.kgOut) + ' kg)' : ''), null);
         PR.edit = null; LN.prx = 1; say('Pre proses ' + (old ? 'diubah' : 'tersimpan') + ': ' + fmt(kgI) + ' kg → ' + fmt(tot) + ' kg, loss ' + fmt(loss) + ' kg.', 'ok');
       } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
@@ -4459,6 +4561,31 @@ async function act(a, v, k) {
       try { await col.doc(v).delete(); rptDocs = rptDocs.filter(x => x.id !== v); await writeLog('HAPUS COOLANT CHECK', (r.bahan || '') + ' · ' + (d ? dmy(d.tgl) : '') + ' · before ' + fmt(r.before) + ' · oil ' + fmt(r.oil) + ' kg', null); if (CL.edit === v) CL.edit = null; say('Coolant check dihapus.', 'ok'); }
       catch (e) { say('Gagal menghapus: ' + (e.message || e.code), 'er'); }
       return;
+    }
+    case 'mgsave': {
+      const loc = MG.loc; if (!canLoc(loc)) return sayK('Tidak ada akses ke ' + LOCS[loc] + '.', 'er');
+      const gdF = ($('mg-f') || {}).value, gdT = ($('mg-t') || {}).value, ket = (($('mg-ket') || {}).value || '').trim(), tgl = ($('mg-tgl') || {}).value || wibDate();
+      if (!gdF || !gdT) return sayK('Pilih gudang asal dan tujuan.', 'er'); if (gdF === gdT) return sayK('Gudang asal dan tujuan tidak boleh sama.', 'er');
+      let L; try { L = lnGet('mg'); } catch (m) { return sayK(m, 'er'); } if (!L.length) return sayK('Isi minimal 1 item.', 'er');
+      const kur = L.filter(x => x.kg > invOf(x.item, loc, null, gdF).kg + 0.0001);
+      if (kur.length && !confirm('Stok di ' + gdNm(loc, gdF) + ' tidak cukup untuk:\n' + kur.map(x => '• ' + x.item + ': mutasi ' + fmt(x.kg) + ' kg, stok ' + fmt(invOf(x.item, loc, null, gdF).kg) + ' kg').join('\n') + '\n\nTetap simpan?')) return;
+      try { await qRun(async () => { for (const x of L) await invSave('MUT', x.item, x.kg, ket, tgl, {loc, gdF, gdT}, x.pcs || 0); }); LN.mg = 1;
+        say(L.length + ' item dipindah dari ' + gdNm(loc, gdF) + ' ke ' + gdNm(loc, gdT) + '.', 'ok'); } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
+      return;
+    }
+    case 'gdadd': case 'gdsave': case 'gddef': case 'gdoff': case 'gddel': {
+      const loc = MG.loc; if (!canLoc(loc)) return sayK('Tidak ada akses ke ' + LOCS[loc] + '.', 'er');
+      let G = gdList(loc, 1).map(g => ({...g, nama:(($('gn-' + g.id) || {}).value || g.nama).trim() || g.nama})), msg = '';
+      if (a === 'gdadd') { const n = (($('gd-new') || {}).value || '').trim(); if (!n) return sayK('Isi nama gudang baru.', 'er');
+        if (G.some(g => g.nama.toLowerCase() === n.toLowerCase())) return sayK('Nama gudang sudah ada.', 'er');
+        let i = 2; while (G.some(g => g.id === loc + '-' + i)) i++; G.push({id:loc + '-' + i, nama:n}); msg = 'Gudang ' + n + ' ditambahkan ke ' + LOCS[loc] + '.'; }
+      else if (a === 'gddef') { G = G.map(g => ({...g, def:g.id === v ? 1 : 0})); msg = 'Default ' + LOCS[loc] + ': ' + gdNm(loc, v) + '.'; }
+      else if (a === 'gdoff') { G = G.map(g => g.id === v ? {...g, off:g.off ? 0 : 1} : g); msg = gdNm(loc, v) + (gdList(loc, 1).find(g => g.id === v).off ? ' diaktifkan.' : ' dinonaktifkan.'); }
+      else if (a === 'gddel') { G = G.filter(g => g.id !== v); msg = 'Gudang ' + gdNm(loc, v) + ' dihapus.'; }
+      else msg = 'Nama gudang ' + LOCS[loc] + ' tersimpan.';
+      if (G.filter(g => g.nama).length !== G.length || new Set(G.map(g => g.nama.toLowerCase())).size !== G.length) return sayK('Nama gudang tidak boleh kosong / dobel.', 'er');
+      cfg = {...cfg, gudang:{...(cfg.gudang || {}), [loc]:G.map(g => ({id:g.id, nama:g.nama, ...(g.def ? {def:1} : {}), ...(g.off ? {off:1} : {})}))}};
+      return saveCfg(msg);
     }
     case 'tblxls': return tblXls(v, k || 'Data');
     case 'plansave': {
@@ -4522,7 +4649,7 @@ async function act(a, v, k) {
       const tgl = wibDate(), by = 'Backoffice · ' + whoName();
       try {
         await qRun(async () => { for (const d of P) await invUpdate(d, {st:'BATAL', tsT:Date.now(), byT:by}, 'STOK BATAL KIRIM (RESET SEMUA)', stDr(d).bahan + ' ' + fmt(d.kg) + ' kg'); });
-        await qRun(async () => { for (const x of LL) await invSave('OPNAME', x.item, 0, 'RESET SEMUA', tgl, {loc:x.loc}, 0); });
+        await qRun(async () => { for (const x of LL) for (const g of Object.keys(x.byGd || {[x.loc]:0})) await invSave('OPNAME', x.item, 0, 'RESET SEMUA', tgl, {loc:x.loc, gd:g}, 0); });
         await invSave('OPNAME', LEL_ITEM, 0, 'RESET SEMUA · penanda', tgl, {loc:'PROD'}, 0);   // penanda waktu reset (lot lama tidak muncul di serah terima)
         ST.b = ''; say('Semua stok direset ke 0 (' + LL.length + ' item, ' + P.length + ' pengiriman dibatalkan). Silakan isi stok awal.', 'ok');
       } catch (e) { say('Gagal reset: ' + (e.message || e.code) + '. Klik reset lagi untuk menyelesaikan sisanya.', 'er'); }
@@ -4564,7 +4691,7 @@ async function act(a, v, k) {
       ST.tgl = tgl;
       try {
         if (asal) await invSave('KELUAR', asal, kgA, ket, tgl, base);
-        await qRun(async () => { for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, base); });
+        await qRun(async () => { for (const x of L) await invSave('MASUK', x.item, x.kg, ket, tgl, {...base, gd:gdPick('PPIC', 1)}); });
         LN.sx = 1; say('Hasil sortir shift ' + sh + ' tersimpan: ' + L.length + ' item, ' + fmt(tot) + ' kg.', 'ok');
       } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
       return;
@@ -4697,7 +4824,7 @@ async function act(a, v, k) {
         const sk = fifoSkip(L); if (sk.length) { fw = (prompt('TIDAK SESUAI FIFO — masih ada lot yang lebih lama:\n' + fifoTxt(sk) + '\n\nIsi alasan tidak mengirim lot terlama (wajib):') || '').trim(); if (!fw) return sayK('Pengiriman dibatalkan: alasan tidak FIFO wajib diisi.', 'er'); }
       } else {
         const dup = L.map(x => x.item).filter((n, i, A) => A.indexOf(n) !== i); if (dup.length) return sayK('Item dobel di opname: ' + [...new Set(dup)].join(', ') + '. Satu item cukup satu baris.', 'er');
-        if (!confirm('Opname ' + LOCS[loc] + ' — stok sistem diganti angka fisik:\n' + L.map(x => x.item + ': ' + fmt(invOf(x.item, loc).kg) + ' → ' + fmt(x.kg) + ' kg').join('\n') + '\n\nLanjut?')) return;
+        if (!confirm('Opname ' + LOCS[loc] + ' — stok sistem diganti angka fisik:\n' + L.map(x => x.item + ': ' + fmt(invOf(x.item, loc, null, gdMulti(loc) ? gdPick(loc) : undefined).kg) + ' → ' + fmt(x.kg) + ' kg' + (gdMulti(loc) ? ' (' + gdNm(loc, gdPick(loc)) + ')' : '')).join('\n') + '\n\nLanjut?')) return;
       }
       ST.tgl = tgl;
       try {
@@ -4730,7 +4857,8 @@ async function act(a, v, k) {
           return say('Kiriman ditolak, stok kembali ke ' + LOCS[x.from] + '.', 'ok'); }
         const kgT = +$('rk-' + v).value, pcsT = $('rp-' + v) ? +$('rp-' + v).value || 0 : +d.pcs || 0;
         if (!(kgT > 0)) return say('Isi berat yang diterima.', 'er');
-        await invUpdate(d, {st:'TERIMA', kgT, pcsT, tsT:Date.now(), tglT:wibDate(), byT:'Backoffice · ' + whoName()}, 'STOK TERIMA · ' + LOCS[x.from] + ' → ' + LOCS[x.to],
+        const gdT = $('rg-' + v) ? $('rg-' + v).value : gdDef(x.to);
+        await invUpdate(d, {st:'TERIMA', kgT, pcsT, tsT:Date.now(), tglT:wibDate(), byT:'Backoffice · ' + whoName(), ...(gdT !== x.to ? {gdT} : {})}, 'STOK TERIMA · ' + LOCS[x.from] + ' → ' + LOCS[x.to] + (gdMulti(x.to, 1) ? ' · ' + gdNm(x.to, gdT) : ''),
           x.bahan + ' ' + fmt(kgT) + ' kg' + (pcsT ? ' / ' + pcsT + ' pcs' : '') + (x.lot ? ' · Lot ' + x.lot : '') + (kgT !== +d.kg ? ' · dikirim ' + fmt(d.kg) + ' kg (selisih ' + fmt(kgT - d.kg) + ')' : ''));
         say(x.bahan + ' ' + fmt(kgT) + ' kg diterima di ' + LOCS[x.to] + '.', 'ok');
       } catch (e) { say('Gagal menyimpan: ' + (e.message || e.code), 'er'); }
@@ -5179,6 +5307,7 @@ $('app').addEventListener('change', async e => {
   if (e.target.dataset && ['kpi', 'sd'].includes(e.target.dataset.dm) && dmCur()) { return act('dmsave', '', ''); }
   if (e.target.id === 'coa-wt') return act('coawt');
   if (['cl-be', 'cl-af', 'cl-oil'].includes(e.target.id) && $('cl-calc')) { $('cl-calc').innerHTML = clCalcTxt(+($('cl-be').value) || 0, +($('cl-af').value) || 0, +($('cl-oil').value) || 0); return; }
+  if (e.target.id === 'mg-loc') { MG.loc = e.target.value; LN.mg = 1; return render(); }
   if (e.target.id === 'kp-tgl' || e.target.id === 'kp-sh') { if (KR.draft && !confirm('Perubahan rencana yang belum disimpan akan hilang. Lanjut?')) { e.target.value = e.target.id === 'kp-tgl' ? KR.tgl : KR.shift; return; } KR[e.target.id === 'kp-tgl' ? 'tgl' : 'shift'] = e.target.value || wibDate(); KR.draft = null; return render(); }
   if (e.target.id === 'ppc-d') { PPC.d = +e.target.value || 30; return render(); }
   if (e.target.id === 'tb-foto' && e.target.files[0]) { const f = e.target.files[0]; sayK('Memproses foto…');
